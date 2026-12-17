@@ -70,7 +70,8 @@ async function readBody(response: Response): Promise<unknown> {
 }
 
 async function send(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init });
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+  const response = await fetch(`${base}${path}`, { credentials: 'same-origin', ...init });
   if (!response.ok) {
     throw new ApiError(response.status, (await readBody(response)) as ApiErrorBody);
   }
