@@ -70,6 +70,8 @@ export type ProjectNode = {
   node_no: number;
   name: string;
   phase: Phase;
+  owner_role: string;
+  owner_name: string;
   status: NodeStatus;
   plan_date: string | null;
   actual_date: string | null;

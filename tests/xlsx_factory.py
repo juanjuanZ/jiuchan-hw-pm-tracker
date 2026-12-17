@@ -81,6 +81,8 @@ def build_workbook(
             if value is not None:
                 ws.cell(row, col, value)
         _apply_fill(ws.cell(row, 6), spec.get("status_fill"))
+        for col, value in (spec.get("role_names") or {}).items():
+            ws.cell(row, col, value)
 
         nodes = spec.get("nodes")
         if isinstance(nodes, dict):

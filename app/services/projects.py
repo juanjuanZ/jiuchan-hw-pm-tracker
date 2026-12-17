@@ -128,6 +128,19 @@ def _nodes_for_project(db: Session, project_id: int) -> list[ProjectNode]:
     )
 
 
+def _node_payload(node: ProjectNode) -> dict[str, Any]:
+    return {
+        "node_no": node.node_no,
+        "name": node.name,
+        "phase": PHASE_BY_NODE_NO.get(node.node_no, ""),
+        "owner_role": node.owner_role,
+        "owner_name": node.owner_name,
+        "status": node.status,
+        "plan_date": _iso_date(node.plan_date),
+        "actual_date": _iso_date(node.actual_date),
+    }
+
+
 def _detail_payload(
     db: Session, project: Project, *, today: date | None = None
 ) -> dict[str, Any]:
@@ -140,17 +153,7 @@ def _detail_payload(
     ).all()
     return {
         "project": build_row(project, nodes, today),
-        "nodes": [
-            {
-                "node_no": node.node_no,
-                "name": node.name,
-                "phase": PHASE_BY_NODE_NO.get(node.node_no, ""),
-                "status": node.status,
-                "plan_date": _iso_date(node.plan_date),
-                "actual_date": _iso_date(node.actual_date),
-            }
-            for node in nodes
-        ],
+        "nodes": [_node_payload(node) for node in nodes],
         "status_logs": [
             {
                 "id": log.id,
@@ -171,6 +174,36 @@ def get_project_detail(
     if project is None:
         raise HTTPException(status_code=404, detail="project_not_found")
     return _detail_payload(db, project, today=today)
+
+
+def update_node_owner(
+    db: Session,
+    project_id: int,
+    node_no: int,
+    owner_name: str,
+    *,
+    now: datetime | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    if project.status == "停止":
+        raise HTTPException(status_code=409, detail="project_stopped")
+    node = db.scalar(
+        select(ProjectNode).where(
+            ProjectNode.project_id == project_id, ProjectNode.node_no == node_no
+        )
+    )
+    if node is None:
+        raise HTTPException(status_code=404, detail="node_not_found")
+    node.owner_name = owner_name
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return _node_payload(node)
 
 
 def update_project(

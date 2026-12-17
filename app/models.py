@@ -71,6 +71,8 @@ class ProjectNode(Base):
     )
     node_no: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    owner_role: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    owner_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)

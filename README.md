@@ -8,7 +8,7 @@
 - 鉴权：单 admin 账号登录／登出／改密，首次登录强制改密。
 - 导入：上传项目总览 `.xlsx`（Sheet1），整表校验通过后单事务写入；按「项目编号＋型号」新增／覆盖更新／跳过。
 - 本阶段不含前端页面（后续 S4 起）。
-- 明确不做：多账号与权限、旧平台数据迁移、导出（下阶段）、节点编辑。
+- 明确不做：多账号与权限、旧平台数据迁移、导出（下阶段）、节点状态／日期编辑（仅支持改节点负责人姓名）。
 
 ## 技术栈
 
@@ -70,6 +70,18 @@ ruff check .
 
 测试使用临时目录与匿名自造 `.xlsx`（假编号、假人名、假项目），不会在仓库留下数据库文件。
 
+## 本地校验
+
+会前本地全量校验用一键脚本（仓库根目录执行）：
+
+```bash
+./scripts/ci-local.sh
+```
+
+包含：`ruff check .`、`python3 -m pytest -q`、`web/` 的 `pnpm install --frozen-lockfile`／`pnpm typecheck`／`pnpm test`／`pnpm build`，并校验 `web/dist/index.html` 资源路径以 `/tracker/` 开头；任一失败即非零退出。
+
+CI 触发纪律：本地全绿＋独立复审 PASS 后才推分支开 PR；PR head 只跑一轮；修完聚合再推。
+
 ## 接口
 
 - `GET /api/health`（免登录）→ `{"status":"ok","version":"<版本>","commit":"<40 位 commit 或 unknown>"}`。
@@ -78,14 +90,17 @@ ruff check .
 - `POST /api/auth/logout`：吊销当前会话并清 Cookie。
 - `POST /api/auth/change-password`：JSON `{current_password, new_password}`；新口令至少 8 位且不得与当前口令相同。
 - `GET /api/auth/me`：返回 `{username, must_change_password}`。
+- `GET /api/projects/{id}`：返回项目详情、状态记录及 28 个节点；节点含 `owner_role`（模板固定岗位）与 `owner_name`（该节点负责人姓名，可为空串）。
+- `PATCH /api/projects/{id}/nodes/{node_no}`：JSON `{"owner_name": string|null}`（必填，禁止多余字段）；去除首尾空白后写入，`null`／空串清空，长度超过 64 返回 422；成功返回更新后的节点。未登录 401、首次登录未改密 403、项目不存在 404 `project_not_found`、节点不存在 404 `node_not_found`、项目状态为「停止」409 `project_stopped`（「已完成」仍可改）。
 - `POST /api/import`：multipart 字段 `file`（仅 `.xlsx`）→
   `{inserted, updated, skipped, error_rows, errors:[{row, column, field, message}]}`；
   校验失败整批不写入并返回 422（同样结构，`inserted/updated/skipped` 为 0）。
-  - 只读 `Sheet1`，第 9 行项目表头（C–G：项目编号／项目名称／型号／总览／产品经理），第 8 行节点表头（L–AM 对应节点 #1–#28），数据自第 10 行起；表头先去除空白与换行再精确比对模板。
+  - 只读 `Sheet1`，第 9 行项目表头（C–K：项目编号／项目名称／型号／总览／产品经理／结构／硬件／嵌入式／测试），第 8 行节点表头（L–AM 对应节点 #1–#28），数据自第 10 行起；表头先去除空白与换行再精确比对模板。
   - 错误项：文件级错误 `row=null`、`column=null`、`field="file"`；表头错误 `row=9`（项目）或 `row=8`（节点）；数据错误为 Excel 行号，`field` 为项目字段或 `节点#<编号>`。`error_rows` 为去重后的非空错误行数。
   - 项目状态取 F 列文字优先、填充色兜底；负责人取 G 列「产品经理」姓名，空则记「—」。四个无来源列（计划完成／实际完成／风险备注／下次跟进）新增为 `null`，覆盖更新时保留界面已编辑值；其余项目字段与 28 个节点整表覆盖。
   - 节点：文字（不适用／N/A／NA、未开始／进行中／已完成 等）或填充色（绿=已完成、橙／红=进行中、黄=未开始、无填充=未开始）解析；日期单元格绿色记入实际完成日期，其余颜色记入计划日期；无年份日期按 2026 年基准与 180 天跨年规则解释（以 Asia/Shanghai 当日为基准）。
-  - 与库中已有数据（项目名称／状态／负责人及 28 个节点状态与日期）完全一致则跳过；任一字段不同则覆盖更新并在状态变化时写入一条 `operator="导入"` 的状态日志；新键新增项目与 28 个节点。
+  - 节点岗位固定取模板：`owner_role` 写入模板岗位；`owner_name` 从 G–K 列按岗位预填（产品经理→G、结构→H、硬件→I、嵌入式→J、测试→K），其余岗位为空串。覆盖更新时只覆盖这 5 个有来源列的岗位姓名（空单元格会清空），其余岗位保留库中已有姓名。
+  - 与库中已有数据（项目名称／状态／负责人、28 个节点状态／日期／岗位及 5 个有来源岗位的负责人姓名）完全一致则跳过；任一字段不同则覆盖更新并在状态变化时写入一条 `operator="导入"` 的状态日志；新键新增项目与 28 个节点。
 - 未登录访问受保护接口返回 401；`must_change_password=1` 时除登录／登出／改密／health 外返回 403 `password_change_required`。
 
 ## 部署约定

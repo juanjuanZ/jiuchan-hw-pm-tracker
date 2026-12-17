@@ -32,6 +32,18 @@ PROJECT_HEADERS = {
     5: "型号",
     6: "总览",
     7: "产品经理",
+    8: "结构",
+    9: "硬件",
+    10: "嵌入式",
+    11: "测试",
+}
+
+ROLE_OWNER_COLUMNS = {
+    "产品经理": 7,
+    "结构": 8,
+    "硬件": 9,
+    "嵌入式": 10,
+    "测试": 11,
 }
 
 NODE_FILL_STATUS = {
@@ -63,6 +75,7 @@ class ParsedNode:
     status: str
     plan_date: date | None
     actual_date: date | None
+    owner_name: str
 
 
 @dataclass
@@ -231,8 +244,14 @@ def _parse_node(
     col = NODE_START_COL + index - 1
     column = get_column_letter(col)
     field_name = f"节点#{index}"
+    owner_col = ROLE_OWNER_COLUMNS.get(NODE_TEMPLATE[index - 1].role)
+    owner_name = (
+        normalize_text(_cell_value(ws, merged, row, owner_col))
+        if owner_col is not None
+        else ""
+    )
     if is_note:
-        return ParsedNode(index, "未开始", None, None), None
+        return ParsedNode(index, "未开始", None, None, owner_name), None
 
     cell = ws.cell(row, col)
     raw = _cell_value(ws, merged, row, col)
@@ -240,11 +259,11 @@ def _parse_node(
     signature = fill_signature(cell)
 
     if text and _is_na(text):
-        return ParsedNode(index, "不适用", None, None), None
+        return ParsedNode(index, "不适用", None, None, owner_name), None
 
     status = _node_from_text_status(text) if text else None
     if status is not None:
-        return ParsedNode(index, status, None, None), None
+        return ParsedNode(index, status, None, None, owner_name), None
 
     if raw is not None and is_date_like(raw):
         parsed = interpret_date_text(raw, import_date)
@@ -258,8 +277,8 @@ def _parse_node(
                 row, column, field_name, f"无法识别的填充色：{signature}"
             )
         if status == "已完成":
-            return ParsedNode(index, status, None, parsed), None
-        return ParsedNode(index, status, parsed, None), None
+            return ParsedNode(index, status, None, parsed, owner_name), None
+        return ParsedNode(index, status, parsed, None, owner_name), None
 
     if text:
         return None, ImportErrorItem(
@@ -271,7 +290,7 @@ def _parse_node(
         return None, ImportErrorItem(
             row, column, field_name, f"无法识别的填充色：{signature}"
         )
-    return ParsedNode(index, status, None, None), None
+    return ParsedNode(index, status, None, None, owner_name), None
 
 
 def parse_import(
@@ -487,11 +506,15 @@ def _project_unchanged(
         row = nodes_by_no.get(node.node_no)
         if row is None:
             return False
+        template = NODE_TEMPLATE[node.node_no - 1]
         if (
             row.status != node.status
             or row.plan_date != node.plan_date
             or row.actual_date != node.actual_date
+            or row.owner_role != template.role
         ):
+            return False
+        if template.role in ROLE_OWNER_COLUMNS and row.owner_name != node.owner_name:
             return False
     return True
 
@@ -526,11 +549,14 @@ def apply_import(
                 db.add(project)
                 db.flush()
                 for node in parsed.nodes:
+                    template = NODE_TEMPLATE[node.node_no - 1]
                     db.add(
                         ProjectNode(
                             project_id=project.id,
                             node_no=node.node_no,
-                            name=NODE_TEMPLATE[node.node_no - 1].name,
+                            name=template.name,
+                            owner_role=template.role,
+                            owner_name=node.owner_name,
                             status=node.status,
                             plan_date=node.plan_date,
                             actual_date=node.actual_date,
@@ -553,15 +579,21 @@ def apply_import(
             project.status = parsed.status
             project.updated_at = now
             for node in parsed.nodes:
+                template = NODE_TEMPLATE[node.node_no - 1]
                 row = nodes_by_no.get(node.node_no)
                 if row is None:
                     row = ProjectNode(
                         project_id=project.id,
                         node_no=node.node_no,
-                        name=NODE_TEMPLATE[node.node_no - 1].name,
+                        name=template.name,
+                        owner_role=template.role,
+                        owner_name=node.owner_name,
                     )
                     db.add(row)
-                row.name = NODE_TEMPLATE[node.node_no - 1].name
+                row.name = template.name
+                row.owner_role = template.role
+                if template.role in ROLE_OWNER_COLUMNS:
+                    row.owner_name = node.owner_name
                 row.status = node.status
                 row.plan_date = node.plan_date
                 row.actual_date = node.actual_date

@@ -128,6 +128,8 @@ def seed_project(settings):
                     project_id=project.id,
                     node_no=template.node_no,
                     name=template.name,
+                    owner_role=spec.get("owner_role", template.role),
+                    owner_name=spec.get("owner_name", ""),
                     status=spec.get("status", node_status),
                     plan_date=spec.get("plan_date"),
                     actual_date=spec.get("actual_date"),
