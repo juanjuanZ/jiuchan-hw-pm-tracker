@@ -168,7 +168,7 @@ export function ReportEmptyState({ onClear }: { onClear: () => void }) {
   );
 }
 
-export default function ReportPage() {
+export default function ReportPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [filters, setFilters] = useState<ProjectFilters>({});
   const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState<ReportSummary | null>(null);
@@ -202,7 +202,7 @@ export default function ReportPage() {
     return () => {
       if (seq === seqRef.current) seqRef.current += 1;
     };
-  }, [filters, reloadKey]);
+  }, [filters, reloadKey, refreshKey]);
 
   useEffect(() => {
     if (!menuOpen || !pendingFocus.current) return;

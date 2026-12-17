@@ -1,13 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { ApiError } from '../api/client';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, importProjects } from '../api/client';
 import type { ImportResult } from '../api/types';
 import ImportPage, {
   errorRowLabel,
   errorsFromApiError,
   isXlsxFile,
+  runImportFile,
   summarizeImport,
 } from './ImportPage';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return { ...actual, importProjects: vi.fn() };
+});
 
 const baseResult: ImportResult = {
   inserted: 2,
@@ -169,5 +175,40 @@ describe('ImportPage rendering', () => {
     expect(html).toContain('关闭导入弹窗');
     expect(html).toContain('关闭');
     expect(html).not.toContain('校验并导入中');
+  });
+});
+
+describe('runImportFile onImported callback', () => {
+  it('calls onImported only after a successful import', async () => {
+    vi.mocked(importProjects).mockResolvedValueOnce(baseResult);
+    const onImported = vi.fn();
+    const views: string[] = [];
+    await runImportFile(new File(['x'], 'ok.xlsx'), {
+      isMounted: () => true,
+      setView: (view) => views.push(view.kind),
+      onImported,
+    });
+    expect(views).toEqual(['submitting', 'success']);
+    expect(onImported).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips onImported on failure or when unmounted', async () => {
+    vi.mocked(importProjects).mockRejectedValueOnce(new ApiError(500, { detail: 'boom' }));
+    const onFailure = vi.fn();
+    await runImportFile(new File(['x'], 'fail.xlsx'), {
+      isMounted: () => true,
+      setView: () => {},
+      onImported: onFailure,
+    });
+    expect(onFailure).not.toHaveBeenCalled();
+
+    vi.mocked(importProjects).mockResolvedValueOnce(baseResult);
+    const onUnmounted = vi.fn();
+    await runImportFile(new File(['x'], 'gone.xlsx'), {
+      isMounted: () => false,
+      setView: () => {},
+      onImported: onUnmounted,
+    });
+    expect(onUnmounted).not.toHaveBeenCalled();
   });
 });
