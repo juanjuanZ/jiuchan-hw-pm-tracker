@@ -137,6 +137,73 @@ export type ReportSummary = {
   items: ProjectRow[];
 };
 
+export type HomeKpis = {
+  running_projects: number;
+  lagging_projects: number;
+  due_soon_nodes: number;
+  overdue_nodes: number;
+  focus_projects: number;
+  focus_lagging: number;
+  focus_overdue: number;
+  completion_rate: number | null;
+  done_projects: number;
+};
+
+export type HomeCalendarItem = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  node_no: number;
+  node_name: string;
+  node_owner: string;
+  status: NodeStatus;
+  overdue_days: number;
+};
+
+export type HomeCalendarDay = {
+  count: number;
+  overdue: number;
+  items: HomeCalendarItem[];
+};
+
+export type HomeWeekDueItem = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  node_no: number;
+  node_name: string;
+  node_owner: string;
+  plan_date: string;
+  status: NodeStatus;
+  overdue_days: number;
+};
+
+export type HomeNextNode = {
+  node_no: number;
+  node_name: string;
+  plan_date: string;
+  overdue: boolean;
+};
+
+export type HomeProjectProgress = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  status: ProjectStatus;
+  risk: boolean;
+  progress_pct: number | null;
+  owner: string;
+  next_node: HomeNextNode | null;
+};
+
+export type HomeOverview = {
+  today: string;
+  kpis: HomeKpis;
+  calendar: Record<string, HomeCalendarDay>;
+  week_due: HomeWeekDueItem[];
+  projects: HomeProjectProgress[];
+};
+
 export type ExportFormat = 'xlsx' | 'csv';
 
 export type ExportResult = {

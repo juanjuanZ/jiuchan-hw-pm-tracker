@@ -8,40 +8,47 @@ import {
   validatePasswordChange,
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
+import HomePage from './pages/home/HomePage';
 import ImportPage from './pages/ImportPage';
 import ProjectDetailPage from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
-import ReportPage from './pages/ReportPage';
 
 export type View =
+  | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' }
-  | { name: 'report' }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' }
   | { name: 'gantt' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'list' | 'report' | 'gantt' | 'import';
+type NavName = 'home' | 'list' | 'gantt' | 'import';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
+  { name: 'home', label: '首页' },
   { name: 'list', label: '项目总表' },
-  { name: 'report', label: '汇报视图' },
   { name: 'gantt', label: '甘特图' },
   { name: 'import', label: '导入' },
 ];
 
-const NAV_VIEWS: Record<'list' | 'report' | 'gantt', View> = {
+const NAV_VIEWS: Record<'home' | 'list' | 'gantt', View> = {
+  home: { name: 'home' },
   list: { name: 'list' },
-  report: { name: 'report' },
   gantt: { name: 'gantt' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
+  home: '首页',
   list: '项目总表',
   detail: '项目详情',
-  report: '汇报视图',
   gantt: '甘特图',
 };
+
+export const DEFAULT_VIEW: View = { name: 'home' };
+
+export function homePathname(pathname: string): string {
+  const match = /^(.*\/)?report\/?$/.exec(pathname);
+  return match ? (match[1] ?? '/') : pathname;
+}
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
 
@@ -63,15 +70,34 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
 
 export function activeNav(view: View): NavName {
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
-  if (view.name === 'report') return 'report';
+  if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
   return 'list';
 }
 
 export function detailBackView(view: View): View {
-  return view.name === 'detail' && view.from === 'gantt' ? { name: 'gantt' } : { name: 'list' };
+  if (view.name === 'detail' && view.from === 'gantt') return { name: 'gantt' };
+  if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
+  return { name: 'list' };
 }
 
 function NavIcon({ name }: { name: NavName }) {
+  if (name === 'home') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <polyline points="9 22 9 12 15 12 15 22" />
+      </svg>
+    );
+  }
   if (name === 'list') {
     return (
       <svg
@@ -88,26 +114,6 @@ function NavIcon({ name }: { name: NavName }) {
         <path d="M3 9h18" />
         <path d="M3 15h18" />
         <path d="M12 3v18" />
-      </svg>
-    );
-  }
-  if (name === 'report') {
-    return (
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-        <path d="M8 13h8" />
-        <path d="M8 17h8" />
-        <path d="M8 9h2" />
       </svg>
     );
   }
@@ -333,7 +339,7 @@ export function ShellView({
   onNavigate: (name: NavName) => void;
   onOpenImport: () => void;
   onCloseImport: () => void;
-  onOpenProject: (projectId: number, from?: 'gantt') => void;
+  onOpenProject: (projectId: number, from?: 'gantt' | 'home') => void;
   onBack: () => void;
   onLogout: () => void;
 }) {
@@ -436,15 +442,27 @@ export function ShellView({
           <h1 className="topbar-title">{PAGE_TITLES[view.name]}</h1>
         </header>
         <main className="content">
+          {view.name === 'home' && (
+            <HomePage
+              onOpenProject={(projectId) => onOpenProject(projectId, 'home')}
+              onViewAll={() => onNavigate('list')}
+              refreshKey={dataRefresh}
+            />
+          )}
           {view.name === 'list' && <ProjectListPage {...listProps} />}
           {view.name === 'detail' && (
             <ProjectDetailPage
               projectId={view.projectId}
               onBack={onBack}
-              backLabel={view.from === 'gantt' ? '‹ 返回甘特图' : undefined}
+              backLabel={
+                view.from === 'gantt'
+                  ? '‹ 返回甘特图'
+                  : view.from === 'home'
+                    ? '‹ 返回首页'
+                    : undefined
+              }
             />
           )}
-          {view.name === 'report' && <ReportPage refreshKey={dataRefresh} />}
           {view.name === 'gantt' && (
             <GanttPage onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')} />
           )}
@@ -463,7 +481,7 @@ export function ShellView({
 export default function App() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [view, setView] = useState<View>({ name: 'list' });
+  const [view, setView] = useState<View>(DEFAULT_VIEW);
   const [importOpen, setImportOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -484,6 +502,9 @@ export default function App() {
   }
 
   useEffect(() => {
+    const pathname = window.location.pathname;
+    const next = homePathname(pathname);
+    if (next !== pathname) window.history.replaceState(null, '', next);
     loadUser();
   }, []);
 
@@ -493,7 +514,7 @@ export default function App() {
     login({ username, password })
       .then((u) => {
         setUser(u);
-        setView({ name: 'list' });
+        setView(DEFAULT_VIEW);
         setImportOpen(false);
         setScreen(resolveAuthScreen(u));
       })
@@ -512,7 +533,7 @@ export default function App() {
     changePassword({ current_password: current, new_password: next })
       .then((u) => {
         setUser(u);
-        setView({ name: 'list' });
+        setView(DEFAULT_VIEW);
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => setError(changePasswordErrorMessage(err)))
@@ -525,7 +546,7 @@ export default function App() {
     logout()
       .then(() => {
         setUser(null);
-        setView({ name: 'list' });
+        setView(DEFAULT_VIEW);
         setImportOpen(false);
         setError(null);
         setScreen('login');
@@ -535,7 +556,7 @@ export default function App() {
   }
 
   function handleNavigate(name: NavName) {
-    if (name === 'list' || name === 'report' || name === 'gantt') setView(NAV_VIEWS[name]);
+    if (name === 'home' || name === 'list' || name === 'gantt') setView(NAV_VIEWS[name]);
   }
 
   if (screen === 'loading') {
@@ -569,7 +590,9 @@ export default function App() {
           setView(
             from === 'gantt'
               ? { name: 'detail', projectId, from: 'gantt' }
-              : { name: 'detail', projectId },
+              : from === 'home'
+                ? { name: 'detail', projectId, from: 'home' }
+                : { name: 'detail', projectId },
           )
         }
         onBack={() => setView(detailBackView(view))}

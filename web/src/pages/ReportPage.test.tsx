@@ -2,97 +2,21 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import ReportPage, {
+import {
   ReportEmptyState,
-  ReportStatsStrip,
-  describeFilterScope,
-  displayProgress,
-  displayValue,
   exportFilename,
   exportMenuNavigation,
+  friendlyError,
   nextExportMenuOpen,
   reportCountText,
   reportDateLabel,
-  rowStateClass,
   runReportExport,
-  statusCount,
   triggerBlobDownload,
 } from './ReportPage';
-import type { ProjectRow, ReportSummary } from '../api/types';
-
-const stats: ReportSummary['stats'] = {
-  total: 6,
-  status_counts: { 进行中: 2, 后续工作: 1, 暂停中: 1, 已完成: 1, 停止: 1 },
-  running: 3,
-  lagging: 2,
-  due_soon: 1,
-};
-
-function rowFlags(
-  flags: Partial<Pick<ProjectRow, 'is_lagging' | 'is_overdue' | 'is_due_soon'>>,
-): Pick<ProjectRow, 'is_lagging' | 'is_overdue' | 'is_due_soon'> {
-  return { is_lagging: false, is_overdue: false, is_due_soon: false, ...flags };
-}
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-describe('describeFilterScope', () => {
-  it('无筛选时为全部项目', () => {
-    expect(describeFilterScope({})).toBe('全部项目');
-    expect(describeFilterScope({ filter: null, stage: null, status: null })).toBe('全部项目');
-  });
-
-  it('单筛选与组合筛选按顺序拼接', () => {
-    expect(describeFilterScope({ filter: 'running' })).toBe('正在跑');
-    expect(describeFilterScope({ filter: 'lagging', stage: 'EVT' })).toBe('滞后 · 阶段：EVT');
-    expect(describeFilterScope({ filter: 'due_soon', stage: 'DVT', status: '暂停中' })).toBe(
-      '临期 · 阶段：DVT · 状态：暂停中',
-    );
-    expect(describeFilterScope({ status: '已完成' })).toBe('状态：已完成');
-  });
-});
-
-describe('statusCount', () => {
-  it('返回对应状态数，缺失时回退 0', () => {
-    expect(statusCount(stats, '进行中')).toBe(2);
-    expect(statusCount(stats, '停止')).toBe(1);
-    const empty = { ...stats, status_counts: {} as ReportSummary['stats']['status_counts'] };
-    expect(statusCount(empty, '进行中')).toBe(0);
-  });
-});
-
-describe('displayValue', () => {
-  it('空值显示破折号，0 与普通值正常显示', () => {
-    expect(displayValue(null)).toBe('—');
-    expect(displayValue(undefined)).toBe('—');
-    expect(displayValue('')).toBe('—');
-    expect(displayValue('   ')).toBe('—');
-    expect(displayValue(0)).toBe('0');
-    expect(displayValue('项目A')).toBe('项目A');
-  });
-});
-
-describe('displayProgress', () => {
-  it('null 显示破折号，否则带百分号', () => {
-    expect(displayProgress(null)).toBe('—');
-    expect(displayProgress(0)).toBe('0%');
-    expect(displayProgress(75)).toBe('75%');
-  });
-});
-
-describe('rowStateClass', () => {
-  it('按异常标记组合 class 名', () => {
-    expect(rowStateClass(rowFlags({}))).toBe('');
-    expect(rowStateClass(rowFlags({ is_due_soon: true }))).toBe('row-due-soon');
-    expect(rowStateClass(rowFlags({ is_lagging: true }))).toBe('row-lagging');
-    expect(rowStateClass(rowFlags({ is_overdue: true }))).toBe('row-overdue');
-    expect(rowStateClass(rowFlags({ is_lagging: true, is_due_soon: true }))).toBe(
-      'row-due-soon row-lagging',
-    );
-  });
 });
 
 describe('exportFilename', () => {
@@ -147,30 +71,6 @@ describe('triggerBlobDownload', () => {
   });
 });
 
-describe('ReportPage 首屏结构', () => {
-  it('渲染筛选工具栏、当前筛选范围与加载态', () => {
-    const html = renderToStaticMarkup(createElement(ReportPage));
-    expect(html).toContain('当前筛选范围：全部项目');
-    expect(html).toContain('加载中…');
-    expect(html).toContain('正在跑');
-    expect(html).toContain('滞后');
-    expect(html).toContain('临期');
-    expect(html).toContain('按阶段');
-    expect(html).toContain('按状态');
-    expect(html).toContain('清空');
-    expect(html).toContain('导出 Excel');
-    expect(html).toContain('导出 CSV');
-  });
-
-  it('renders with an optional refreshKey while keeping filters intact', () => {
-    const html = renderToStaticMarkup(createElement(ReportPage, { refreshKey: 2 }));
-    expect(html).toContain('当前筛选范围：全部项目');
-    expect(html).toContain('按阶段');
-    expect(html).toContain('按状态');
-  });
-});
-
-
 type El = { type?: unknown; props?: Record<string, any> };
 
 function collectReport(node: unknown, out: El[] = []): El[] {
@@ -209,6 +109,13 @@ describe('report labels and menu helpers', () => {
     expect(nextExportMenuOpen(true, 'Escape')).toBe(false);
     expect(nextExportMenuOpen(true, 'ArrowDown')).toBe(true);
     expect(nextExportMenuOpen(false, 'x')).toBe(false);
+  });
+
+  it('maps errors to friendly messages', () => {
+    expect(friendlyError(new ApiError(401, { detail: 'nope' }), '加载失败，请重试')).toBe(
+      '登录已失效，请重新登录',
+    );
+    expect(friendlyError(new Error('network'), '加载失败，请重试')).toBe('加载失败，请重试');
   });
 });
 
@@ -257,39 +164,6 @@ describe('runReportExport', () => {
   });
 });
 
-describe('ReportStatsStrip', () => {
-  it('renders nine stats with danger/warn emphasis only when non-zero', () => {
-    const html = renderToStaticMarkup(createElement(ReportStatsStrip, { stats }));
-    expect(html).toContain('aria-label="概况统计"');
-    expect(html).toContain('<span class="stat-k">项目总数</span><span class="stat-v">6</span>');
-    expect(html).toContain('<span class="stat-k">进行中</span><span class="stat-v">2</span>');
-    expect(html).toContain('<span class="stat-k">后续工作</span><span class="stat-v">1</span>');
-    expect(html).toContain('<span class="stat-k">暂停中</span><span class="stat-v">1</span>');
-    expect(html).toContain('<span class="stat-k">已完成</span><span class="stat-v">1</span>');
-    expect(html).toContain('<span class="stat-k">停止</span><span class="stat-v">1</span>');
-    expect(html).toContain('<span class="stat-k">在跑</span><span class="stat-v">3</span>');
-    expect(html).toContain('<span class="stat-k">滞后</span><span class="stat-v is-danger">2</span>');
-    expect(html).toContain(
-      '<span class="stat-k">7 天内到期</span><span class="stat-v is-warn">1</span>',
-    );
-    expect((html.match(/class="stat"/g) ?? []).length).toBe(9);
-
-    const zero = {
-      ...stats,
-      status_counts: { 进行中: 0, 后续工作: 0, 暂停中: 0, 已完成: 0, 停止: 0 },
-      lagging: 0,
-      due_soon: 0,
-    };
-    const zeroHtml = renderToStaticMarkup(createElement(ReportStatsStrip, { stats: zero }));
-    expect(zeroHtml).toContain('<span class="stat-k">滞后</span><span class="stat-v">0</span>');
-    expect(zeroHtml).toContain(
-      '<span class="stat-k">7 天内到期</span><span class="stat-v">0</span>',
-    );
-    expect(zeroHtml).not.toContain('is-danger');
-    expect(zeroHtml).not.toContain('is-warn');
-  });
-});
-
 describe('ReportEmptyState', () => {
   it('renders design copy and clears filters on click', () => {
     const onClear = vi.fn();
@@ -302,25 +176,5 @@ describe('ReportEmptyState', () => {
     )!;
     button.props!.onClick();
     expect(onClear).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('ReportPage 导出菜单与外壳', () => {
-  it('renders export dropdown, filter group and dated heading', () => {
-    const html = renderToStaticMarkup(createElement(ReportPage));
-    expect(html).toContain('id="v-report"');
-    expect(html).toContain('汇报视图');
-    expect(html).toContain('class="page-sub">截至 ');
-    expect(html).toContain('id="btn-export"');
-    expect(html).toContain('aria-haspopup="menu"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-controls="export-menu"');
-    expect(html).toContain('id="export-menu"');
-    expect(html).toContain('role="menu"');
-    expect(html).toContain('hidden');
-    expect(html).toContain('class="dd-fmt">.xlsx<');
-    expect(html).toContain('class="dd-fmt">UTF-8 BOM<');
-    expect(html).toContain('aria-label="汇报清单筛选"');
-    expect(html).toContain('项目清单');
   });
 });

@@ -14,11 +14,13 @@ import {
   ganttUiReducer,
   gtStats,
   gtView,
-  initGanttUi,
+  initialGanttUi,
+  loadGanttUi,
   isRunStatus,
   nodeBarClass,
   planFlag,
   projectBarClass,
+  saveGanttUi,
   toGanttProject,
   todayShanghai,
   visibleGanttGroups,
@@ -409,7 +411,12 @@ export function GanttBoard({
   today: string;
   onOpenProject: (projectId: number) => void;
 }) {
-  const [ui, dispatch] = useReducer(ganttUiReducer, today, initGanttUi);
+  const [ui, dispatch] = useReducer(ganttUiReducer, today, (t) =>
+    initialGanttUi(t, loadGanttUi()),
+  );
+  useEffect(() => {
+    saveGanttUi(ui);
+  }, [ui]);
   const { scale, ganttMonth, open, leftHidden, hideDone } = ui;
   const [scrollWidth, setScrollWidth] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);

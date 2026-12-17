@@ -92,6 +92,7 @@ def test_login_cookie_attributes_secure_and_custom_path(settings, initial_passwo
     assert "samesite=lax" in attrs
     assert "path=/tracker" in attrs
     assert "secure" in attrs
+    assert "max-age=2592000" in attrs  # 720h = 30 天
 
     # Local/non-secure config omits the Secure attribute.
     local = TestClient(create_app(Settings(
@@ -182,7 +183,8 @@ def test_sessions_store_only_token_hash_with_expiry(settings, client, initial_pa
         row = rows[0]
         assert row.token_hash != token
         assert row.token_hash == hash_session_token(token, settings.session_secret)
-        expected = utcnow() + timedelta(hours=settings.tracker_session_ttl_hours)
+        assert settings.tracker_session_ttl_hours == 720
+        expected = utcnow() + timedelta(hours=720)
         assert abs((row.expires_at - expected).total_seconds()) < 60
     finally:
         db.close()
@@ -218,17 +220,39 @@ def test_logout_revokes_session(app, client, initial_password):
     assert replay.get("/api/auth/me").status_code == 401
 
 
-def test_change_password_revokes_other_sessions_and_old_password(app, client, initial_password):
+def test_change_password_revokes_other_sessions_and_old_password(
+    settings, app, client, initial_password
+):
     other = TestClient(app)
     assert _login(client, initial_password).status_code == 200
     assert _login(other, initial_password).status_code == 200
+    engine, db = _session(settings)
+    try:
+        by_token = {
+            row.token_hash: row.expires_at for row in db.scalars(select(AuthSession)).all()
+        }
+    finally:
+        db.close()
+        engine.dispose()
+    current_expires = by_token[
+        hash_session_token(client.cookies.get(COOKIE_NAME), settings.session_secret)
+    ]
     resp = client.post(
         "/api/auth/change-password",
         json={"current_password": initial_password, "new_password": "New-Pass-1234"},
     )
     assert resp.status_code == 200
+    assert COOKIE_NAME not in resp.cookies
     assert other.get("/api/auth/me").status_code == 401
     assert client.get("/api/auth/me").status_code == 200
+    engine, db = _session(settings)
+    try:
+        rows = db.scalars(select(AuthSession)).all()
+        assert len(rows) == 1
+        assert rows[0].expires_at == current_expires
+    finally:
+        db.close()
+        engine.dispose()
 
     fresh = TestClient(app)
     assert _login(fresh, initial_password).status_code == 401
