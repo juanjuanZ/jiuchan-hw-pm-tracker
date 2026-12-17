@@ -11,6 +11,7 @@ import {
   login,
   logout,
   me,
+  patchNode,
   patchNodeOwner,
   patchProject,
 } from './client';
@@ -36,6 +37,7 @@ const row: ProjectRow = {
   model: 'M-100',
   status: '进行中',
   owner: '张三',
+  plan_start_date: '2026-12-01',
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,
   risk_note: null,
@@ -65,6 +67,7 @@ const detail: ProjectDetail = {
       owner_role: '产品经理',
       owner_name: '张三',
       status: '已完成',
+      plan_start_date: '2026-11-20',
       plan_date: '2026-12-01',
       actual_date: '2026-11-30',
     },
@@ -353,6 +356,7 @@ describe('patchProject', () => {
       name: '示例项目二',
       owner: '李四',
       status: '已完成' as const,
+      plan_start_date: '2027-01-05',
       plan_finish_date: '2027-01-15',
       actual_finish_date: '2026-12-20',
       risk_note: null,
@@ -447,6 +451,7 @@ describe('patchNodeOwner', () => {
       owner_role: '结构',
       owner_name: '张三',
       status: '未开始',
+      plan_start_date: null,
       plan_date: null,
       actual_date: null,
     };
@@ -474,6 +479,41 @@ describe('patchNodeOwner', () => {
       body: { detail: 'project_stopped' },
       message: 'project_stopped',
     });
+  });
+});
+
+describe('patchNode', () => {
+  it('sends only the provided fields to the node PATCH endpoint', async () => {
+    const mock = stubFetch();
+    const node: ProjectNode = {
+      node_no: 7,
+      name: '设计图纸',
+      phase: 'EVT',
+      owner_role: '结构',
+      owner_name: '张三',
+      status: '未开始',
+      plan_start_date: '2026-12-10',
+      plan_date: null,
+      actual_date: null,
+    };
+    mock.mockResolvedValue(jsonResponse(node));
+
+    await expect(patchNode(5, 7, { plan_start_date: '2026-12-10' })).resolves.toEqual(node);
+
+    const [url, init] = mock.mock.calls[0];
+    expect(url).toBe('/tracker/api/projects/5/nodes/7');
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(init?.body as string)).toEqual({ plan_start_date: '2026-12-10' });
+  });
+
+  it('clears plan_start_date with null and supports owner_name', async () => {
+    const mock = stubFetch();
+    mock.mockImplementation(async () => jsonResponse({ node_no: 7 }));
+    await patchNode(5, 7, { plan_start_date: null });
+    expect(JSON.parse(mock.mock.calls[0][1]?.body as string)).toEqual({ plan_start_date: null });
+
+    await patchNode(5, 7, { owner_name: '李四' });
+    expect(JSON.parse(mock.mock.calls[1][1]?.body as string)).toEqual({ owner_name: '李四' });
   });
 });
 

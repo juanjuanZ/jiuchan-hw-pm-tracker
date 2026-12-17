@@ -51,6 +51,7 @@ export type ProjectRow = {
   model: string;
   status: ProjectStatus;
   owner: string;
+  plan_start_date: string | null;
   plan_finish_date: string | null;
   actual_finish_date: string | null;
   risk_note: string | null;
@@ -73,6 +74,7 @@ export type ProjectNode = {
   owner_role: string;
   owner_name: string;
   status: NodeStatus;
+  plan_start_date: string | null;
   plan_date: string | null;
   actual_date: string | null;
 };
@@ -95,10 +97,16 @@ export type ProjectPatch = {
   name?: string;
   owner?: string | null;
   status?: ProjectStatus;
+  plan_start_date?: string | null;
   plan_finish_date?: string | null;
   actual_finish_date?: string | null;
   risk_note?: string | null;
   next_follow_up?: string | null;
+};
+
+export type NodePatch = {
+  owner_name?: string | null;
+  plan_start_date?: string | null;
 };
 
 export type ImportErrorItem = {
