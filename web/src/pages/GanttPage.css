@@ -13,7 +13,7 @@
 .gt-lhead{position:sticky;left:0;z-index:8;width:480px;flex:none;display:flex;align-items:flex-end;background:#fafbfc;border-right:1px solid var(--line)}
 .gt-lhead .gt-c{display:flex;align-items:center;height:28px;padding:0 6px;font-size:12px;font-weight:600;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gt-lhead .gt-c-arrow{padding:0}
-.gt-lhead .gt-c-pe{padding:0 4px;font-size:12px}
+.gt-lhead .gt-c-pe,.gt-lhead .gt-c-ae,.gt-lhead .gt-c-pg{padding:0 4px;font-size:12px}
 .gt-lhead .gt-c-st{padding:0 4px}
 .gt-rhead{width:var(--gw);flex:none}
 .gt-rh-month{height:20px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:500;color:var(--ink3);border-bottom:1px solid var(--line2);white-space:nowrap}
@@ -34,13 +34,14 @@
 .gt-r{position:relative;width:var(--gw);flex:none;height:100%}
 .gt-c{flex:none;min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
 .gt-c-arrow{width:20px;padding:0;display:flex;align-items:center;justify-content:center}
-.gt-c-seq{width:30px;padding:0 2px;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
-.gt-c-name,.gt-c-nname{width:142px}
-.gt-c-owner{width:48px;padding:0 4px;font-size:12px;color:var(--ink2)}
-.gt-c-pe{width:84px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums}
-.gt-c-ae,.gt-c-pg{width:82px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums}
-.gt-c-st{width:74px;padding:0 2px}
-.gt-c-pname{width:190px;display:flex;align-items:center;gap:4px;overflow:visible}
+.gt-c-seq{width:28px;padding:0 2px;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.gt-c-name,.gt-c-nname{width:120px}
+.gt-c-owner{width:44px;padding:0 4px;font-size:12px;color:var(--ink2)}
+.gt-c-pe{width:78px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums}
+.gt-c-ae{width:78px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums}
+.gt-c-pg{width:50px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
+.gt-c-st{width:62px;padding:0 2px}
+.gt-c-pname{width:164px;display:flex;align-items:center;gap:4px;overflow:visible}
 .gt-c-nname{padding-left:16px}
 .gt-exp{width:20px;height:20px;border:0;border-radius:4px;background:transparent;color:var(--ink3);font-size:12px;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:background .12s,color .12s}
 .gt-exp:hover{background:var(--gray-soft);color:var(--ink)}

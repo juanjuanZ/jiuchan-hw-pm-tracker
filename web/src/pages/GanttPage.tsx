@@ -7,6 +7,7 @@ import {
   GT_WD,
   addDays,
   dayNum,
+  formatNodeProgress,
   gtDate,
   gtNodeOverdue,
   gtPlacement,
@@ -322,6 +323,9 @@ export function GanttRows({
           <span className="gt-c gt-c-pe">
             <GanttDateCell value={p.planEnd} flag={planFlag(p, today)} />
           </span>
+          <span className="gt-c gt-c-ae">
+            {p.actual ? p.actual : <span className="muted">—</span>}
+          </span>
           <span className="gt-c gt-c-pg num">{p.progress}</span>
           <span className="gt-c gt-c-st">
             <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{p.status}</span>
@@ -348,7 +352,9 @@ export function GanttRows({
       nodes.forEach((n) => {
         const late = gtNodeOverdue(n, today);
         const ncls = nodeBarClass(n, late);
-        const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V, null);
+        const nFill =
+          n.status === '进行中' && n.nodeProgress != null ? n.nodeProgress : null;
+        const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V, nFill);
         rows.push(
           <div
             key={`n-${p.id}-${n.seq}`}
@@ -378,6 +384,7 @@ export function GanttRows({
               <span className="gt-c gt-c-ae">
                 {n.actual ? n.actual : <span className="muted">—</span>}
               </span>
+              <span className="gt-c gt-c-pg num">{formatNodeProgress(n)}</span>
               <span className="gt-c gt-c-st">
                 <span className={`nbadge ${NODE_CLASS[n.status] ?? 'nd-idle'}`}>{n.status}</span>
               </span>
@@ -560,7 +567,8 @@ export function GanttBoard({
               <span className="gt-c gt-c-name">名称</span>
               <span className="gt-c gt-c-owner">负责人</span>
               <span className="gt-c gt-c-pe">计划完成日</span>
-              <span className="gt-c gt-c-ae">实际/进度</span>
+              <span className="gt-c gt-c-ae">实际完成日</span>
+              <span className="gt-c gt-c-pg">进度%</span>
               <span className="gt-c gt-c-st">状态</span>
             </div>
             <GanttHead V={V} today={today} monthKey={monthKey} />

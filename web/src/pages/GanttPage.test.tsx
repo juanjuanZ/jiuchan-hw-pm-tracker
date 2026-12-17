@@ -13,6 +13,7 @@ import {
   GT_LW,
   GANTT_STAGES,
   ganttUiReducer,
+  formatNodeProgress,
   gtNodeOverdue,
   gtPlacement,
   gtRange,
@@ -39,6 +40,7 @@ function makeProject(overrides: Partial<GanttProject> = {}): GanttProject {
     status: '进行中',
     planStart: '2026-12-05',
     planEnd: '2026-12-20',
+    actual: '',
     progress: '50%',
     progressPct: 50,
     lag: 0,
@@ -56,6 +58,7 @@ function makeNode(overrides: Partial<GanttNode> = {}): GanttNode {
     plan: '',
     actual: '',
     pstart: '',
+    nodeProgress: null,
     ...overrides,
   };
 }
@@ -699,5 +702,163 @@ describe('隐藏已完成开关', () => {
     );
     expect(rows).toContain('没有未完成项目');
     expect(rows).not.toContain('data-code=');
+  });
+});
+
+describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
+  const today = '2026-12-17';
+  const V = gtView('month', '2026-12');
+
+  it('formatNodeProgress：已完成 100%、不适用 —、其余 N% 或 —', () => {
+    expect(formatNodeProgress({ status: '已完成', nodeProgress: null })).toBe('100%');
+    expect(formatNodeProgress({ status: '已完成', nodeProgress: 40 })).toBe('100%');
+    expect(formatNodeProgress({ status: '不适用', nodeProgress: 60 })).toBe('—');
+    expect(formatNodeProgress({ status: '进行中', nodeProgress: 50 })).toBe('50%');
+    expect(formatNodeProgress({ status: '进行中', nodeProgress: 0 })).toBe('0%');
+    expect(formatNodeProgress({ status: '未开始', nodeProgress: null })).toBe('—');
+  });
+
+  it('映射 actual 与 nodeProgress', () => {
+    const mapped = toGanttProject(
+      makeRow({ actual_finish_date: '2026-12-18' }),
+      [
+        makeRawNode(4, { node_progress: 35 }),
+        makeRawNode(5, { node_progress: null }),
+        makeRawNode(6),
+      ],
+    );
+    expect(mapped.actual).toBe('2026-12-18');
+    expect(toGanttProject(makeRow({ actual_finish_date: null }), []).actual).toBe('');
+    expect(mapped.nodes.map((n) => n.nodeProgress)).toEqual([35, null, null]);
+  });
+
+  it('左表头拆成「实际完成日」「进度%」两列且不再有「实际/进度」', () => {
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('>实际完成日</span>');
+    expect(html).toContain('>进度%</span>');
+    expect(html).not.toContain('实际/进度');
+  });
+
+  it('项目行显示实际完成日（空为 —）与自动完成率', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        code: 'P-001',
+        name: '项目A',
+        actual: '2026-12-15',
+        progress: '60%',
+        progressPct: 60,
+      }),
+      makeProject({
+        id: 2,
+        code: 'P-002',
+        name: '项目B',
+        actual: '',
+        progress: '—',
+        progressPct: null,
+      }),
+    ];
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{}}
+        hideDone={false}
+        today={today}
+        V={V}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rows).toContain('>2026-12-15</span>');
+    expect(rows).toContain('>60%</span>');
+    expect(rows).toContain('>—</span>');
+  });
+
+  it('节点行分别显示实际完成日与节点进度%（N%、—、100%、—）', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        code: 'P-001',
+        name: '项目A',
+        nodes: [
+          makeNode({
+            seq: 4,
+            name: '节点4',
+            status: '进行中',
+            actual: '2026-12-16',
+            nodeProgress: 35,
+          }),
+          makeNode({ seq: 5, name: '节点5', status: '进行中', actual: '', nodeProgress: null }),
+          makeNode({ seq: 6, name: '节点6', status: '已完成', actual: '', nodeProgress: null }),
+          makeNode({ seq: 7, name: '节点7', status: '不适用', actual: '', nodeProgress: 50 }),
+        ],
+      }),
+    ];
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rows).toContain('>2026-12-16</span>');
+    expect(rows).toContain('<span class="gt-c gt-c-pg num">35%</span>');
+    expect(rows).toContain('<span class="gt-c gt-c-pg num">—</span>');
+    expect(rows).toContain('<span class="gt-c gt-c-pg num">100%</span>');
+    expect(rows).toContain('<span class="gt-c gt-c-pg num">50%</span>');
+  });
+
+  it('进行中节点有进度时条带 .gt-fill 且宽度按进度；未填或 0 无填充', () => {
+    const renderNodeRow = (n: GanttNode) =>
+      renderToStaticMarkup(
+        <GanttRows
+          projects={[
+            makeProject({
+              id: 1,
+              code: 'P-001',
+              name: '项目A',
+              progress: '—',
+              progressPct: null,
+              nodes: [{ ...n, pstart: '2026-12-15', plan: '2026-12-24' }],
+            }),
+          ]}
+          open={{ 1: true }}
+          hideDone={false}
+          today={today}
+          V={V}
+          onOpenProject={() => undefined}
+          onToggleProject={() => undefined}
+        />,
+      );
+    const half = renderNodeRow(
+      makeNode({ seq: 4, status: '进行中', nodeProgress: 50 }),
+    );
+    const expected = gtPlacement('2026-12-15', '2026-12-24', '2026-12-24', V, 50);
+    const expectedPct = expected?.kind === 'bar' ? expected.fillPct : null;
+    expect(half).toContain('gt-nbar is-run');
+    expect(half).toContain(`class="gt-fill" style="width:${expectedPct}%"`);
+
+    const empty = renderNodeRow(
+      makeNode({ seq: 4, status: '进行中', nodeProgress: null }),
+    );
+    expect(empty).toContain('gt-nbar is-run');
+    expect(empty).not.toContain('gt-fill');
+
+    const zero = renderNodeRow(
+      makeNode({ seq: 4, status: '进行中', nodeProgress: 0 }),
+    );
+    expect(zero).not.toContain('gt-fill');
+
+    const done = renderNodeRow(
+      makeNode({ seq: 4, status: '已完成', nodeProgress: 100 }),
+    );
+    expect(done).toContain('gt-nbar is-done');
+    expect(done).not.toContain('gt-fill');
   });
 });

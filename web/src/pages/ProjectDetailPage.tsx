@@ -12,6 +12,7 @@ import type {
   ProjectRow,
   ProjectStatus,
 } from '../api/types';
+import DateField from '../components/DateField';
 import './ProjectDetailPage.css';
 
 export type ProjectFieldKey =
@@ -198,6 +199,96 @@ export function buildNodePlanPatch(raw: string): { patch?: NodePatch; error?: st
   return { patch: { plan_start_date: fromDateInputValue(raw) } };
 }
 
+export function nodeProgressDisplay(
+  node: Pick<ProjectNode, 'status' | 'node_progress'>,
+): string {
+  if (node.status === '已完成') return '100%';
+  if (node.status === '不适用') return '—';
+  return node.node_progress != null ? `${node.node_progress}%` : '—';
+}
+
+export function buildNodeProgressPatch(raw: string): { patch?: NodePatch; error?: string } {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { patch: { node_progress: null } };
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) > 100) {
+    return { error: '节点进度需为 0–100 的整数' };
+  }
+  return { patch: { node_progress: Number(trimmed) } };
+}
+
+export function NodeProgressCell({
+  node,
+  stopped,
+  editing,
+  inputValue,
+  error,
+  disabled,
+  onStart,
+  onChange,
+  onBlur,
+  onSaveKey,
+  onCancelKey,
+}: {
+  node: ProjectNode;
+  stopped: boolean;
+  editing: boolean;
+  inputValue: string;
+  error?: string;
+  disabled: boolean;
+  onStart: () => void;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+  onSaveKey: () => void;
+  onCancelKey: () => void;
+}) {
+  const display = nodeProgressDisplay(node);
+  const readonly = stopped || node.status === '已完成' || node.status === '不适用';
+  return (
+    <td className="n-progress-cell">
+      {editing && !readonly ? (
+        <input
+          className="n-owner-input"
+          type="text"
+          inputMode="numeric"
+          aria-label={`节点 ${node.node_no} 节点进度%`}
+          value={inputValue}
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onSaveKey();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              onCancelKey();
+            }
+          }}
+        />
+      ) : readonly ? (
+        <span className={display === '—' ? 'muted' : 'n-date'}>{display}</span>
+      ) : (
+        <button
+          type="button"
+          className="n-owner is-edit"
+          aria-label={`节点 ${node.node_no} 节点进度%`}
+          disabled={disabled}
+          onClick={onStart}
+        >
+          <span className="n-owner-v">{display}</span>
+        </button>
+      )}
+      {error && (
+        <span className="node-error" role="alert">
+          {error}
+        </span>
+      )}
+    </td>
+  );
+}
+
 function detailCode(body: ApiErrorBody): string | null {
   if (typeof body === 'string') return body;
   if (body && typeof body === 'object' && 'detail' in body) {
@@ -342,6 +433,12 @@ export default function ProjectDetailPage({
   const [nodePlanErrors, setNodePlanErrors] = useState<Record<number, string>>({});
   const nodePlanSettleRef = useRef(false);
 
+  const [nodeProgressEditingNo, setNodeProgressEditingNo] = useState<number | null>(null);
+  const [nodeProgressValue, setNodeProgressValue] = useState('');
+  const [nodeProgressSaving, setNodeProgressSaving] = useState<number | null>(null);
+  const [nodeProgressErrors, setNodeProgressErrors] = useState<Record<number, string>>({});
+  const nodeProgressSettleRef = useRef(false);
+
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -447,6 +544,9 @@ export default function ProjectDetailPage({
       setNodePlanEditingNo(null);
       setNodePlanValue('');
       setNodePlanErrors({});
+      setNodeProgressEditingNo(null);
+      setNodeProgressValue('');
+      setNodeProgressErrors({});
       showToast(!wasStopped && updated.project.status === '停止' ? '已停止，状态变更已记录' : '已保存');
     } catch (err: unknown) {
       if (isConfirmRequired(err)) {
@@ -518,6 +618,10 @@ export default function ProjectDetailPage({
   function startNodeEdit(node: ProjectNode) {
     if (nodeSaving !== null || saving) return;
     nodeSettleRef.current = false;
+    setNodePlanEditingNo(null);
+    setNodePlanValue('');
+    setNodeProgressEditingNo(null);
+    setNodeProgressValue('');
     setNodeEditingNo(node.node_no);
     setNodeEditValue(node.owner_name === '—' ? '' : (node.owner_name ?? ''));
     setNodeErrors((prev) => {
@@ -585,6 +689,10 @@ export default function ProjectDetailPage({
   function startNodePlanEdit(node: ProjectNode) {
     if (nodePlanSaving !== null || saving) return;
     nodePlanSettleRef.current = false;
+    setNodeEditingNo(null);
+    setNodeEditValue('');
+    setNodeProgressEditingNo(null);
+    setNodeProgressValue('');
     setNodePlanEditingNo(node.node_no);
     setNodePlanValue(toDateInputValue(node.plan_start_date));
     setNodePlanErrors((prev) => {
@@ -651,6 +759,81 @@ export default function ProjectDetailPage({
       setNodePlanErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
     } finally {
       setNodePlanSaving(null);
+    }
+  }
+
+  function startNodeProgressEdit(node: ProjectNode) {
+    if (nodeProgressSaving !== null || saving) return;
+    nodeProgressSettleRef.current = false;
+    setNodeEditingNo(null);
+    setNodeEditValue('');
+    setNodePlanEditingNo(null);
+    setNodePlanValue('');
+    setNodeProgressEditingNo(node.node_no);
+    setNodeProgressValue(node.node_progress != null ? String(node.node_progress) : '');
+    setNodeProgressErrors((prev) => {
+      if (!(node.node_no in prev)) return prev;
+      const next = { ...prev };
+      delete next[node.node_no];
+      return next;
+    });
+  }
+
+  function cancelNodeProgressEdit(nodeNo: number) {
+    nodeProgressSettleRef.current = true;
+    setNodeProgressEditingNo((prev) => (prev === nodeNo ? null : prev));
+    setNodeProgressValue('');
+    setNodeProgressErrors((prev) => {
+      if (!(nodeNo in prev)) return prev;
+      const next = { ...prev };
+      delete next[nodeNo];
+      return next;
+    });
+  }
+
+  async function saveNodeProgress(node: ProjectNode) {
+    if (nodeProgressSettleRef.current || nodeProgressSaving !== null) return;
+    if (!detail || detail.project.status === '停止' || saving) return;
+    const nodeNo = node.node_no;
+    const built = buildNodeProgressPatch(nodeProgressValue);
+    if (built.error || !built.patch) {
+      setNodeProgressErrors((prev) => ({ ...prev, [nodeNo]: built.error ?? '输入有误，请检查' }));
+      return;
+    }
+    const next = built.patch.node_progress ?? null;
+    const previous = node.node_progress ?? null;
+    if (next === previous) {
+      cancelNodeProgressEdit(nodeNo);
+      return;
+    }
+    nodeProgressSettleRef.current = true;
+    setNodeProgressSaving(nodeNo);
+    setNodeProgressErrors((prev) => {
+      if (!(nodeNo in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[nodeNo];
+      return copy;
+    });
+    try {
+      const updated = await patchNode(projectId, nodeNo, built.patch);
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.map((item) =>
+                item.node_no === updated.node_no ? updated : item,
+              ),
+            }
+          : prev,
+      );
+      setNodeProgressEditingNo(null);
+      setNodeProgressValue('');
+      showToast('已保存');
+    } catch (err: unknown) {
+      nodeProgressSettleRef.current = false;
+      setNodeProgressErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
+    } finally {
+      setNodeProgressSaving(null);
     }
   }
 
@@ -842,38 +1025,29 @@ export default function ProjectDetailPage({
             </div>
             <div className="fld">
               <label htmlFor="d-plan-start">{NODE_PLAN_LABEL}</label>
-              <input
+              <DateField
                 id="d-plan-start"
-                type="text"
-                inputMode="numeric"
-                placeholder="YYYY-MM-DD"
                 value={currentDraft.plan_start_date}
                 disabled={saving}
-                onChange={(event) => updateDraftField('plan_start_date', event.target.value)}
+                onChange={(value) => updateDraftField('plan_start_date', value)}
               />
             </div>
             <div className="fld">
               <label htmlFor="d-plan">计划完成日</label>
-              <input
+              <DateField
                 id="d-plan"
-                type="text"
-                inputMode="numeric"
-                placeholder="YYYY-MM-DD"
                 value={currentDraft.plan_finish_date}
                 disabled={saving}
-                onChange={(event) => updateDraftField('plan_finish_date', event.target.value)}
+                onChange={(value) => updateDraftField('plan_finish_date', value)}
               />
             </div>
             <div className="fld">
               <label htmlFor="d-actual">实际完成日</label>
-              <input
+              <DateField
                 id="d-actual"
-                type="text"
-                inputMode="numeric"
-                placeholder="YYYY-MM-DD"
                 value={currentDraft.actual_finish_date}
                 disabled={saving}
-                onChange={(event) => updateDraftField('actual_finish_date', event.target.value)}
+                onChange={(value) => updateDraftField('actual_finish_date', value)}
               />
             </div>
             <div className="fld span3">
@@ -889,14 +1063,11 @@ export default function ProjectDetailPage({
             </div>
             <div className="fld">
               <label htmlFor="d-follow">下次跟进</label>
-              <input
+              <DateField
                 id="d-follow"
-                type="text"
-                inputMode="numeric"
-                placeholder="YYYY-MM-DD"
                 value={currentDraft.next_follow_up}
                 disabled={saving}
-                onChange={(event) => updateDraftField('next_follow_up', event.target.value)}
+                onChange={(value) => updateDraftField('next_follow_up', value)}
               />
             </div>
           </>
@@ -989,7 +1160,8 @@ export default function ProjectDetailPage({
                   <col style={{ width: 56 }} />
                   <col />
                   <col style={{ width: 150 }} />
-                  <col style={{ width: 110 }} />
+                  <col style={{ width: 100 }} />
+                  <col style={{ width: 100 }} />
                   <col style={{ width: 124 }} />
                   <col style={{ width: 124 }} />
                   <col style={{ width: 124 }} />
@@ -999,6 +1171,7 @@ export default function ProjectDetailPage({
                     <th>序号</th>
                     <th>节点名称</th>
                     <th>节点负责人</th>
+                    <th>节点进度%</th>
                     <th>状态</th>
                     <th>{NODE_PLAN_LABEL}</th>
                     <th>计划完成日</th>
@@ -1009,6 +1182,8 @@ export default function ProjectDetailPage({
                   {group.nodes.map((node) => {
                     const isEditingNode = nodeEditingNo === node.node_no;
                     const isEditingPlan = nodePlanEditingNo === node.node_no;
+                    const isEditingProgress = nodeProgressEditingNo === node.node_no;
+                    const nodeProgressError = nodeProgressErrors[node.node_no];
                     const ownerDisplay = nodeOwnerDisplay(node);
                     const nodeError = nodeErrors[node.node_no];
                     const nodePlanError = nodePlanErrors[node.node_no];
@@ -1064,6 +1239,23 @@ export default function ProjectDetailPage({
                             </span>
                           )}
                         </td>
+                        <NodeProgressCell
+                          node={node}
+                          stopped={stopped}
+                          editing={isEditingProgress}
+                          inputValue={nodeProgressValue}
+                          error={nodeProgressError}
+                          disabled={
+                            nodeProgressSaving !== null ||
+                            nodeSaving !== null ||
+                            nodePlanSaving !== null
+                          }
+                          onStart={() => startNodeProgressEdit(node)}
+                          onChange={setNodeProgressValue}
+                          onBlur={() => void saveNodeProgress(node)}
+                          onSaveKey={() => void saveNodeProgress(node)}
+                          onCancelKey={() => cancelNodeProgressEdit(node.node_no)}
+                        />
                         <td className="n-status">
                           <span className={`nbadge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
                             {node.status}
@@ -1071,13 +1263,12 @@ export default function ProjectDetailPage({
                         </td>
                         <td className="n-plan-start-cell">
                           {isEditingPlan ? (
-                            <input
+                            <DateField
                               className="n-owner-input"
-                              type="date"
-                              aria-label={nodePlanAriaLabel(node.node_no)}
+                              ariaLabel={nodePlanAriaLabel(node.node_no)}
                               value={nodePlanValue}
                               autoFocus
-                              onChange={(event) => setNodePlanValue(event.target.value)}
+                              onChange={setNodePlanValue}
                               onBlur={() => void saveNodePlan(node)}
                               onKeyDown={(event) => {
                                 if (event.key === 'Enter') {

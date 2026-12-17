@@ -23,6 +23,7 @@ export type GanttNode = {
   plan: string;
   actual: string;
   pstart: string;
+  nodeProgress: number | null;
 };
 
 export type GanttProject = {
@@ -32,6 +33,7 @@ export type GanttProject = {
   status: ProjectStatus;
   planStart: string;
   planEnd: string;
+  actual: string;
   progress: string;
   progressPct: number | null;
   lag: number;
@@ -83,6 +85,7 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     plan: node.plan_date ?? '',
     actual: node.actual_date ?? '',
     pstart: node.plan_start_date ?? '',
+    nodeProgress: node.node_progress ?? null,
   };
 }
 
@@ -94,11 +97,20 @@ export function toGanttProject(row: ProjectRow, nodes: ProjectNode[]): GanttProj
     status: row.status,
     planStart: row.plan_start_date ?? '',
     planEnd: row.plan_finish_date ?? '',
+    actual: row.actual_finish_date ?? '',
     progress: formatProgress(row.progress_pct),
     progressPct: row.progress_pct,
     lag: row.lagging_nodes,
     nodes: nodes.map(toGanttNode).sort((a, b) => a.seq - b.seq),
   };
+}
+
+export function formatNodeProgress(
+  n: Pick<GanttNode, 'status' | 'nodeProgress'>,
+): string {
+  if (n.status === '已完成') return '100%';
+  if (n.status === '不适用') return '—';
+  return formatProgress(n.nodeProgress);
 }
 
 export function isRunStatus(status: ProjectStatus): boolean {

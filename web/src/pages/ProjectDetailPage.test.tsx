@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectNode } from '../api/types';
 import ProjectDetailPage, {
   NODE_PLAN_LABEL,
+  NodeProgressCell,
+  buildNodeProgressPatch,
   TOAST_MS,
   buildDraftPatch,
   buildNodePlanPatch,
@@ -21,6 +23,7 @@ import ProjectDetailPage, {
   needsStopConfirm,
   nodePlanAriaLabel,
   nodePlanDisplay,
+  nodeProgressDisplay,
   normalizeOwnerInput,
   shanghaiToday,
   toDateInputValue,
@@ -345,5 +348,171 @@ describe('plan_start_date detail entry', () => {
 
     const defaultHtml = renderToStaticMarkup(<ProjectDetailPage projectId={7} onBack={() => {}} />);
     expect(defaultHtml).toContain('‹ 返回项目总表');
+  });
+});
+
+
+describe('node progress% entry', () => {
+  it('builds valid progress patches and clears empty input', () => {
+    expect(buildNodeProgressPatch('0')).toEqual({ patch: { node_progress: 0 } });
+    expect(buildNodeProgressPatch('50')).toEqual({ patch: { node_progress: 50 } });
+    expect(buildNodeProgressPatch('100')).toEqual({ patch: { node_progress: 100 } });
+    expect(buildNodeProgressPatch(' 42 ')).toEqual({ patch: { node_progress: 42 } });
+    expect(buildNodeProgressPatch('')).toEqual({ patch: { node_progress: null } });
+    expect(buildNodeProgressPatch('   ')).toEqual({ patch: { node_progress: null } });
+  });
+
+  it('rejects non-integers and out-of-range values', () => {
+    const error = { error: '节点进度需为 0–100 的整数' };
+    for (const raw of ['101', '-1', '1.5', 'abc', '+5', '1e2', '50%', '4 2']) {
+      expect(buildNodeProgressPatch(raw)).toEqual(error);
+    }
+  });
+
+  it('derives display text by status and value', () => {
+    expect(nodeProgressDisplay({ status: '已完成', node_progress: 40 })).toBe('100%');
+    expect(nodeProgressDisplay({ status: '不适用', node_progress: 40 })).toBe('—');
+    expect(nodeProgressDisplay({ status: '进行中', node_progress: 0 })).toBe('0%');
+    expect(nodeProgressDisplay({ status: '进行中', node_progress: 75 })).toBe('75%');
+    expect(nodeProgressDisplay({ status: '进行中', node_progress: null })).toBe('—');
+    expect(nodeProgressDisplay({ status: '未开始' })).toBe('—');
+  });
+
+  const cellProps = {
+    stopped: false,
+    editing: false,
+    inputValue: '',
+    disabled: false,
+    onStart: () => undefined,
+    onChange: () => undefined,
+    onBlur: () => undefined,
+    onSaveKey: () => undefined,
+    onCancelKey: () => undefined,
+  };
+
+  function cellHtml(
+    overrides: Partial<Omit<Parameters<typeof NodeProgressCell>[0], 'node'>> & { node: ProjectNode },
+  ) {
+    return renderToStaticMarkup(
+      <table>
+        <tbody>
+          <tr>
+            <NodeProgressCell {...cellProps} {...overrides} />
+          </tr>
+        </tbody>
+      </table>,
+    );
+  }
+
+  it('renders completed and not-applicable nodes as readonly', () => {
+    const done = cellHtml({ node: { ...node(4, 'EVT'), status: '已完成', node_progress: 20 } });
+    expect(done).toContain('>100%</span>');
+    expect(done).not.toContain('<button');
+    expect(done).not.toContain('<input');
+
+    const na = cellHtml({ node: { ...node(5, 'EVT'), status: '不适用', node_progress: 20 } });
+    expect(na).toContain('class="muted">—</span>');
+    expect(na).not.toContain('<button');
+    expect(na).not.toContain('<input');
+  });
+
+  it('renders stopped project nodes readonly even while in progress', () => {
+    const html = cellHtml({
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 30 },
+      stopped: true,
+    });
+    expect(html).toContain('>30%</span>');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('<input');
+  });
+
+  it('renders editable value or dash as a clickable button with aria-label', () => {
+    const value = cellHtml({
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
+    });
+    expect(value).toContain('<button');
+    expect(value).toContain('n-owner is-edit');
+    expect(value).toContain('aria-label="节点 4 节点进度%"');
+    expect(value).toContain('>45%</span>');
+    expect(value).not.toContain('title=');
+
+    const empty = cellHtml({ node: { ...node(6, 'EVT'), status: '未开始', node_progress: null } });
+    expect(empty).toContain('<button');
+    expect(empty).toContain('aria-label="节点 6 节点进度%"');
+    expect(empty).toContain('>—</span>');
+
+    const disabled = cellHtml({
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
+      disabled: true,
+    });
+    expect(disabled).toContain('disabled=""');
+  });
+
+  it('renders the inline input with numeric inputMode and error alert', () => {
+    const html = cellHtml({
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
+      editing: true,
+      inputValue: '120',
+      error: '节点进度需为 0–100 的整数',
+    });
+    expect(html).toContain('class="n-owner-input"');
+    expect(html).toContain('type="text"');
+    expect(html).toMatch(/inputmode="numeric"/i);
+    expect(html).toContain('aria-label="节点 4 节点进度%"');
+    expect(html).toContain('value="120"');
+    expect(html).toContain('autofocus=""');
+    expect(html).toContain('class="node-error" role="alert"');
+    expect(html).toContain('节点进度需为 0–100 的整数');
+    expect(html).not.toContain('<button');
+  });
+
+  it('wires input key handlers: Enter saves, Escape cancels and stops propagation', () => {
+    const onSaveKey = vi.fn();
+    const onCancelKey = vi.fn();
+    const onStart = vi.fn();
+    const onBlur = vi.fn();
+    const el = NodeProgressCell({
+      ...cellProps,
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
+      editing: true,
+      inputValue: '50',
+      onSaveKey,
+      onCancelKey,
+      onStart,
+      onBlur,
+    });
+    const input = el.props.children[0] as {
+      props: {
+        onKeyDown: (e: {
+          key: string;
+          preventDefault: () => void;
+          stopPropagation: () => void;
+        }) => void;
+      };
+    };
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    input.props.onKeyDown({ key: 'Enter', preventDefault, stopPropagation });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onSaveKey).toHaveBeenCalledTimes(1);
+    expect(onCancelKey).not.toHaveBeenCalled();
+
+    preventDefault.mockClear();
+    input.props.onKeyDown({ key: 'Escape', preventDefault, stopPropagation });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(onCancelKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('wires the cell button click to onStart', () => {
+    const onStart = vi.fn();
+    const el = NodeProgressCell({
+      ...cellProps,
+      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
+      onStart,
+    });
+    const button = el.props.children[0] as { props: { onClick: () => void } };
+    button.props.onClick();
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 });
