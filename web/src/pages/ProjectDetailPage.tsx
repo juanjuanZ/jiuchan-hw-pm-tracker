@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ApiError, getProject, patchNodeOwner, patchProject } from '../api/client';
 import type {
   ApiErrorBody,
+  NodeStatus,
   Phase,
   ProjectDetail,
   ProjectNode,
@@ -21,11 +22,29 @@ export type ProjectFieldKey =
   | 'risk_note'
   | 'next_follow_up';
 
+export type ProjectDraft = Record<ProjectFieldKey, string>;
+
 const PROJECT_STATUSES: ProjectStatus[] = ['进行中', '后续工作', '暂停中', '已完成', '停止'];
 const PHASES: Phase[] = ['立项', 'EVT', 'DVT'];
+const PHASE_SPAN: Record<Phase, string> = { 立项: '#1–3', EVT: '#4–20', DVT: '#21–28' };
+const STATUS_CLASS: Record<ProjectStatus, string> = {
+  进行中: 'st-run',
+  后续工作: 'st-follow',
+  暂停中: 'st-pause',
+  已完成: 'st-done',
+  停止: 'st-stop',
+};
+const NODE_CLASS: Record<NodeStatus, string> = {
+  已完成: 'nd-done',
+  进行中: 'nd-run',
+  未开始: 'nd-idle',
+  不适用: 'nd-na',
+};
+
+export const TOAST_MS = 3200;
 
 const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
-  { key: 'name', label: '名称' },
+  { key: 'name', label: '项目名称' },
   { key: 'owner', label: '项目负责人' },
   { key: 'status', label: '项目状态' },
   { key: 'plan_finish_date', label: '计划完成日' },
@@ -57,6 +76,50 @@ export function fromDateInputValue(raw: string): string | null {
   return trimmed ? trimmed : null;
 }
 
+export function isValidIsoDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [year, month, day] = raw.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+export function draftFromProject(project: ProjectRow): ProjectDraft {
+  return {
+    name: project.name ?? '',
+    owner: project.owner === '—' ? '' : (project.owner ?? ''),
+    status: project.status,
+    plan_finish_date: toDateInputValue(project.plan_finish_date),
+    actual_finish_date: toDateInputValue(project.actual_finish_date),
+    risk_note: project.risk_note ?? '',
+    next_follow_up: toDateInputValue(project.next_follow_up),
+  };
+}
+
+function baseFieldValue(project: ProjectRow, field: ProjectFieldKey): string {
+  if (field === 'name') return (project.name ?? '').trim();
+  if (field === 'owner') {
+    return normalizeOwnerInput(project.owner === '—' ? '' : project.owner);
+  }
+  if (field === 'status') return project.status;
+  if (field === 'risk_note') return (project.risk_note ?? '').trim();
+  return toDateInputValue(project[field]);
+}
+
+export function changedProjectFields(project: ProjectRow, draft: ProjectDraft): ProjectFieldKey[] {
+  return ALL_PROJECT_FIELDS.filter(
+    (field) => String(draft[field] ?? '').trim() !== baseFieldValue(project, field),
+  );
+}
+
+export function draftDiffers(project: ProjectRow, draft: ProjectDraft | null | undefined): boolean {
+  if (!draft) return false;
+  return changedProjectFields(project, draft).length > 0;
+}
+
 export function groupNodesByPhase(
   nodes: ProjectNode[],
 ): { phase: Phase; nodes: ProjectNode[] }[] {
@@ -79,10 +142,31 @@ export function buildProjectPatch(
   if (field === 'owner') return { patch: { owner: normalizeOwnerInput(raw) } };
   if (field === 'status') return { patch: { status: raw as ProjectStatus } };
   if (field === 'risk_note') return { patch: { risk_note: raw.trim() } };
+  const dateLabel =
+    field === 'plan_finish_date' ? '计划完成日' : field === 'actual_finish_date' ? '实际完成日' : '下次跟进';
+  const trimmed = raw.trim();
+  if (trimmed && !isValidIsoDate(trimmed)) {
+    return { error: `${dateLabel}格式应为 YYYY-MM-DD` };
+  }
   const date = fromDateInputValue(raw);
   if (field === 'plan_finish_date') return { patch: { plan_finish_date: date } };
   if (field === 'actual_finish_date') return { patch: { actual_finish_date: date } };
   return { patch: { next_follow_up: date } };
+}
+
+export function buildDraftPatch(
+  project: ProjectRow,
+  draft: ProjectDraft,
+): { patch?: ProjectPatch; error?: string; empty?: boolean } {
+  const changed = changedProjectFields(project, draft);
+  if (changed.length === 0) return { empty: true };
+  const patch: ProjectPatch = {};
+  for (const field of changed) {
+    const built = buildProjectPatch(field, draft[field] ?? '');
+    if (built.error || !built.patch) return { error: built.error ?? '输入有误，请检查' };
+    Object.assign(patch, built.patch);
+  }
+  return { patch };
 }
 
 function detailCode(body: ApiErrorBody): string | null {
@@ -125,7 +209,7 @@ function readableMessages(body: ApiErrorBody): string[] {
   const messages: string[] = [];
   for (const candidate of candidates) {
     const cleaned = candidate.replace(/^Value error,\s*/i, '').trim();
-    if (cleaned && /[\u4e00-\u9fff]/.test(cleaned) && !messages.includes(cleaned)) {
+    if (cleaned && /[一-鿿]/.test(cleaned) && !messages.includes(cleaned)) {
       messages.push(cleaned);
     }
   }
@@ -156,32 +240,46 @@ function displayText(value: string | null | undefined): string {
   return value && value.trim() !== '' ? value : '—';
 }
 
-function fieldDisplay(project: ProjectRow, field: ProjectFieldKey): string {
-  if (field === 'status') return project.status;
-  if (field === 'name') return displayText(project.name);
-  if (field === 'owner') return displayText(project.owner);
-  if (field === 'risk_note') return displayText(project.risk_note);
-  return displayText(project[field]);
-}
-
-function fieldEditStartValue(project: ProjectRow, field: ProjectFieldKey): string {
-  if (field === 'status') return project.status;
-  if (field === 'name') return project.name;
-  if (field === 'owner') return project.owner === '—' ? '' : project.owner;
-  if (field === 'risk_note') return project.risk_note ?? '';
-  return toDateInputValue(project[field]);
-}
-
 function nodeOwnerDisplay(node: ProjectNode): string {
   return displayText(node.owner_name);
 }
 
-function formatLogTime(raw: string): string {
-  return raw ? raw.replace('T', ' ').slice(0, 19) : '—';
+function shanghaiParts(date: Date): Record<string, string> {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const out: Record<string, string> = {};
+  for (const part of parts) out[part.type] = part.value;
+  return out;
 }
 
-function isDateField(field: ProjectFieldKey): boolean {
-  return field === 'plan_finish_date' || field === 'actual_finish_date' || field === 'next_follow_up';
+export function formatLogTime(raw: string | null | undefined): string {
+  const text = (raw ?? '').trim();
+  if (!text) return '—';
+  const normalized = text.includes('T') ? text : text.replace(' ', 'T');
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const date = new Date(hasZone ? normalized : `${normalized}Z`);
+  if (Number.isNaN(date.getTime())) return '—';
+  const parts = shanghaiParts(date);
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  return `${parts.year}-${parts.month}-${parts.day} ${hour}:${parts.minute}`;
+}
+
+export function shanghaiToday(now: Date = new Date()): string {
+  const parts = shanghaiParts(now);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function isNodeOverdue(node: ProjectNode, today: string): boolean {
+  if (!node.plan_date) return false;
+  if (node.status === '已完成' || node.status === '不适用') return false;
+  return node.plan_date < today;
 }
 
 export default function ProjectDetailPage({
@@ -196,9 +294,7 @@ export default function ProjectDetailPage({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [editingField, setEditingField] = useState<ProjectFieldKey | null>(null);
-  const [editValue, setEditValue] = useState('');
-  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ProjectDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
@@ -206,18 +302,33 @@ export default function ProjectDetailPage({
   const [nodeEditValue, setNodeEditValue] = useState('');
   const [nodeSaving, setNodeSaving] = useState<number | null>(null);
   const [nodeErrors, setNodeErrors] = useState<Record<number, string>>({});
+  const nodeSettleRef = useRef(false);
 
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const closeRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
     setDetail(null);
-    setEditingField(null);
-    setEditValue('');
-    setFieldError(null);
+    setDraft(null);
     setSaving(false);
     setStopConfirmOpen(false);
     setNodeEditingNo(null);
@@ -228,6 +339,7 @@ export default function ProjectDetailPage({
       .then((data) => {
         if (cancelled) return;
         setDetail(data);
+        setDraft(draftFromProject(data.project));
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -243,104 +355,126 @@ export default function ProjectDetailPage({
   useEffect(() => {
     if (!stopConfirmOpen) return;
     cancelRef.current?.focus();
+  }, [stopConfirmOpen]);
+
+  useEffect(() => {
+    if (!detail) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key !== 'Escape') return;
+      if (stopConfirmOpen) {
         event.preventDefault();
-        if (!saving) setStopConfirmOpen(false);
+        if (!saving) cancelStopConfirm();
+        return;
       }
+      if (saving) return;
+      setStopConfirmOpen(false);
+      setDraft(draftFromProject(detail.project));
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [stopConfirmOpen, saving]);
+  }, [detail, stopConfirmOpen, saving]);
 
-  function startFieldEdit(field: ProjectFieldKey) {
-    if (!detail || saving) return;
-    setEditingField(field);
-    setEditValue(fieldEditStartValue(detail.project, field));
-    setFieldError(null);
+  function updateDraftField(field: ProjectFieldKey, value: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return { ...prev, [field]: value };
+    });
   }
 
-  function cancelFieldEdit() {
-    if (saving) return;
-    setEditingField(null);
-    setEditValue('');
-    setFieldError(null);
-    setStopConfirmOpen(false);
+  function resetDraft() {
+    if (!detail || saving) return;
+    setDraft(draftFromProject(detail.project));
   }
 
-  async function submitField(field: ProjectFieldKey, raw: string, confirmStop: boolean) {
+  async function submitPatch(patch: ProjectPatch, confirmStop: boolean) {
     if (!detail || saving) return;
-    const built = buildProjectPatch(field, raw);
-    if (built.error || !built.patch) {
-      setFieldError(built.error ?? '输入有误，请检查');
-      return;
-    }
+    const wasStopped = detail.project.status === '停止';
     setSaving(true);
-    setFieldError(null);
     try {
       const updated = await patchProject(
         projectId,
-        built.patch,
+        patch,
         confirmStop ? { confirm: true } : undefined,
       );
       setDetail(updated);
-      setEditingField(null);
-      setEditValue('');
+      setDraft(draftFromProject(updated.project));
       setStopConfirmOpen(false);
       setNodeEditingNo(null);
       setNodeEditValue('');
       setNodeErrors({});
+      showToast(!wasStopped && updated.project.status === '停止' ? '已停止，状态变更已记录' : '已保存');
     } catch (err: unknown) {
       if (isConfirmRequired(err)) {
-        setFieldError(null);
         setStopConfirmOpen(true);
       } else {
         setStopConfirmOpen(false);
-        setFieldError(friendlyDetailError(err));
+        showToast(friendlyDetailError(err));
       }
     } finally {
       setSaving(false);
     }
   }
 
-  function handleSaveField() {
-    if (!detail || saving || editingField === null) return;
-    if (editingField === 'status' && needsStopConfirm(editValue)) {
-      setFieldError(null);
+  function handleSave() {
+    if (!detail || !draft || saving) return;
+    const built = buildDraftPatch(detail.project, draft);
+    if (built.error) {
+      showToast(built.error);
+      return;
+    }
+    if (!built.patch) {
+      showToast('没有修改需要保存');
+      return;
+    }
+    if (!needsStopConfirm(detail.project.status) && draft.status === '停止' && detail.project.status !== '停止') {
       setStopConfirmOpen(true);
       return;
     }
-    void submitField(editingField, editValue, false);
+    void submitPatch(built.patch, false);
   }
 
   function handleConfirmStop() {
-    if (saving) return;
-    void submitField('status', editValue, true);
+    if (!detail || !draft || saving) return;
+    const built = buildDraftPatch(detail.project, draft);
+    if (built.error || !built.patch) {
+      setStopConfirmOpen(false);
+      if (built.error) showToast(built.error);
+      return;
+    }
+    void submitPatch(built.patch, true);
   }
 
   function cancelStopConfirm() {
     if (saving) return;
     setStopConfirmOpen(false);
+    setDraft((prev) =>
+      prev && detail ? { ...prev, status: detail.project.status } : prev,
+    );
   }
 
   function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Tab') return;
-    const cancel = cancelRef.current;
-    const confirm = confirmRef.current;
-    if (!cancel || !confirm) return;
-    if (event.shiftKey && document.activeElement === cancel) {
+    const focusables = [closeRef.current, cancelRef.current, confirmRef.current].filter(
+      (el): el is HTMLButtonElement => el !== null,
+    );
+    if (focusables.length === 0) return;
+    const current = focusables.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.shiftKey) {
+      if (current <= 0) {
+        event.preventDefault();
+        focusables[focusables.length - 1].focus();
+      }
+    } else if (current === focusables.length - 1) {
       event.preventDefault();
-      confirm.focus();
-    } else if (!event.shiftKey && document.activeElement === confirm) {
-      event.preventDefault();
-      cancel.focus();
+      focusables[0].focus();
     }
   }
 
   function startNodeEdit(node: ProjectNode) {
-    if (nodeSaving !== null) return;
+    if (nodeSaving !== null || saving) return;
+    nodeSettleRef.current = false;
     setNodeEditingNo(node.node_no);
-    setNodeEditValue(node.owner_name === '—' ? '' : node.owner_name);
+    setNodeEditValue(node.owner_name === '—' ? '' : (node.owner_name ?? ''));
     setNodeErrors((prev) => {
       if (!(node.node_no in prev)) return prev;
       const next = { ...prev };
@@ -350,8 +484,8 @@ export default function ProjectDetailPage({
   }
 
   function cancelNodeEdit(nodeNo: number) {
-    if (nodeSaving === nodeNo) return;
-    setNodeEditingNo(null);
+    nodeSettleRef.current = true;
+    setNodeEditingNo((prev) => (prev === nodeNo ? null : prev));
     setNodeEditValue('');
     setNodeErrors((prev) => {
       if (!(nodeNo in prev)) return prev;
@@ -361,25 +495,42 @@ export default function ProjectDetailPage({
     });
   }
 
-  async function saveNodeOwner(nodeNo: number) {
-    if (nodeSaving !== null) return;
+  async function saveNodeOwner(node: ProjectNode) {
+    if (nodeSettleRef.current || nodeSaving !== null) return;
+    if (!detail || detail.project.status === '停止' || saving) return;
+    const nodeNo = node.node_no;
+    const next = normalizeOwnerInput(nodeEditValue);
+    const previous = normalizeOwnerInput(node.owner_name === '—' ? '' : node.owner_name);
+    if (next === previous) {
+      cancelNodeEdit(nodeNo);
+      return;
+    }
+    nodeSettleRef.current = true;
     setNodeSaving(nodeNo);
-    setNodeErrors((prev) => ({ ...prev, [nodeNo]: '' }));
+    setNodeErrors((prev) => {
+      if (!(nodeNo in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[nodeNo];
+      return copy;
+    });
     try {
-      const updated = await patchNodeOwner(projectId, nodeNo, normalizeOwnerInput(nodeEditValue));
+      const updated = await patchNodeOwner(projectId, nodeNo, next);
       setDetail((prev) =>
         prev
           ? {
               ...prev,
-              nodes: prev.nodes.map((node) =>
-                node.node_no === updated.node_no ? updated : node,
+              nodes: prev.nodes.map((item) =>
+                item.node_no === updated.node_no ? updated : item,
               ),
             }
           : prev,
       );
       setNodeEditingNo(null);
       setNodeEditValue('');
+      showToast('已保存');
     } catch (err: unknown) {
+      setNodeEditingNo(null);
+      setNodeEditValue('');
       setNodeErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
     } finally {
       setNodeSaving(null);
@@ -389,12 +540,12 @@ export default function ProjectDetailPage({
   if (loading) {
     return (
       <div className="project-detail">
-        <div className="detail-topbar">
-          <button type="button" className="detail-back" onClick={onBack}>
-            返回
+        <div className="d-top">
+          <button type="button" className="back-btn" onClick={onBack}>
+            ‹ 返回项目总表
           </button>
         </div>
-        <p className="detail-state">加载中…</p>
+        <p className="loading-text">加载中…</p>
       </div>
     );
   }
@@ -402,16 +553,16 @@ export default function ProjectDetailPage({
   if (!detail) {
     return (
       <div className="project-detail">
-        <div className="detail-topbar">
-          <button type="button" className="detail-back" onClick={onBack}>
-            返回
+        <div className="d-top">
+          <button type="button" className="back-btn" onClick={onBack}>
+            ‹ 返回项目总表
           </button>
         </div>
-        <div className="detail-error" role="alert">
-          <p className="detail-error-text">{loadError ?? '操作失败，请重试'}</p>
+        <div className="state-box err" role="alert">
+          <p className="state-title">{loadError ?? '操作失败，请重试'}</p>
           <button
             type="button"
-            className="primary-button"
+            className="btn btn-primary"
             onClick={() => setReloadTick((tick) => tick + 1)}
           >
             重试
@@ -422,163 +573,293 @@ export default function ProjectDetailPage({
   }
 
   const { project, nodes, status_logs: statusLogs } = detail;
-  const editableFields = editableProjectFields(project.status);
-  const canEditNodes = editableFields.length > 0;
+  const currentDraft: ProjectDraft = draft ?? draftFromProject(project);
+  const stopped = project.status === '停止';
+  const dirty = !stopped && draftDiffers(project, currentDraft);
   const groups = groupNodesByPhase(nodes);
+  const today = shanghaiToday();
 
   return (
     <div className="project-detail">
-      <div className="detail-topbar">
-        <button type="button" className="detail-back" onClick={onBack}>
-          返回
+      <div className="d-top">
+        <button type="button" className="back-btn" onClick={onBack}>
+          ‹ 返回项目总表
         </button>
-        <div className="detail-identity">
-          <span className="meta-item">
-            <span className="meta-label">项目编号</span>
-            <span className="readonly-value">{displayText(project.project_no)}</span>
+      </div>
+
+      <div className="page-head d-head">
+        <div className="ph-left d-title-wrap">
+          <h1 className="page-title d-code">{project.project_no}</h1>
+          <span className="d-name-title" title={project.name}>
+            {project.name}
           </span>
-          <span className="meta-item">
-            <span className="meta-label">型号</span>
-            <span className="readonly-value">{displayText(project.model)}</span>
+          <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+            {project.status}
           </span>
+        </div>
+        <div className="ph-right">
+          {dirty && <span className="dirty-hint">有未保存修改</span>}
+          <button
+            type="button"
+            className="btn"
+            onClick={resetDraft}
+            disabled={stopped || !dirty || saving}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSave}
+            disabled={stopped || saving}
+          >
+            {saving ? '保存中…' : '保存'}
+          </button>
         </div>
       </div>
 
-      <section className="detail-section auto-metrics" aria-label="自动口径">
-        <div className="metric">
-          <span className="metric-label">当前阶段</span>
-          <span className="metric-value">{project.current_stage}</span>
+      {stopped && (
+        <div className="stop-banner">
+          <span>项目已停止，不可编辑</span>
         </div>
-        <div className="metric">
-          <span className="metric-label">进度%</span>
-          <span className="metric-value">
+      )}
+
+      <div className="fields-grid" aria-label="项目字段">
+        {stopped ? (
+          <>
+            <div className="fld">
+              <span className="fld-k">项目编号</span>
+              <div className="ro">{displayText(project.project_no)}</div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">型号</span>
+              <div className="ro">{displayText(project.model)}</div>
+            </div>
+            <div className="fld span2">
+              <span className="fld-k">项目名称</span>
+              <div className="ro" title={project.name}>
+                {displayText(project.name)}
+              </div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">项目负责人</span>
+              <div className="ro">{displayText(project.owner)}</div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">项目状态</span>
+              <div className="ro">
+                <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+                  {project.status}
+                </span>
+              </div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">计划完成日</span>
+              <div className="ro">{displayText(project.plan_finish_date)}</div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">实际完成日</span>
+              <div className="ro">{displayText(project.actual_finish_date)}</div>
+            </div>
+            <div className="fld span3">
+              <span className="fld-k">风险备注</span>
+              <div className="ro" title={project.risk_note ?? ''}>
+                {displayText(project.risk_note)}
+              </div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">下次跟进</span>
+              <div className="ro">{displayText(project.next_follow_up)}</div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="fld">
+              <span className="fld-k">项目编号</span>
+              <div className="ro">{displayText(project.project_no)}</div>
+            </div>
+            <div className="fld">
+              <span className="fld-k">型号</span>
+              <div className="ro">{displayText(project.model)}</div>
+            </div>
+            <div className="fld span2">
+              <label htmlFor="d-name">项目名称</label>
+              <input
+                id="d-name"
+                type="text"
+                maxLength={60}
+                value={currentDraft.name}
+                disabled={saving}
+                onChange={(event) => updateDraftField('name', event.target.value)}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="d-owner">项目负责人</label>
+              <input
+                id="d-owner"
+                type="text"
+                maxLength={20}
+                value={currentDraft.owner}
+                disabled={saving}
+                onChange={(event) => updateDraftField('owner', event.target.value)}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="d-status">项目状态</label>
+              <select
+                id="d-status"
+                value={currentDraft.status}
+                disabled={saving}
+                onChange={(event) => updateDraftField('status', event.target.value)}
+              >
+                {PROJECT_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="fld">
+              <label htmlFor="d-plan">计划完成日</label>
+              <input
+                id="d-plan"
+                type="text"
+                inputMode="numeric"
+                placeholder="YYYY-MM-DD"
+                value={currentDraft.plan_finish_date}
+                disabled={saving}
+                onChange={(event) => updateDraftField('plan_finish_date', event.target.value)}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="d-actual">实际完成日</label>
+              <input
+                id="d-actual"
+                type="text"
+                inputMode="numeric"
+                placeholder="YYYY-MM-DD"
+                value={currentDraft.actual_finish_date}
+                disabled={saving}
+                onChange={(event) => updateDraftField('actual_finish_date', event.target.value)}
+              />
+            </div>
+            <div className="fld span3">
+              <label htmlFor="d-risk">风险备注</label>
+              <input
+                id="d-risk"
+                type="text"
+                maxLength={120}
+                value={currentDraft.risk_note}
+                disabled={saving}
+                onChange={(event) => updateDraftField('risk_note', event.target.value)}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="d-follow">下次跟进</label>
+              <input
+                id="d-follow"
+                type="text"
+                inputMode="numeric"
+                placeholder="YYYY-MM-DD"
+                value={currentDraft.next_follow_up}
+                disabled={saving}
+                onChange={(event) => updateDraftField('next_follow_up', event.target.value)}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="auto-strip" aria-label="自动口径">
+        <div className="auto-item">
+          <span className="auto-k">当前阶段</span>
+          <span className="auto-v">{project.current_stage}</span>
+        </div>
+        <div className="auto-item">
+          <span className="auto-k">进度</span>
+          <span className="auto-v">
             {project.progress_pct === null ? '—' : `${project.progress_pct}%`}
           </span>
         </div>
-        <div className="metric">
-          <span className="metric-label">滞后节点数</span>
-          <span className={project.lagging_nodes > 0 ? 'metric-value metric-alert' : 'metric-value'}>
+        <div className="auto-item">
+          <span className="auto-k">滞后节点数</span>
+          <span className={project.lagging_nodes > 0 ? 'auto-v is-lag' : 'auto-v'}>
             {project.lagging_nodes}
           </span>
         </div>
-        {PHASES.map((phase) => {
-          const progress = project.phase_progress[phase] ?? { completed: 0, applicable: 0 };
-          return (
-            <div className="metric" key={phase}>
-              <span className="metric-label">{phase}</span>
-              <span className="metric-value">
-                {progress.completed}/{progress.applicable}
-              </span>
-            </div>
-          );
-        })}
-      </section>
-
-      <section className="detail-section field-grid" aria-label="项目字段">
-        {PROJECT_FIELDS.map(({ key, label }) => {
-          const editable = editableFields.includes(key);
-          const isEditing = editingField === key;
-          const display = fieldDisplay(project, key);
-          return (
-            <div className="field-item" key={key}>
-              <span className="field-label">{label}</span>
-              {isEditing ? (
-                <div className="field-editor">
-                  <div className="field-control-row">
-                    {key === 'status' ? (
-                      <select
-                        className="field-input"
-                        aria-label={label}
-                        value={editValue}
-                        disabled={saving}
-                        autoFocus
-                        onChange={(event) => setEditValue(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            handleSaveField();
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            cancelFieldEdit();
-                          }
-                        }}
-                      >
-                        {PROJECT_STATUSES.map((status) => (
-                          <option key={status} value={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        className="field-input"
-                        type={isDateField(key) ? 'date' : 'text'}
-                        aria-label={label}
-                        value={editValue}
-                        disabled={saving}
-                        autoFocus
-                        onChange={(event) => setEditValue(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            handleSaveField();
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            cancelFieldEdit();
-                          }
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="primary-button"
-                      onClick={handleSaveField}
-                      disabled={saving}
-                    >
-                      {saving ? '保存中…' : '保存'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={cancelFieldEdit}
-                      disabled={saving}
-                    >
-                      取消
-                    </button>
-                  </div>
-                  {fieldError && (
-                    <span className="field-error" role="alert">
-                      {fieldError}
-                    </span>
-                  )}
+        <span className="auto-sep" aria-hidden="true" />
+        <div className="auto-segs">
+          {PHASES.map((phase) => {
+            const progress = project.phase_progress[phase] ?? { completed: 0, applicable: 0 };
+            const pct =
+              progress.applicable > 0
+                ? Math.round((progress.completed / progress.applicable) * 100)
+                : 0;
+            const full = pct === 100 && progress.applicable > 0;
+            return (
+              <div className="auto-seg" key={phase}>
+                <div className="seg-top">
+                  <span className="seg-name">{phase}</span>
+                  <span className="seg-bar">
+                    <i className={full ? 'is-full' : undefined} style={{ width: `${pct}%` }} />
+                  </span>
                 </div>
-              ) : editable ? (
-                <button
-                  type="button"
-                  className="editable-value"
-                  title={display}
-                  disabled={saving}
-                  onClick={() => startFieldEdit(key)}
-                >
-                  <span className="value-text">{display}</span>
-                </button>
-              ) : (
-                <span className="readonly-value" title={display}>
-                  {display}
+                <span className="seg-num">
+                  {progress.completed}／{progress.applicable}
                 </span>
-              )}
-            </div>
-          );
-        })}
-      </section>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
-      <section className="detail-section">
-        <h2 className="section-title">节点明细</h2>
-        {groups.map((group) => (
-          <div className="node-group" key={group.phase}>
-            <h3 className="node-group-title">{group.phase}</h3>
-            <div className="table-scroll">
-              <table className="node-table">
+      <div className="log-strip">
+        <span className="log-k">状态变更记录</span>
+        <ul id="log-list">
+          {statusLogs.length === 0 ? (
+            <li className="log-empty">暂无状态变更记录</li>
+          ) : (
+            statusLogs.map((log) => (
+              <li key={log.id}>
+                <span className="log-t">{formatLogTime(log.created_at)}</span>{' '}
+                <span className="log-from">{log.old_status}</span>
+                <span className="log-arrow"> → </span>
+                <span className="log-to">{log.new_status}</span>{' '}
+                <span className="log-by">· {log.operator}</span>
+              </li>
+            ))
+          )}
+        </ul>
+      </div>
+
+      <div className="nodes-head">
+        <h2 className="sec-title">28 节点明细</h2>
+      </div>
+
+      <div>
+        {groups.map((group) => {
+          const progress = project.phase_progress[group.phase] ?? {
+            completed: 0,
+            applicable: 0,
+          };
+          return (
+            <section className="node-group" key={group.phase} aria-label={`${group.phase}节点组`}>
+              <div className="ng-head">
+                <span className="ng-name">{group.phase}</span>
+                <span className="ng-meta">{PHASE_SPAN[group.phase]}</span>
+                <span className="ng-count">
+                  已完成 {progress.completed}／{progress.applicable}
+                </span>
+              </div>
+              <table className="node-table" aria-label={`${group.phase}节点明细`}>
+                <colgroup>
+                  <col style={{ width: 56 }} />
+                  <col />
+                  <col style={{ width: 150 }} />
+                  <col style={{ width: 110 }} />
+                  <col style={{ width: 124 }} />
+                  <col style={{ width: 124 }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>序号</th>
@@ -594,133 +875,122 @@ export default function ProjectDetailPage({
                     const isEditingNode = nodeEditingNo === node.node_no;
                     const ownerDisplay = nodeOwnerDisplay(node);
                     const nodeError = nodeErrors[node.node_no];
+                    const overdue = isNodeOverdue(node, today);
                     return (
-                      <tr key={node.node_no}>
-                        <td className="col-no">{node.node_no}</td>
-                        <td className="col-name" title={node.name}>
-                          <span className="cell-text">{node.name}</span>
+                      <tr className="node-row" key={node.node_no}>
+                        <td className="n-seq">{node.node_no}</td>
+                        <td className="n-name" title={node.name}>
+                          {node.name}
                         </td>
-                        <td className="col-owner">
+                        <td className="n-owner-cell">
                           {isEditingNode ? (
-                            <div className="node-owner-editor">
-                              <input
-                                className="inline-input"
-                                type="text"
-                                aria-label={`节点 ${node.node_no} 节点负责人`}
-                                value={nodeEditValue}
-                                maxLength={64}
-                                disabled={nodeSaving === node.node_no}
-                                autoFocus
-                                onChange={(event) => setNodeEditValue(event.target.value)}
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    void saveNodeOwner(node.node_no);
-                                  } else if (event.key === 'Escape') {
-                                    event.preventDefault();
-                                    cancelNodeEdit(node.node_no);
-                                  }
-                                }}
-                              />
-                              <div className="inline-actions">
-                                <button
-                                  type="button"
-                                  className="primary-button small"
-                                  onClick={() => void saveNodeOwner(node.node_no)}
-                                  disabled={nodeSaving === node.node_no}
-                                >
-                                  {nodeSaving === node.node_no ? '保存中…' : '保存'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="secondary-button small"
-                                  onClick={() => cancelNodeEdit(node.node_no)}
-                                  disabled={nodeSaving === node.node_no}
-                                >
-                                  取消
-                                </button>
-                              </div>
-                              {nodeError && (
-                                <span className="node-error" role="alert">
-                                  {nodeError}
-                                </span>
-                              )}
-                            </div>
-                          ) : canEditNodes ? (
+                            <input
+                              className="n-owner-input"
+                              type="text"
+                              aria-label={`节点 ${node.node_no} 节点负责人`}
+                              value={nodeEditValue}
+                              maxLength={64}
+                              autoFocus
+                              onFocus={(event) => event.currentTarget.select()}
+                              onChange={(event) => setNodeEditValue(event.target.value)}
+                              onBlur={() => void saveNodeOwner(node)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  void saveNodeOwner(node);
+                                } else if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  cancelNodeEdit(node.node_no);
+                                }
+                              }}
+                            />
+                          ) : stopped ? (
+                            <span className="n-owner" title={ownerDisplay}>
+                              <span className="n-owner-v">{ownerDisplay}</span>
+                            </span>
+                          ) : (
                             <button
                               type="button"
-                              className="editable-value node-owner-button"
+                              className="n-owner is-edit"
                               title={ownerDisplay}
                               disabled={nodeSaving !== null}
                               onClick={() => startNodeEdit(node)}
                             >
-                              <span className="cell-text">{ownerDisplay}</span>
+                              <span className="n-owner-v">{ownerDisplay}</span>
                             </button>
-                          ) : (
-                            <span className="readonly-value cell-text" title={ownerDisplay}>
-                              {ownerDisplay}
+                          )}
+                          {nodeError && (
+                            <span className="node-error" role="alert">
+                              {nodeError}
                             </span>
                           )}
                         </td>
-                        <td className="col-status">
-                          <span className="cell-text">{node.status}</span>
+                        <td className="n-status">
+                          <span className={`nbadge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
+                            {node.status}
+                          </span>
                         </td>
-                        <td className="col-date">
-                          <span className="cell-text">{displayText(node.plan_date)}</span>
+                        <td>
+                          {node.plan_date ? (
+                            <span className={overdue ? 'n-date is-overdue' : 'n-date'}>
+                              {node.plan_date}
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
-                        <td className="col-date">
-                          <span className="cell-text">{displayText(node.actual_date)}</span>
+                        <td>
+                          {node.actual_date ? (
+                            <span className="n-date">{node.actual_date}</span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
-          </div>
-        ))}
-      </section>
-
-      <section className="detail-section">
-        <h2 className="section-title">状态变更记录</h2>
-        {statusLogs.length === 0 ? (
-          <p className="empty-log">暂无记录</p>
-        ) : (
-          <ul className="status-logs">
-            {statusLogs.map((log) => (
-              <li key={log.id} className="status-log">
-                <span className="log-time">{formatLogTime(log.created_at)}</span>
-                <span className="log-change">
-                  {log.old_status} → {log.new_status}
-                </span>
-                <span className="log-operator">{log.operator}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            </section>
+          );
+        })}
+      </div>
 
       {stopConfirmOpen && (
         <div
-          className="modal-overlay"
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stop-title"
+          onKeyDown={handleDialogKeyDown}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) cancelStopConfirm();
           }}
         >
-          <div
-            className="modal-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="stop-confirm-title"
-            onKeyDown={handleDialogKeyDown}
-          >
-            <h2 id="stop-confirm-title" className="modal-title">
-              确认将项目状态改为「停止」？停止后不能再修改。
-            </h2>
-            <div className="modal-actions">
+          <div className="dialog dialog-sm">
+            <div className="dlg-hd">
+              <h2 id="stop-title">确认将项目改为「停止」？</h2>
               <button
                 type="button"
-                className="secondary-button"
+                className="icon-btn"
+                aria-label="关闭确认弹窗"
+                ref={closeRef}
+                onClick={cancelStopConfirm}
+                disabled={saving}
+              >
+                ×
+              </button>
+            </div>
+            <div className="dlg-bd">
+              <p className="stop-desc">
+                「停止」为终态：确认后该项目其余字段不可再编辑，且会记入一条状态变更记录。
+              </p>
+            </div>
+            <div className="dlg-ft">
+              <button
+                type="button"
+                className="btn"
                 ref={cancelRef}
                 onClick={cancelStopConfirm}
                 disabled={saving}
@@ -729,7 +999,7 @@ export default function ProjectDetailPage({
               </button>
               <button
                 type="button"
-                className="danger-button"
+                className="btn btn-danger"
                 ref={confirmRef}
                 onClick={handleConfirmStop}
                 disabled={saving}
@@ -738,6 +1008,12 @@ export default function ProjectDetailPage({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {toast !== null && (
+        <div id="toast" role="status" aria-live="polite">
+          {toast}
         </div>
       )}
     </div>

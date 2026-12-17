@@ -3,15 +3,54 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectNode } from '../api/types';
 import ProjectDetailPage, {
+  TOAST_MS,
+  buildDraftPatch,
   buildProjectPatch,
+  changedProjectFields,
+  draftDiffers,
+  draftFromProject,
   editableProjectFields,
+  formatLogTime,
   friendlyDetailError,
   fromDateInputValue,
   groupNodesByPhase,
+  isNodeOverdue,
+  isValidIsoDate,
   needsStopConfirm,
   normalizeOwnerInput,
+  shanghaiToday,
   toDateInputValue,
 } from './ProjectDetailPage';
+import type { ProjectRow } from '../api/types';
+
+function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
+  return {
+    id: 1,
+    project_no: 'P-0001',
+    name: '假项目',
+    model: 'M-1',
+    status: '进行中',
+    owner: '张三',
+    plan_finish_date: '2026-12-31',
+    actual_finish_date: null,
+    risk_note: '',
+    next_follow_up: null,
+    current_stage: 'EVT',
+    progress_pct: 10,
+    lagging_nodes: 1,
+    phase_progress: {
+      立项: { completed: 3, applicable: 3 },
+      EVT: { completed: 1, applicable: 17 },
+      DVT: { completed: 0, applicable: 8 },
+    },
+    is_lagging: false,
+    is_overdue: false,
+    is_due_soon: false,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  };
+}
 
 function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三'): ProjectNode {
   return {
@@ -159,6 +198,74 @@ describe('buildProjectPatch', () => {
       patch: { next_follow_up: '2027-01-05' },
     });
     expect(buildProjectPatch('risk_note', '')).toEqual({ patch: { risk_note: '' } });
+  });
+});
+
+describe('draft and save helpers', () => {
+  it('detects only changed fields and tolerates formatting differences', () => {
+    const project = projectRow();
+    const draft = draftFromProject(project);
+    expect(draftDiffers(project, draft)).toBe(false);
+    expect(changedProjectFields(project, draft)).toEqual([]);
+
+    const edited = { ...draft, owner: ' 李四 ', plan_finish_date: '' };
+    expect(draftDiffers(project, edited)).toBe(true);
+    expect(changedProjectFields(project, edited)).toEqual(['owner', 'plan_finish_date']);
+    expect(buildDraftPatch(project, edited)).toEqual({
+      patch: { owner: '李四', plan_finish_date: null },
+    });
+  });
+
+  it('reports empty draft and validates ISO dates', () => {
+    const project = projectRow();
+    expect(buildDraftPatch(project, draftFromProject(project))).toEqual({ empty: true });
+    expect(isValidIsoDate('2026-12-31')).toBe(true);
+    expect(isValidIsoDate('2026-02-30')).toBe(false);
+    expect(isValidIsoDate('2026/12/31')).toBe(false);
+    expect(buildProjectPatch('next_follow_up', '2026-13-01')).toEqual({
+      error: '下次跟进格式应为 YYYY-MM-DD',
+    });
+    expect(buildProjectPatch('plan_finish_date', '2026-02-30')).toEqual({
+      error: '计划完成日格式应为 YYYY-MM-DD',
+    });
+  });
+
+  it('exposes the design toast duration', () => {
+    expect(TOAST_MS).toBe(3200);
+  });
+});
+
+describe('log time formatting', () => {
+  it('converts UTC 14:17 to Asia/Shanghai 22:17 (BUG-05)', () => {
+    expect(formatLogTime('2026-12-17T14:17:00.123456Z')).toBe('2026-12-17 22:17');
+    expect(formatLogTime('2026-12-17T14:17:00+00:00')).toBe('2026-12-17 22:17');
+    expect(formatLogTime('2026-12-17 14:17:00')).toBe('2026-12-17 22:17');
+  });
+
+  it('rolls over days and months correctly', () => {
+    expect(formatLogTime('2026-12-31T16:30:00Z')).toBe('2027-01-01 00:30');
+    expect(formatLogTime('2026-02-28T16:00:00Z')).toBe('2026-03-01 00:00');
+  });
+
+  it('returns a dash for empty or invalid input', () => {
+    expect(formatLogTime(null)).toBe('—');
+    expect(formatLogTime('not-a-date')).toBe('—');
+  });
+
+  it('computes today in Asia/Shanghai', () => {
+    expect(shanghaiToday(new Date('2026-12-17T15:59:00Z'))).toBe('2026-12-17');
+    expect(shanghaiToday(new Date('2026-12-17T16:01:00Z'))).toBe('2026-12-18');
+  });
+});
+
+describe('node overdue rule', () => {
+  it('marks past plan dates as overdue unless completed or not applicable', () => {
+    const today = '2026-12-17';
+    expect(isNodeOverdue({ ...node(4, 'EVT'), plan_date: '2026-12-16', status: '进行中' }, today)).toBe(true);
+    expect(isNodeOverdue({ ...node(4, 'EVT'), plan_date: '2026-12-17', status: '未开始' }, today)).toBe(false);
+    expect(isNodeOverdue({ ...node(4, 'EVT'), plan_date: '2026-12-16', status: '已完成' }, today)).toBe(false);
+    expect(isNodeOverdue({ ...node(4, 'EVT'), plan_date: '2026-12-16', status: '不适用' }, today)).toBe(false);
+    expect(isNodeOverdue({ ...node(4, 'EVT'), plan_date: null, status: '进行中' }, today)).toBe(false);
   });
 });
 
