@@ -275,8 +275,9 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         model="M-1",
         status="进行中",
         nodes={
-            1: {"status": "已完成", "actual_date": date(2026, 12, 1)},
+            1: {"status": "已完成", "actual_date": date(2026, 12, 1), "owner_name": "张三"},
             4: {"status": "进行中", "plan_date": date(2026, 12, 20)},
+            7: {"owner_name": "李四"},
             21: {"status": "不适用"},
         },
         logs=logs,
@@ -293,9 +294,20 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
     assert len(nodes) == 28
     assert [node["node_no"] for node in nodes] == list(range(1, 29))
     for node, template in zip(nodes, NODE_TEMPLATE):
-        assert set(node) == {"node_no", "name", "phase", "status", "plan_date", "actual_date"}
+        assert set(node) == {
+            "node_no",
+            "name",
+            "phase",
+            "owner_role",
+            "owner_name",
+            "status",
+            "plan_date",
+            "actual_date",
+        }
         assert node["name"] == template.name
         assert node["phase"] == template.phase
+        assert node["owner_role"] == template.role
+        assert node["owner_name"] == {1: "张三", 7: "李四"}.get(node["node_no"], "")
     by_no = {node["node_no"]: node for node in nodes}
     assert by_no[1]["status"] == "已完成"
     assert by_no[1]["plan_date"] is None
@@ -304,6 +316,8 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "node_no": 4,
         "name": "设计需求文档",
         "phase": "EVT",
+        "owner_role": "产品经理",
+        "owner_name": "",
         "status": "进行中",
         "plan_date": "2026-12-20",
         "actual_date": None,
@@ -565,3 +579,174 @@ def test_patch_missing_project_404(ready_client):
     resp = ready_client.patch("/api/projects/99999", json={"name": "新名称"})
     assert resp.status_code == 404
     assert resp.json() == {"detail": "project_not_found"}
+
+
+def _node_by_no(client, project_id, node_no):
+    detail = client.get(f"/api/projects/{project_id}").json()
+    return next(node for node in detail["nodes"] if node["node_no"] == node_no)
+
+
+def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-O1",
+        model="M-1",
+        status="进行中",
+        nodes={
+            7: {
+                "owner_name": "旧名",
+                "status": "进行中",
+                "plan_date": date(2026, 12, 20),
+            }
+        },
+    )
+    before = ready_client.get(f"/api/projects/{project_id}").json()
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"owner_name": " 张三 "}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body == {
+        "node_no": 7,
+        "name": "设计图纸",
+        "phase": "EVT",
+        "owner_role": "结构",
+        "owner_name": "张三",
+        "status": "进行中",
+        "plan_date": "2026-12-20",
+        "actual_date": None,
+    }
+    after = ready_client.get(f"/api/projects/{project_id}").json()
+    assert after["project"] == before["project"]
+    assert after["status_logs"] == before["status_logs"]
+    assert [n for n in after["nodes"] if n["node_no"] != 7] == [
+        n for n in before["nodes"] if n["node_no"] != 7
+    ]
+    assert _node_by_no(ready_client, project_id, 7) == body
+
+
+def test_patch_node_owner_same_role_nodes_independent(ready_client, seed_project):
+    project_id = seed_project(project_no="DEMO-O2", model="M-1")
+    for node_no, owner_name in ((7, "张三"), (8, "李四")):
+        resp = ready_client.patch(
+            f"/api/projects/{project_id}/nodes/{node_no}",
+            json={"owner_name": owner_name},
+        )
+        assert resp.status_code == 200, resp.text
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    by_no = {node["node_no"]: node for node in detail["nodes"]}
+    assert by_no[7]["owner_role"] == "结构"
+    assert by_no[8]["owner_role"] == "结构"
+    assert by_no[7]["owner_name"] == "张三"
+    assert by_no[8]["owner_name"] == "李四"
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"owner_name": "王五"}
+    )
+    assert resp.status_code == 200
+    assert _node_by_no(ready_client, project_id, 7)["owner_name"] == "王五"
+    assert _node_by_no(ready_client, project_id, 8)["owner_name"] == "李四"
+
+
+@pytest.mark.parametrize("value", ["", "   ", None])
+def test_patch_node_owner_clears(ready_client, seed_project, value):
+    project_id = seed_project(
+        project_no="DEMO-O3", model="M-1", nodes={7: {"owner_name": "张三"}}
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"owner_name": value}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["owner_name"] == ""
+    assert _node_by_no(ready_client, project_id, 7)["owner_name"] == ""
+
+
+def test_patch_node_owner_accepts_64_chars(ready_client, seed_project):
+    project_id = seed_project(project_no="DEMO-O4", model="M-1")
+    name = "人" * 64
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/1", json={"owner_name": name}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["owner_name"] == name
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"owner_name": "人" * 65},
+        {"owner_name": " " + "人" * 65 + " "},
+        {},
+        {"owner_name": "张三", "extra": 1},
+        {"owner_name": 123},
+    ],
+)
+def test_patch_node_owner_validation_rejects(ready_client, seed_project, body):
+    project_id = seed_project(
+        project_no="DEMO-O5", model="M-1", nodes={7: {"owner_name": "原值"}}
+    )
+    before = ready_client.get(f"/api/projects/{project_id}").json()
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json=body
+    )
+    assert resp.status_code == 422, resp.text
+    assert ready_client.get(f"/api/projects/{project_id}").json() == before
+
+
+def test_patch_node_owner_missing_project_or_node_404(ready_client, seed_project):
+    resp = ready_client.patch("/api/projects/99999/nodes/1", json={"owner_name": "张三"})
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "project_not_found"}
+
+    project_id = seed_project(project_no="DEMO-O6", model="M-1")
+    for node_no in (0, 29, 99):
+        resp = ready_client.patch(
+            f"/api/projects/{project_id}/nodes/{node_no}", json={"owner_name": "张三"}
+        )
+        assert resp.status_code == 404
+        assert resp.json() == {"detail": "node_not_found"}
+
+
+def test_patch_node_owner_stopped_rejected_completed_allowed(ready_client, seed_project):
+    stopped_id = seed_project(
+        project_no="DEMO-O7",
+        model="M-1",
+        status="停止",
+        nodes={7: {"owner_name": "原值"}},
+    )
+    before = ready_client.get(f"/api/projects/{stopped_id}").json()
+    resp = ready_client.patch(
+        f"/api/projects/{stopped_id}/nodes/7", json={"owner_name": "张三"}
+    )
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "project_stopped"}
+    assert ready_client.get(f"/api/projects/{stopped_id}").json() == before
+
+    completed_id = seed_project(project_no="DEMO-O8", model="M-1", status="已完成")
+    resp = ready_client.patch(
+        f"/api/projects/{completed_id}/nodes/7", json={"owner_name": "张三"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["owner_name"] == "张三"
+
+
+def test_patch_node_owner_requires_login_and_changed_password(
+    app, initial_password, seed_project
+):
+    project_id = seed_project(project_no="DEMO-O9", model="M-1")
+    anon = TestClient(app)
+    resp = anon.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"owner_name": "张三"}
+    )
+    assert resp.status_code == 401
+    assert resp.json() == {"detail": "not_authenticated"}
+
+    client = TestClient(app)
+    login = client.post(
+        "/api/auth/login", json={"username": "admin", "password": initial_password}
+    )
+    assert login.status_code == 200
+    resp = client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"owner_name": "张三"}
+    )
+    assert resp.status_code == 403
+    assert resp.json() == {"detail": "password_change_required"}

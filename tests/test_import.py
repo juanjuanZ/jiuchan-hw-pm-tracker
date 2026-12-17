@@ -2,12 +2,13 @@ from datetime import date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import create_engine_for
 from app.models import Project, ProjectNode, StatusLog
-from app.nodes import NODE_NAMES
+from app.nodes import NODE_NAMES, NODE_TEMPLATE
 from app.services import importer
 from app.services.importer import MAX_FILE_BYTES, interpret_date_text, parse_import
 from tests.xlsx_factory import BLUE, GREEN, ORANGE, RED, YELLOW, build_workbook
@@ -68,6 +69,8 @@ def _snapshot(settings):
                         {
                             "node_no": node.node_no,
                             "name": node.name,
+                            "owner_role": node.owner_role,
+                            "owner_name": node.owner_name,
                             "status": node.status,
                             "plan_date": node.plan_date,
                             "actual_date": node.actual_date,
@@ -832,3 +835,142 @@ def test_project_status_red_fill_pause_text_and_empty_sheet(settings, ready_clie
         ],
     }
     assert len(_snapshot(settings)["projects"]) == 2
+
+
+ROLE_EXPECTED_OWNER = {
+    "产品经理": "产品甲",
+    "结构": "结构乙",
+    "硬件": "硬件丙",
+    "嵌入式": "嵌入丁",
+    "测试": "测试戊",
+}
+
+
+def test_import_prefills_owner_name_and_role_for_all_nodes(settings, ready_client):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-001",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "产品甲",
+                "status_text": "进行中",
+                "role_names": {8: "结构乙", 9: "硬件丙", 10: "嵌入丁", 11: "测试戊"},
+            },
+            {
+                "project_no": "DEMO-002",
+                "name": "示例项目B",
+                "model": "M-200",
+                "status_text": "进行中",
+            },
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 2
+
+    by_project = {p["project_no"]: p for p in _snapshot(settings)["projects"]}
+    first = by_project["DEMO-001"]
+    nodes = first["nodes"]
+    assert [n["node_no"] for n in nodes] == list(range(1, 29))
+    for node, template in zip(nodes, NODE_TEMPLATE):
+        assert node["name"] == template.name
+        assert node["owner_role"] == template.role
+        assert node["owner_name"] == ROLE_EXPECTED_OWNER.get(template.role, "")
+    by_no = {n["node_no"]: n for n in nodes}
+    for node_no in (1, 4, 6):
+        assert by_no[node_no]["owner_name"] == "产品甲"
+    for node_no in (7, 8, 9, 10):
+        assert by_no[node_no]["owner_name"] == "结构乙"
+    for node_no in (11, 13, 14):
+        assert by_no[node_no]["owner_name"] == "硬件丙"
+    for node_no in (15, 16, 18, 24):
+        assert by_no[node_no]["owner_name"] == "嵌入丁"
+    for node_no in (17, 27):
+        assert by_no[node_no]["owner_name"] == "测试戊"
+    for node_no in (2, 3, 5, 12, 19, 20, 21, 22, 23, 25, 26, 28):
+        assert by_no[node_no]["owner_name"] == ""
+
+    second = by_project["DEMO-002"]
+    assert second["owner"] == "—"
+    assert all(node["owner_name"] == "" for node in second["nodes"])
+    assert [node["owner_role"] for node in second["nodes"]] == [
+        template.role for template in NODE_TEMPLATE
+    ]
+
+
+def test_reimport_overwrites_mapped_owner_names_and_keeps_other_roles(
+    settings, ready_client
+):
+    initial = build_workbook(
+        [
+            {
+                "project_no": "DEMO-001",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "产品甲",
+                "status_text": "进行中",
+                "role_names": {8: "结构乙", 11: "测试戊"},
+            }
+        ]
+    )
+    assert _upload(ready_client, initial).status_code == 200
+    project_id = ready_client.get("/api/projects").json()["items"][0]["id"]
+    patched = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/2", json={"owner_name": "人工甲"}
+    )
+    assert patched.status_code == 200, patched.text
+
+    changed = build_workbook(
+        [
+            {
+                "project_no": "DEMO-001",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "产品甲",
+                "status_text": "进行中",
+                "role_names": {8: "结构丙"},
+            }
+        ]
+    )
+    resp = _upload(ready_client, changed)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "inserted": 0,
+        "updated": 1,
+        "skipped": 0,
+        "error_rows": 0,
+        "errors": [],
+    }
+    project = _snapshot(settings)["projects"][0]
+    by_no = {node["node_no"]: node for node in project["nodes"]}
+    assert by_no[2]["owner_role"] == "研发经理"
+    assert by_no[2]["owner_name"] == "人工甲"
+    for node_no in (7, 8, 9, 10):
+        assert by_no[node_no]["owner_role"] == "结构"
+        assert by_no[node_no]["owner_name"] == "结构丙"
+    for node_no in (17, 27):
+        assert by_no[node_no]["owner_role"] == "测试"
+        assert by_no[node_no]["owner_name"] == ""
+    for node_no in (1, 4, 6):
+        assert by_no[node_no]["owner_name"] == "产品甲"
+
+
+@pytest.mark.parametrize(
+    ("col", "expected_label"),
+    [(8, "结构"), (9, "硬件"), (10, "嵌入式"), (11, "测试")],
+)
+@pytest.mark.parametrize("value", ["", "错误列"])
+def test_missing_or_wrong_owner_role_header_rejected(
+    settings, ready_client, col, expected_label, value
+):
+    data = build_workbook([_valid_row("DEMO-001")], project_headers={col: value})
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["inserted"] == 0
+    assert any(
+        e["row"] == 9 and e["column"] == get_column_letter(col) and e["field"] == expected_label
+        for e in body["errors"]
+    ), body["errors"]
+    assert _snapshot(settings)["projects"] == []

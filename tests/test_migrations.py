@@ -65,3 +65,90 @@ def test_sqlite_engine_sets_wal_and_foreign_keys(tmp_path):
         assert journal_mode.lower() == "wal"
     finally:
         engine.dispose()
+
+
+def _columns(db_path, table):
+    conn = sqlite3.connect(db_path)
+    try:
+        return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    finally:
+        conn.close()
+
+
+def test_owner_columns_migration_backfills_and_preserves_rows(tmp_path):
+    db_path = tmp_path / "owner.db"
+    first = _run_alembic(db_path, "upgrade", "0001_initial")
+    assert first.returncode == 0, first.stderr
+    assert "owner_role" not in _columns(db_path, "project_nodes")
+    assert "owner_name" not in _columns(db_path, "project_nodes")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, status, "
+            "created_at, updated_at) VALUES (1, 'OLD-1', 'M-1', '旧项目', '—', "
+            "'进行中', '2026-12-17 00:00:00', '2026-12-17 00:00:00')"
+        )
+        for node_no, name in ((1, "产品立项"), (7, "设计图纸"), (17, "测试验证"),
+                              (28, "项目复盘")):
+            conn.execute(
+                "INSERT INTO project_nodes (project_id, node_no, name, status)"
+                " VALUES (1, ?, ?, '未开始')",
+                (node_no, name),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT node_no, name, owner_role, owner_name FROM project_nodes"
+            " ORDER BY node_no"
+        ).fetchall()
+        project = conn.execute(
+            "SELECT project_no, name FROM projects WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert project == ("OLD-1", "旧项目")
+    assert rows == [
+        (1, "产品立项", "产品经理", ""),
+        (7, "设计图纸", "结构", ""),
+        (17, "测试验证", "测试", ""),
+        (28, "项目复盘", "研发经理", ""),
+    ]
+
+    down = _run_alembic(db_path, "downgrade", "0001_initial")
+    assert down.returncode == 0, down.stderr
+    assert "owner_role" not in _columns(db_path, "project_nodes")
+    assert "owner_name" not in _columns(db_path, "project_nodes")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT node_no, name, status FROM project_nodes ORDER BY node_no"
+        ).fetchall() == [
+            (1, "产品立项", "未开始"),
+            (7, "设计图纸", "未开始"),
+            (17, "测试验证", "未开始"),
+            (28, "项目复盘", "未开始"),
+        ]
+    finally:
+        conn.close()
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT node_no, owner_role FROM project_nodes ORDER BY node_no"
+        ).fetchall() == [
+            (1, "产品经理"),
+            (7, "结构"),
+            (17, "测试"),
+            (28, "研发经理"),
+        ]
+    finally:
+        conn.close()
