@@ -234,3 +234,21 @@ def test_home_overview_project_sort_risk_then_next_plan_then_no(
     assert body["projects"][1]["risk"] is False
     assert body["projects"][1]["next_node"]["overdue"] is False
     assert body["projects"][2]["next_node"] is None
+
+
+def test_home_overview_completion_rate_half_up_boundary(
+    ready_client, seed_project, fixed_today
+):
+    nodes = {1: {"status": "已完成"}}
+    for node_no in range(2, 9):
+        nodes[node_no] = {"status": "未开始"}
+    seed_project(
+        project_no="P-030",
+        status="进行中",
+        node_status="不适用",
+        nodes=nodes,
+    )
+
+    body = ready_client.get("/api/home/overview").json()
+    # 1/8 = 12.5%，half-up 应为 13（Python round 会得 12）。
+    assert body["kpis"]["completion_rate"] == 13

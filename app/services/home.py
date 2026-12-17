@@ -143,8 +143,11 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
         )
     )
 
+    # 与 metrics.progress_pct 同一 half-up 口径。
     completion_rate = (
-        round(done_nodes * 100 / applicable_nodes) if applicable_nodes else None
+        (done_nodes * 200 + applicable_nodes) // (2 * applicable_nodes)
+        if applicable_nodes
+        else None
     )
     focus_projects = sum(1 for item in project_items if item["risk"])
 
