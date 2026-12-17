@@ -59,6 +59,7 @@ def _snapshot(settings):
                     "name": project.name,
                     "owner": project.owner,
                     "status": project.status,
+                    "plan_start_date": project.plan_start_date,
                     "plan_finish_date": project.plan_finish_date,
                     "actual_finish_date": project.actual_finish_date,
                     "risk_note": project.risk_note,
@@ -72,6 +73,7 @@ def _snapshot(settings):
                             "owner_role": node.owner_role,
                             "owner_name": node.owner_name,
                             "status": node.status,
+                            "plan_start_date": node.plan_start_date,
                             "plan_date": node.plan_date,
                             "actual_date": node.actual_date,
                         }
@@ -974,3 +976,75 @@ def test_missing_or_wrong_owner_role_header_rejected(
         for e in body["errors"]
     ), body["errors"]
     assert _snapshot(settings)["projects"] == []
+
+
+def test_import_leaves_plan_start_date_null_and_preserves_ui_values(
+    settings, ready_client
+):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-PS1",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "张三",
+                "status_text": "进行中",
+                "nodes": {
+                    1: "已完成",
+                    2: {"value": date(2026, 12, 1), "fill": GREEN},
+                },
+            }
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    snapshot = _snapshot(settings)
+    project_row = snapshot["projects"][0]
+    assert project_row["plan_start_date"] is None
+    assert all(node["plan_start_date"] is None for node in project_row["nodes"])
+
+    project_id = project_row["id"]
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": "2026-12-02"}
+    )
+    assert resp.status_code == 200, resp.text
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/2", json={"plan_start_date": "2026-12-03"}
+    )
+    assert resp.status_code == 200, resp.text
+
+    same = _upload(ready_client, data)
+    assert same.status_code == 200
+    assert same.json()["skipped"] == 1
+    snapshot = _snapshot(settings)
+    assert snapshot["projects"][0]["plan_start_date"] == date(2026, 12, 2)
+    by_no = {node["node_no"]: node for node in snapshot["projects"][0]["nodes"]}
+    assert by_no[2]["plan_start_date"] == date(2026, 12, 3)
+
+    changed = build_workbook(
+        [
+            {
+                "project_no": "DEMO-PS1",
+                "name": "示例项目A改",
+                "model": "M-100",
+                "owner": "李四",
+                "status_text": "已完成",
+                "nodes": {
+                    1: "进行中",
+                    2: {"value": date(2026, 12, 20), "fill": ORANGE},
+                },
+            }
+        ]
+    )
+    resp = _upload(ready_client, changed)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["updated"] == 1
+    snapshot = _snapshot(settings)
+    project_row = snapshot["projects"][0]
+    assert project_row["name"] == "示例项目A改"
+    assert project_row["status"] == "已完成"
+    assert project_row["plan_start_date"] == date(2026, 12, 2)
+    by_no = {node["node_no"]: node for node in project_row["nodes"]}
+    assert by_no[2]["plan_date"] == date(2026, 12, 20)
+    assert by_no[2]["plan_start_date"] == date(2026, 12, 3)
+    assert by_no[1]["plan_start_date"] is None

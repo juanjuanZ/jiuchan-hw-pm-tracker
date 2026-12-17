@@ -16,6 +16,7 @@ ROW_KEYS = {
     "model",
     "status",
     "owner",
+    "plan_start_date",
     "plan_finish_date",
     "actual_finish_date",
     "risk_note",
@@ -301,6 +302,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
             "owner_role",
             "owner_name",
             "status",
+            "plan_start_date",
             "plan_date",
             "actual_date",
         }
@@ -319,6 +321,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "owner_role": "产品经理",
         "owner_name": "",
         "status": "进行中",
+        "plan_start_date": None,
         "plan_date": "2026-12-20",
         "actual_date": None,
     }
@@ -612,6 +615,7 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "owner_role": "结构",
         "owner_name": "张三",
         "status": "进行中",
+        "plan_start_date": None,
         "plan_date": "2026-12-20",
         "actual_date": None,
     }
@@ -678,6 +682,9 @@ def test_patch_node_owner_accepts_64_chars(ready_client, seed_project):
         {},
         {"owner_name": "张三", "extra": 1},
         {"owner_name": 123},
+        {"plan_start_date": "not-a-date"},
+        {"plan_start_date": "2026-13-01"},
+        {"owner_name": "张三", "plan_start_date": "2026/12/20"},
     ],
 )
 def test_patch_node_owner_validation_rejects(ready_client, seed_project, body):
@@ -750,3 +757,142 @@ def test_patch_node_owner_requires_login_and_changed_password(
     )
     assert resp.status_code == 403
     assert resp.json() == {"detail": "password_change_required"}
+
+
+def test_list_and_detail_include_plan_start_date(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-PS1",
+        model="M-1",
+        plan_start_date=date(2026, 12, 1),
+        nodes={
+            7: {"plan_start_date": date(2026, 12, 5)},
+            8: {"plan_start_date": None},
+        },
+    )
+    row = ready_client.get("/api/projects").json()["items"][0]
+    assert row["plan_start_date"] == "2026-12-01"
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    assert detail["project"]["plan_start_date"] == "2026-12-01"
+    by_no = {node["node_no"]: node for node in detail["nodes"]}
+    assert by_no[7]["plan_start_date"] == "2026-12-05"
+    assert by_no[8]["plan_start_date"] is None
+    assert by_no[1]["plan_start_date"] is None
+
+    seed_project(project_no="DEMO-PS2", model="M-2")
+    items = {item["project_no"]: item for item in ready_client.get("/api/projects").json()["items"]}
+    assert items["DEMO-PS2"]["plan_start_date"] is None
+
+
+def test_patch_project_plan_start_date_set_change_clear_and_omit(
+    ready_client, seed_project
+):
+    project_id = seed_project(
+        project_no="DEMO-PS3", model="M-1", plan_start_date=date(2026, 12, 1)
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": "2026-12-02"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["project"]["plan_start_date"] == "2026-12-02"
+    assert resp.json()["status_logs"] == []
+
+    resp = ready_client.patch(f"/api/projects/{project_id}", json={"risk_note": "备注"})
+    assert resp.status_code == 200
+    assert resp.json()["project"]["plan_start_date"] == "2026-12-02"
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": None}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["project"]["plan_start_date"] is None
+
+
+def test_patch_project_plan_start_date_invalid_and_stopped(ready_client, seed_project):
+    project_id = seed_project(project_no="DEMO-PS4", model="M-1")
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": "2026-13-01"}
+    )
+    assert resp.status_code == 422
+    stopped_id = seed_project(project_no="DEMO-PS5", model="M-1", status="停止")
+    resp = ready_client.patch(
+        f"/api/projects/{stopped_id}", json={"plan_start_date": "2026-12-01"}
+    )
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "project_stopped"}
+
+
+def test_patch_node_plan_start_date_set_change_clear(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-PS6", model="M-1", nodes={7: {"owner_name": "原值"}}
+    )
+    before = ready_client.get(f"/api/projects/{project_id}").json()
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"plan_start_date": "2026-12-05"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["plan_start_date"] == "2026-12-05"
+    assert resp.json()["owner_name"] == "原值"
+    assert _node_by_no(ready_client, project_id, 7)["plan_start_date"] == "2026-12-05"
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"plan_start_date": "2026-12-08"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["plan_start_date"] == "2026-12-08"
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"plan_start_date": None}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["plan_start_date"] is None
+    assert resp.json()["owner_name"] == "原值"
+    after = ready_client.get(f"/api/projects/{project_id}").json()
+    assert after["project"] == before["project"]
+    assert after["status_logs"] == before["status_logs"]
+
+
+def test_patch_node_both_fields(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-PS7",
+        model="M-1",
+        nodes={7: {"owner_name": "旧名", "plan_start_date": date(2026, 12, 1)}},
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7",
+        json={"owner_name": " 新名 ", "plan_start_date": "2026-12-03"},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["owner_name"] == "新名"
+    assert body["plan_start_date"] == "2026-12-03"
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7",
+        json={"owner_name": None, "plan_start_date": None},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["owner_name"] == ""
+    assert resp.json()["plan_start_date"] is None
+
+
+def test_patch_node_plan_start_date_404_and_stopped(ready_client, seed_project):
+    resp = ready_client.patch(
+        "/api/projects/99999/nodes/1", json={"plan_start_date": "2026-12-01"}
+    )
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "project_not_found"}
+
+    project_id = seed_project(project_no="DEMO-PS8", model="M-1")
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/99", json={"plan_start_date": "2026-12-01"}
+    )
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "node_not_found"}
+
+    stopped_id = seed_project(project_no="DEMO-PS9", model="M-1", status="停止")
+    resp = ready_client.patch(
+        f"/api/projects/{stopped_id}/nodes/7", json={"plan_start_date": "2026-12-01"}
+    )
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "project_stopped"}

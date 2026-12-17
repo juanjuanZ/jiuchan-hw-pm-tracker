@@ -2,7 +2,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, get_db, require_active_auth
@@ -22,6 +22,7 @@ class ProjectPatch(BaseModel):
     name: str | None = None
     owner: str | None = None
     status: StatusParam | None = None
+    plan_start_date: date | None = None
     plan_finish_date: date | None = None
     actual_finish_date: date | None = None
     risk_note: str | None = None
@@ -47,10 +48,11 @@ class ProjectPatch(BaseModel):
         return value
 
 
-class NodeOwnerPatch(BaseModel):
+class NodePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    owner_name: str | None
+    owner_name: str | None = None
+    plan_start_date: date | None = None
 
     @field_validator("owner_name")
     @classmethod
@@ -59,6 +61,12 @@ class NodeOwnerPatch(BaseModel):
         if len(text) > 64:
             raise ValueError("节点负责人不能超过 64 个字符")
         return text
+
+    @model_validator(mode="after")
+    def _require_any_field(self) -> "NodePatch":
+        if not self.model_fields_set:
+            raise ValueError("至少提供 owner_name 或 plan_start_date")
+        return self
 
 
 def get_filters(
@@ -105,11 +113,13 @@ def patch_project(
 
 
 @router.patch("/api/projects/{project_id}/nodes/{node_no}")
-def patch_node_owner(
+def patch_node(
     project_id: int,
     node_no: int,
-    payload: NodeOwnerPatch,
+    payload: NodePatch,
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return project_service.update_node_owner(db, project_id, node_no, payload.owner_name)
+    return project_service.update_node(
+        db, project_id, node_no, payload.model_dump(exclude_unset=True)
+    )
