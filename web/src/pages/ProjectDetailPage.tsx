@@ -539,7 +539,7 @@ export default function ProjectDetailPage({
 
   if (loading) {
     return (
-      <div className="project-detail">
+      <div className="project-detail view">
         <div className="d-top">
           <button type="button" className="back-btn" onClick={onBack}>
             ‹ 返回项目总表
@@ -552,7 +552,7 @@ export default function ProjectDetailPage({
 
   if (!detail) {
     return (
-      <div className="project-detail">
+      <div className="project-detail view">
         <div className="d-top">
           <button type="button" className="back-btn" onClick={onBack}>
             ‹ 返回项目总表
@@ -580,7 +580,7 @@ export default function ProjectDetailPage({
   const today = shanghaiToday();
 
   return (
-    <div className="project-detail">
+    <div className="project-detail view">
       <div className="d-top">
         <button type="button" className="back-btn" onClick={onBack}>
           ‹ 返回项目总表
