@@ -10,6 +10,7 @@ import type {
   LogoutResponse,
   ProjectDetail,
   ProjectFilters,
+  ProjectNode,
   ProjectPatch,
   ProjectRow,
   ReportSummary,
@@ -150,6 +151,17 @@ export function patchProject(
 ): Promise<ProjectDetail> {
   const query = options.confirm === true ? '?confirm=true' : '';
   return request<ProjectDetail>(`/api/projects/${id}${query}`, jsonInit('PATCH', body));
+}
+
+export function patchNodeOwner(
+  projectId: number,
+  nodeNo: number,
+  ownerName: string,
+): Promise<ProjectNode> {
+  return request<ProjectNode>(
+    `/api/projects/${projectId}/nodes/${nodeNo}`,
+    jsonInit('PATCH', { owner_name: ownerName }),
+  );
 }
 
 export function getReportSummary(filters: ProjectFilters = {}): Promise<ReportSummary> {

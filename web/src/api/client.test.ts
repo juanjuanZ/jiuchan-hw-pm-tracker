@@ -11,9 +11,10 @@ import {
   login,
   logout,
   me,
+  patchNodeOwner,
   patchProject,
 } from './client';
-import type { ProjectDetail, ProjectRow, ReportSummary } from './types';
+import type { ProjectDetail, ProjectNode, ProjectRow, ReportSummary } from './types';
 
 function stubFetch(): ReturnType<typeof vi.fn<typeof fetch>> {
   const mock = vi.fn<typeof fetch>();
@@ -61,6 +62,8 @@ const detail: ProjectDetail = {
       node_no: 1,
       name: 'PRD/MRD',
       phase: '立项',
+      owner_role: '产品经理',
+      owner_name: '张三',
       status: '已完成',
       plan_date: '2026-12-01',
       actual_date: '2026-11-30',
@@ -407,6 +410,46 @@ describe('patchProject', () => {
       status: 422,
       body,
       message: '项目名称不能为空',
+    });
+  });
+});
+
+describe('patchNodeOwner', () => {
+  it('PATCHes /api/projects/{id}/nodes/{nodeNo} with owner_name and parses node', async () => {
+    const mock = stubFetch();
+    const node: ProjectNode = {
+      node_no: 7,
+      name: '设计图纸',
+      phase: 'EVT',
+      owner_role: '结构',
+      owner_name: '张三',
+      status: '未开始',
+      plan_date: null,
+      actual_date: null,
+    };
+    mock.mockResolvedValue(jsonResponse(node));
+
+    await expect(patchNodeOwner(5, 7, '张三')).resolves.toEqual(node);
+
+    const [url, init] = mock.mock.calls[0];
+    expect(url).toBe('/api/projects/5/nodes/7');
+    expect(init?.method).toBe('PATCH');
+    expect(init?.credentials).toBe('same-origin');
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
+    expect(JSON.parse(init?.body as string)).toEqual({ owner_name: '张三' });
+  });
+
+  it('throws ApiError for 409 project_stopped', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ detail: 'project_stopped' }, 409));
+
+    const error = await patchNodeOwner(5, 7, '张三').catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 409,
+      body: { detail: 'project_stopped' },
+      message: 'project_stopped',
     });
   });
 });
