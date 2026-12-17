@@ -140,6 +140,7 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "plan_start_date": _iso_date(node.plan_start_date),
         "plan_date": _iso_date(node.plan_date),
         "actual_date": _iso_date(node.actual_date),
+        "node_progress": node.node_progress,
     }
 
 

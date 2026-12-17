@@ -169,3 +169,21 @@ def test_plan_start_date_migration_upgrade_and_downgrade(tmp_path):
     assert up.returncode == 0, up.stderr
     assert "plan_start_date" in _columns(db_path, "projects")
     assert "plan_start_date" in _columns(db_path, "project_nodes")
+
+
+def test_node_progress_migration_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "node_progress.db"
+    assert _run_alembic(db_path, "upgrade", "0003_plan_start_date").returncode == 0
+    assert "node_progress" not in _columns(db_path, "project_nodes")
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert "node_progress" in _columns(db_path, "project_nodes")
+
+    down = _run_alembic(db_path, "downgrade", "0003_plan_start_date")
+    assert down.returncode == 0, down.stderr
+    assert "node_progress" not in _columns(db_path, "project_nodes")
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    assert "node_progress" in _columns(db_path, "project_nodes")

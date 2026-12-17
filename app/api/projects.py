@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -53,6 +53,7 @@ class NodePatch(BaseModel):
 
     owner_name: str | None = None
     plan_start_date: date | None = None
+    node_progress: int | None = None
 
     @field_validator("owner_name")
     @classmethod
@@ -62,10 +63,19 @@ class NodePatch(BaseModel):
             raise ValueError("节点负责人不能超过 64 个字符")
         return text
 
+    @field_validator("node_progress", mode="before")
+    @classmethod
+    def _validate_node_progress(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError("节点进度需为 0–100 的整数")
+        return value
+
     @model_validator(mode="after")
     def _require_any_field(self) -> "NodePatch":
         if not self.model_fields_set:
-            raise ValueError("至少提供 owner_name 或 plan_start_date")
+            raise ValueError("至少提供 owner_name、plan_start_date 或 node_progress")
         return self
 
 
