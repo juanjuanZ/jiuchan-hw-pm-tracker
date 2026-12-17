@@ -23,6 +23,7 @@ export type GanttNode = {
   plan: string;
   actual: string;
   pstart: string;
+  nodeProgress: number | null;
 };
 
 export type GanttProject = {
@@ -32,6 +33,7 @@ export type GanttProject = {
   status: ProjectStatus;
   planStart: string;
   planEnd: string;
+  actual: string;
   progress: string;
   progressPct: number | null;
   lag: number;
@@ -83,6 +85,7 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     plan: node.plan_date ?? '',
     actual: node.actual_date ?? '',
     pstart: node.plan_start_date ?? '',
+    nodeProgress: node.node_progress ?? null,
   };
 }
 
@@ -94,11 +97,20 @@ export function toGanttProject(row: ProjectRow, nodes: ProjectNode[]): GanttProj
     status: row.status,
     planStart: row.plan_start_date ?? '',
     planEnd: row.plan_finish_date ?? '',
+    actual: row.actual_finish_date ?? '',
     progress: formatProgress(row.progress_pct),
     progressPct: row.progress_pct,
     lag: row.lagging_nodes,
     nodes: nodes.map(toGanttNode).sort((a, b) => a.seq - b.seq),
   };
+}
+
+export function formatNodeProgress(
+  n: Pick<GanttNode, 'status' | 'nodeProgress'>,
+): string {
+  if (n.status === '已完成') return '100%';
+  if (n.status === '不适用') return '—';
+  return formatProgress(n.nodeProgress);
 }
 
 export function isRunStatus(status: ProjectStatus): boolean {
@@ -125,7 +137,7 @@ export function gtNodeOverdue(
 
 export function projectBarClass(p: Pick<GanttProject, 'status' | 'lag'>): string {
   const state = p.status === '已完成' ? 'is-done' : isRunStatus(p.status) ? 'is-run' : 'is-idle';
-  return `gt-pbar ${state}${p.lag > 0 ? ' is-alert' : ''}`;
+  return `gt-pbar ${state}${p.lag > 0 && p.status !== '已完成' ? ' is-alert' : ''}`;
 }
 
 export function nodeBarClass(n: Pick<GanttNode, 'status'>, late: boolean): string {
@@ -139,6 +151,68 @@ export function groupNodesByStage(nodes: GanttNode[]): { stage: GanttStage; node
     stage,
     nodes: nodes.filter((n) => n.seq >= stage.from && n.seq <= stage.to),
   }));
+}
+
+export function visibleGanttProjects(projects: GanttProject[], hideDone: boolean): GanttProject[] {
+  return hideDone ? projects.filter((p) => p.status !== '已完成') : projects;
+}
+
+export function visibleGanttGroups(
+  nodes: GanttNode[],
+  hideDone: boolean,
+): { stage: GanttStage; nodes: GanttNode[] }[] {
+  return groupNodesByStage(nodes).flatMap(({ stage, nodes: group }) => {
+    if (!hideDone) return [{ stage, nodes: group }];
+    const kept = group.filter((n) => n.status !== '已完成');
+    if (group.length > 0 && kept.length === 0) return [];
+    return [{ stage, nodes: kept }];
+  });
+}
+
+export type GanttUiState = {
+  scale: GanttScale;
+  ganttMonth: string;
+  open: Record<number, boolean>;
+  leftHidden: boolean;
+  hideDone: boolean;
+};
+
+export type GanttUiAction =
+  | { type: 'scale'; value: GanttScale }
+  | { type: 'shift'; delta: number }
+  | { type: 'today'; today: string }
+  | { type: 'left' }
+  | { type: 'hideDone'; checked: boolean }
+  | { type: 'project'; id: number };
+
+export function initGanttUi(today: string): GanttUiState {
+  return {
+    scale: 'month',
+    ganttMonth: today.slice(0, 7),
+    open: {},
+    leftHidden: false,
+    hideDone: false,
+  };
+}
+
+export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): GanttUiState {
+  switch (action.type) {
+    case 'scale':
+      return { ...state, scale: action.value };
+    case 'shift':
+      return {
+        ...state,
+        ganttMonth: shiftGanttRange(state.ganttMonth, state.scale, action.delta),
+      };
+    case 'today':
+      return { ...state, ganttMonth: action.today.slice(0, 7) };
+    case 'left':
+      return { ...state, leftHidden: !state.leftHidden };
+    case 'hideDone':
+      return { ...state, hideDone: action.checked };
+    case 'project':
+      return { ...state, open: { ...state.open, [action.id]: !state.open[action.id] } };
+  }
 }
 
 export type GanttView = {

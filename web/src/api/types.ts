@@ -77,6 +77,7 @@ export type ProjectNode = {
   plan_start_date: string | null;
   plan_date: string | null;
   actual_date: string | null;
+  node_progress?: number | null;
 };
 
 export type StatusLog = {
@@ -107,6 +108,7 @@ export type ProjectPatch = {
 export type NodePatch = {
   owner_name?: string | null;
   plan_start_date?: string | null;
+  node_progress?: number | null;
 };
 
 export type ImportErrorItem = {

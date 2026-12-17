@@ -305,6 +305,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
             "plan_start_date",
             "plan_date",
             "actual_date",
+            "node_progress",
         }
         assert node["name"] == template.name
         assert node["phase"] == template.phase
@@ -324,6 +325,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "plan_start_date": None,
         "plan_date": "2026-12-20",
         "actual_date": None,
+        "node_progress": None,
     }
     assert by_no[21]["status"] == "不适用"
 
@@ -618,6 +620,7 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "plan_start_date": None,
         "plan_date": "2026-12-20",
         "actual_date": None,
+        "node_progress": None,
     }
     after = ready_client.get(f"/api/projects/{project_id}").json()
     assert after["project"] == before["project"]
@@ -896,3 +899,91 @@ def test_patch_node_plan_start_date_404_and_stopped(ready_client, seed_project):
     )
     assert resp.status_code == 409
     assert resp.json() == {"detail": "project_stopped"}
+
+
+def test_detail_node_progress_default_null_and_integer(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-NP1",
+        model="M-1",
+        nodes={7: {"node_progress": 45}, 8: {"node_progress": 0}, 9: {"node_progress": 100}},
+    )
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    by_no = {node["node_no"]: node for node in detail["nodes"]}
+    assert by_no[7]["node_progress"] == 45
+    assert by_no[8]["node_progress"] == 0
+    assert by_no[9]["node_progress"] == 100
+    assert by_no[1]["node_progress"] is None
+
+
+@pytest.mark.parametrize("value", [0, 1, 50, 100])
+def test_patch_node_progress_set_and_persist(ready_client, seed_project, value):
+    project_id = seed_project(
+        project_no="DEMO-NP2", model="M-1", nodes={7: {"owner_name": "原值"}}
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"node_progress": value}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["node_progress"] == value
+    assert body["owner_name"] == "原值"
+    assert _node_by_no(ready_client, project_id, 7)["node_progress"] == value
+
+
+def test_patch_node_progress_clear_and_combined_fields(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-NP3",
+        model="M-1",
+        nodes={7: {"owner_name": "旧名", "node_progress": 30}},
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7",
+        json={"owner_name": " 新名 ", "plan_start_date": "2026-12-03", "node_progress": 80},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["owner_name"] == "新名"
+    assert resp.json()["plan_start_date"] == "2026-12-03"
+    assert resp.json()["node_progress"] == 80
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"node_progress": None}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["node_progress"] is None
+    assert _node_by_no(ready_client, project_id, 7)["node_progress"] is None
+
+
+@pytest.mark.parametrize("value", [-1, 101, 1.5, "50", True, False, "abc"])
+def test_patch_node_progress_invalid_rejected(ready_client, seed_project, value):
+    project_id = seed_project(
+        project_no="DEMO-NP4", model="M-1", nodes={7: {"node_progress": 30}}
+    )
+    before = ready_client.get(f"/api/projects/{project_id}").json()
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/7", json={"node_progress": value}
+    )
+    assert resp.status_code == 422, resp.text
+    messages = [item["msg"] for item in resp.json()["detail"]]
+    assert any("节点进度需为 0–100 的整数" in msg for msg in messages), messages
+    assert ready_client.get(f"/api/projects/{project_id}").json() == before
+
+
+def test_patch_node_progress_stopped_rejected_completed_allowed(
+    ready_client, seed_project
+):
+    stopped_id = seed_project(
+        project_no="DEMO-NP5", model="M-1", status="停止", nodes={7: {"node_progress": 30}}
+    )
+    resp = ready_client.patch(
+        f"/api/projects/{stopped_id}/nodes/7", json={"node_progress": 50}
+    )
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "project_stopped"}
+    assert _node_by_no(ready_client, stopped_id, 7)["node_progress"] == 30
+
+    completed_id = seed_project(project_no="DEMO-NP6", model="M-1", status="已完成")
+    resp = ready_client.patch(
+        f"/api/projects/{completed_id}/nodes/7", json={"node_progress": 50}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["node_progress"] == 50

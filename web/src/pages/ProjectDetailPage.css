@@ -16,7 +16,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--brand);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -36,7 +36,7 @@
 }
 
 .d-code {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
@@ -52,7 +52,7 @@
 }
 
 .dirty-hint {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--warn);
 }
@@ -62,22 +62,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   padding: 6px 12px;
-  border: 1px solid var(--gray-line);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 6px;
   background: var(--gray-soft);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .fields-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 16px;
+  border: 0;
+  border-radius: 6px;
   background: var(--card);
 }
 
@@ -111,10 +111,10 @@
   flex-wrap: wrap;
   gap: 4px 16px;
   min-height: 52px;
-  margin-top: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  margin-top: 12px;
+  padding: 16px;
+  border: 0;
+  border-radius: 6px;
   background: var(--card);
 }
 
@@ -125,7 +125,7 @@
 }
 
 .auto-k {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink3);
   white-space: nowrap;
 }
@@ -169,7 +169,7 @@
 }
 
 .seg-name {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink3);
 }
 
@@ -194,7 +194,7 @@
 }
 
 .seg-num {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -204,15 +204,15 @@
   align-items: flex-start;
   gap: 10px;
   min-height: 34px;
-  margin-top: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 6px;
   background: #fafbfc;
 }
 
 .log-k {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink3);
   line-height: 22px;
   white-space: nowrap;
@@ -230,7 +230,7 @@
 }
 
 #log-list li {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 22px;
   color: var(--ink2);
   white-space: nowrap;
@@ -262,13 +262,13 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin: 10px 0 6px;
+  margin: 0 0 12px;
 }
 
 .node-group {
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  margin-bottom: 12px;
+  border: 0;
+  border-radius: 6px;
   background: var(--card);
   overflow: hidden;
 }
@@ -283,7 +283,7 @@
   gap: 8px;
   height: 34px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line2);
   background: #fafbfc;
 }
 
@@ -293,7 +293,7 @@
 }
 
 .ng-meta {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink3);
   font-variant-numeric: tabular-nums;
 }
@@ -312,7 +312,7 @@
 }
 
 .node-table th {
-  height: 32px;
+  height: 36px;
   padding: 0 8px;
   border-bottom: 1px solid var(--line2);
   background: var(--card);
@@ -324,9 +324,10 @@
 
 .node-table td {
   height: 44px;
-  padding: 6px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--line2);
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,10 +349,10 @@
 .nbadge {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 4px;
-  font-size: 11.5px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -400,7 +401,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .n-owner-v {
@@ -415,12 +416,12 @@ button.n-owner {
 }
 
 button.n-owner:hover {
-  background: #f8fbfd;
+  background: var(--line2);
   border-color: var(--line);
 }
 
 button.n-owner:active {
-  background: #eef2f5;
+  background: var(--line2);
 }
 
 .n-owner-input {
@@ -431,7 +432,7 @@ button.n-owner:active {
   border-radius: 4px;
   background: var(--card);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
   box-shadow: 0 0 0 2px var(--brand-soft);
 }
@@ -440,12 +441,12 @@ button.n-owner:active {
   display: block;
   margin-top: 2px;
   color: var(--danger);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: normal;
 }
 
 .stop-desc {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
