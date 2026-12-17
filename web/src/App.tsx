@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, changePassword, login, logout, me } from './api/client';
 import type { AuthUser } from './api/types';
 import {
@@ -11,9 +11,6 @@ import ImportPage from './pages/ImportPage';
 import ProjectDetailPage from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
 import ReportPage from './pages/ReportPage';
-
-// 临时类型桥接：旧 ImportPage 尚无 onClose prop（C 车道并行改造），合并后可直接移除。
-const ImportDialog = ImportPage as unknown as ComponentType<{ onClose?: () => void }>;
 
 export type View =
   | { name: 'list' }
@@ -364,7 +361,7 @@ export function ShellView({
           {view.name === 'report' && <ReportPage />}
         </main>
       </div>
-      {importOpen && <ImportDialog onClose={onCloseImport} />}
+      {importOpen && <ImportPage onClose={onCloseImport} />}
     </div>
   );
 }

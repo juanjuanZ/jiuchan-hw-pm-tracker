@@ -390,20 +390,19 @@ describe('BUG-01 empty states', () => {
       <LedgerEmpty active={false} onClear={() => undefined} onOpenImport={onOpenImport} />,
     );
     expect(html).toContain('还没有项目');
-    expect(html).toContain('导入');
-    expect(html).toContain('去导入');
+    expect(html).toContain('导入项目总览');
+    expect(html).not.toContain('左侧「导入」');
     expect(html).not.toContain('暂无项目');
 
     const tree = LedgerEmpty({ active: false, onClear: () => undefined, onOpenImport });
-    findByText(tree, 'button', '去导入').props!.onClick();
+    findByText(tree, 'button', '导入项目总览').props!.onClick();
     expect(onOpenImport).toHaveBeenCalledTimes(1);
 
     const noCallback = renderToStaticMarkup(
       <LedgerEmpty active={false} onClear={() => undefined} />,
     );
     expect(noCallback).toContain('还没有项目');
-    expect(noCallback).toContain('左侧「导入」');
-    expect(noCallback).not.toContain('去导入');
+    expect(noCallback).not.toContain('导入项目总览');
   });
 
   it('offers 清空筛选 when filters yield no rows', () => {

@@ -424,10 +424,9 @@ export function LedgerEmpty({
   return (
     <div id={id} className="state-box">
       <p className="state-title">还没有项目</p>
-      <p className="state-sub">请从左侧「导入」导入项目总览，导入后可在这里查看和跟踪</p>
       {onOpenImport && (
         <button type="button" className="btn btn-primary" onClick={onOpenImport}>
-          去导入
+          导入项目总览
         </button>
       )}
     </div>
