@@ -187,3 +187,34 @@ def test_node_progress_migration_upgrade_and_downgrade(tmp_path):
     again = _run_alembic(db_path, "upgrade", "head")
     assert again.returncode == 0, again.stderr
     assert "node_progress" in _columns(db_path, "project_nodes")
+
+
+def test_migrations_preserve_auth_sessions(tmp_path):
+    db_path = tmp_path / "sessions.db"
+    assert _run_alembic(db_path, "upgrade", "0001_initial").returncode == 0
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password,"
+            " updated_at) VALUES (1, 'admin', 'scrypt$x', 0, '2026-12-17 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO sessions (token_hash, admin_id, expires_at, created_at)"
+            " VALUES ('hash-1', 1, '2027-01-16 00:00:00', '2026-12-17 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    down = _run_alembic(db_path, "downgrade", "0001_initial")
+    assert down.returncode == 0, down.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT token_hash, admin_id, expires_at FROM sessions"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert rows == [("hash-1", 1, "2027-01-16 00:00:00")]
