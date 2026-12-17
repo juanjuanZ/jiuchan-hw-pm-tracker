@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
 from app import __version__
+from app.api.auth import router as auth_router
 from app.config import Settings, get_settings
 from app.db import create_engine_for, ensure_db_parent
 
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = sessionmaker(
         bind=engine, autoflush=False, expire_on_commit=False
     )
+    app.include_router(auth_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

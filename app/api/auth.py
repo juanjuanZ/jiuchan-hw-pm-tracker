@@ -1,0 +1,120 @@
+import secrets
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.auth import (
+    COOKIE_NAME,
+    AuthContext,
+    get_app_settings,
+    get_current_auth,
+    get_db,
+    hash_password,
+    hash_session_token,
+    verify_password,
+)
+from app.config import Settings
+from app.db import utcnow
+from app.models import Admin, AuthSession
+
+router = APIRouter()
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@router.post("/api/auth/login")
+def login(
+    payload: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+):
+    admin = db.scalar(select(Admin).where(Admin.username == payload.username))
+    if admin is None or not verify_password(payload.password, admin.password_hash):
+        raise HTTPException(status_code=401, detail="invalid_credentials")
+    now = utcnow()
+    token = secrets.token_urlsafe(32)
+    max_age = settings.tracker_session_ttl_hours * 3600
+    db.add(
+        AuthSession(
+            token_hash=hash_session_token(token, settings.session_secret),
+            admin_id=admin.id,
+            expires_at=now + timedelta(hours=settings.tracker_session_ttl_hours),
+            created_at=now,
+        )
+    )
+    db.commit()
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        path=settings.tracker_cookie_path,
+        secure=settings.tracker_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return {"username": admin.username, "must_change_password": admin.must_change_password}
+
+
+@router.post("/api/auth/logout")
+def logout(
+    response: Response,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+):
+    db.delete(auth.session)
+    db.commit()
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path=settings.tracker_cookie_path,
+        secure=settings.tracker_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return {"ok": True}
+
+
+@router.post("/api/auth/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    admin = auth.admin
+    if not verify_password(payload.current_password, admin.password_hash):
+        raise HTTPException(status_code=400, detail="invalid_current_password")
+    if len(payload.new_password) < 8:
+        raise HTTPException(status_code=400, detail="password_too_short")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=400, detail="password_unchanged")
+    admin.password_hash = hash_password(payload.new_password)
+    admin.must_change_password = False
+    admin.updated_at = utcnow()
+    db.execute(
+        delete(AuthSession).where(
+            AuthSession.admin_id == admin.id,
+            AuthSession.id != auth.session.id,
+        )
+    )
+    db.commit()
+    return {"username": admin.username, "must_change_password": False}
+
+
+@router.get("/api/auth/me")
+def me(auth: AuthContext = Depends(get_current_auth)):
+    return {
+        "username": auth.admin.username,
+        "must_change_password": auth.admin.must_change_password,
+    }
