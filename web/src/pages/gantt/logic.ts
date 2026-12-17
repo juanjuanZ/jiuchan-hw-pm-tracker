@@ -195,6 +195,50 @@ export function initGanttUi(today: string): GanttUiState {
   };
 }
 
+let savedGanttUi: GanttUiState | null = null;
+
+export function saveGanttUi(state: GanttUiState): void {
+  savedGanttUi = { ...state, open: { ...state.open } };
+}
+
+export function loadGanttUi(): GanttUiState | null {
+  return savedGanttUi ? { ...savedGanttUi, open: { ...savedGanttUi.open } } : null;
+}
+
+export function clearGanttUi(): void {
+  savedGanttUi = null;
+}
+
+function isGanttScale(value: unknown): value is GanttScale {
+  return value === 'month' || value === 'quarter' || value === 'year';
+}
+
+export function initialGanttUi(today: string, saved: unknown): GanttUiState {
+  if (!saved || typeof saved !== 'object') return initGanttUi(today);
+  const s = saved as Record<string, unknown>;
+  const { scale, ganttMonth, open, leftHidden, hideDone } = s;
+  if (
+    !isGanttScale(scale) ||
+    typeof ganttMonth !== 'string' ||
+    !/^\d{4}-\d{2}$/.test(ganttMonth) ||
+    typeof leftHidden !== 'boolean' ||
+    typeof hideDone !== 'boolean' ||
+    !open ||
+    typeof open !== 'object' ||
+    Array.isArray(open) ||
+    !Object.values(open).every((v) => typeof v === 'boolean')
+  ) {
+    return initGanttUi(today);
+  }
+  return {
+    scale,
+    ganttMonth,
+    open: { ...(open as Record<number, boolean>) },
+    leftHidden,
+    hideDone,
+  };
+}
+
 export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): GanttUiState {
   switch (action.type) {
     case 'scale':

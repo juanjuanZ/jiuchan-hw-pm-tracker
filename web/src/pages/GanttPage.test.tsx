@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectNode, ProjectRow } from '../api/types';
 import GanttPage, {
@@ -12,6 +12,7 @@ import GanttPage, {
 import {
   GT_LW,
   GANTT_STAGES,
+  clearGanttUi,
   ganttUiReducer,
   formatNodeProgress,
   gtNodeOverdue,
@@ -21,9 +22,12 @@ import {
   gtView,
   groupNodesByStage,
   initGanttUi,
+  initialGanttUi,
+  loadGanttUi,
   nodeBarClass,
   planFlag,
   projectBarClass,
+  saveGanttUi,
   shiftGanttRange,
   toGanttProject,
   todayShanghai,
@@ -860,5 +864,81 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
     );
     expect(done).toContain('gt-nbar is-done');
     expect(done).not.toContain('gt-fill');
+  });
+});
+
+describe('甘特返回保留状态', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-18';
+  const saved = {
+    scale: 'quarter' as const,
+    ganttMonth: '2027-03',
+    open: { 1: true },
+    leftHidden: true,
+    hideDone: true,
+  };
+
+  it('无快照时等同初次进入默认', () => {
+    expect(initialGanttUi(today, null)).toEqual(initGanttUi(today));
+  });
+
+  it('有合法快照时恢复 5 个字段，且不改原对象', () => {
+    const original = { ...saved, open: { ...saved.open } };
+    const restored = initialGanttUi(today, original);
+    expect(restored).toEqual(saved);
+    expect(restored.ganttMonth).not.toBe(today.slice(0, 7));
+    restored.open[1] = false;
+    expect(original).toEqual(saved);
+  });
+
+  it('坏快照回退默认', () => {
+    const fallback = initGanttUi(today);
+    expect(initialGanttUi(today, undefined)).toEqual(fallback);
+    expect(initialGanttUi(today, { scale: 'quarter' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, scale: 'week' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, ganttMonth: 202703 })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, ganttMonth: '2027-3' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, open: [] })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, open: { 1: 'yes' } })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, leftHidden: 1 })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, hideDone: 'true' })).toEqual(fallback);
+  });
+
+  it('保存/读取/清空快照', () => {
+    expect(loadGanttUi()).toBeNull();
+    saveGanttUi(saved);
+    const loaded = loadGanttUi();
+    expect(loaded).toEqual(saved);
+    loaded!.open[1] = false;
+    expect(loadGanttUi()!.open[1]).toBe(true);
+    clearGanttUi();
+    expect(loadGanttUi()).toBeNull();
+  });
+
+  it('GanttBoard 重新挂载时恢复尺度、年月、隐藏已完成、左表收起与展开态', () => {
+    saveGanttUi(saved);
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('2027年Q1');
+    expect(html).toContain('is-lhide');
+    expect(html).toContain('aria-label="展开左表"');
+    expect(html).not.toContain('data-code="P-002"');
+    expect(html).toContain('aria-label="收起 项目A 节点"');
+    expect(html).toContain('aria-expanded="true"');
+  });
+
+  it('清空快照后（新会话）保持初次进入默认', () => {
+    saveGanttUi(saved);
+    clearGanttUi();
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('2026年12月');
+    expect(html).not.toContain('is-lhide');
+    expect(html).toContain('aria-label="收起左表"');
+    expect(html).toContain('data-code="P-002"');
+    expect(html).toContain('aria-expanded="false"');
   });
 });
