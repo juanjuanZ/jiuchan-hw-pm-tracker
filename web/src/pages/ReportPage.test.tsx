@@ -161,6 +161,13 @@ describe('ReportPage 首屏结构', () => {
     expect(html).toContain('导出 Excel');
     expect(html).toContain('导出 CSV');
   });
+
+  it('renders with an optional refreshKey while keeping filters intact', () => {
+    const html = renderToStaticMarkup(createElement(ReportPage, { refreshKey: 2 }));
+    expect(html).toContain('当前筛选范围：全部项目');
+    expect(html).toContain('按阶段');
+    expect(html).toContain('按状态');
+  });
 });
 
 

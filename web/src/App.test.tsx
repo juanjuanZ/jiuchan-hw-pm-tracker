@@ -21,6 +21,25 @@ const importCapture = vi.hoisted(() => ({
   props: null as { onClose?: () => void } | null,
 }));
 
+const pageCapture = vi.hoisted(() => ({
+  list: null as { refreshKey?: number } | null,
+  report: null as { refreshKey?: number } | null,
+}));
+
+vi.mock('./pages/ProjectListPage', () => ({
+  default: (props: { refreshKey?: number }) => {
+    pageCapture.list = props;
+    return createElement('div', { 'data-page': 'list' });
+  },
+}));
+
+vi.mock('./pages/ReportPage', () => ({
+  default: (props: { refreshKey?: number }) => {
+    pageCapture.report = props;
+    return createElement('div', { 'data-page': 'report' });
+  },
+}));
+
 vi.mock('./pages/ImportPage', () => ({
   default: (props: { onClose?: () => void }) => {
     importCapture.props = props;
@@ -235,6 +254,36 @@ describe('App shell views', () => {
     expect(typeof captured?.onClose).toBe('function');
     captured?.onClose?.();
     expect(onCloseImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes an onImported callback to ImportPage', () => {
+    importCapture.props = null;
+    renderToStaticMarkup(
+      <ShellView
+        user={{ username: 'demo-admin', must_change_password: false }}
+        view={{ name: 'list' }}
+        importOpen={true}
+        loggingOut={false}
+        logoutError={null}
+        onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={() => {}}
+        onOpenProject={() => {}}
+        onBack={() => {}}
+        onLogout={() => {}}
+      />,
+    );
+    const captured = importCapture.props as { onImported?: () => void } | null;
+    expect(typeof captured?.onImported).toBe('function');
+  });
+
+  it('passes refreshKey to ProjectListPage and ReportPage', () => {
+    pageCapture.list = null;
+    pageCapture.report = null;
+    renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'list' } })} />);
+    expect((pageCapture.list as { refreshKey?: number } | null)?.refreshKey).toBe(0);
+    renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'report' } })} />);
+    expect((pageCapture.report as { refreshKey?: number } | null)?.refreshKey).toBe(0);
   });
 });
 

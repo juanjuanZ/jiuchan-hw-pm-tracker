@@ -136,7 +136,34 @@ function Stats({ result }: { result: ImportResult }) {
   );
 }
 
-export default function ImportPage({ onClose }: { onClose?: () => void }) {
+export async function runImportFile(
+  file: File,
+  handlers: {
+    isMounted: () => boolean;
+    setView: (view: ImportView) => void;
+    onImported?: () => void;
+  },
+): Promise<void> {
+  handlers.setView({ kind: 'submitting', fileName: file.name });
+  try {
+    const result = await importProjects(file);
+    if (!handlers.isMounted()) return;
+    handlers.setView({ kind: 'success', result });
+    handlers.onImported?.();
+  } catch (error) {
+    if (!handlers.isMounted()) return;
+    const parsed = errorsFromApiError(error);
+    handlers.setView({ kind: 'failure', message: parsed.message, result: parsed.result });
+  }
+}
+
+export default function ImportPage({
+  onClose,
+  onImported,
+}: {
+  onClose?: () => void;
+  onImported?: () => void;
+}) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [view, setView] = useState<ImportView>({ kind: 'idle' });
@@ -163,17 +190,12 @@ export default function ImportPage({ onClose }: { onClose?: () => void }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  async function runImport(file: File) {
-    setView({ kind: 'submitting', fileName: file.name });
-    try {
-      const result = await importProjects(file);
-      if (!mountedRef.current) return;
-      setView({ kind: 'success', result });
-    } catch (error) {
-      if (!mountedRef.current) return;
-      const parsed = errorsFromApiError(error);
-      setView({ kind: 'failure', message: parsed.message, result: parsed.result });
-    }
+  function runImport(file: File) {
+    return runImportFile(file, {
+      isMounted: () => mountedRef.current,
+      setView,
+      onImported,
+    });
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {

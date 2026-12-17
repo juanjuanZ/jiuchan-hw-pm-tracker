@@ -339,6 +339,7 @@ export function ShellView({
 }) {
   const active = activeNav(view);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [dataRefresh, setDataRefresh] = useState(0);
 
   useEffect(() => {
     document.body.classList.add('has-shell');
@@ -349,7 +350,7 @@ export function ShellView({
     writeSidebarCollapsed(sidebarCollapsed);
   }, [sidebarCollapsed]);
 
-  const listProps = { onOpenProject, onOpenImport };
+  const listProps = { onOpenProject, onOpenImport, refreshKey: dataRefresh };
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' is-sb-collapsed' : ''}`}>
@@ -443,13 +444,18 @@ export function ShellView({
               backLabel={view.from === 'gantt' ? '‹ 返回甘特图' : undefined}
             />
           )}
-          {view.name === 'report' && <ReportPage />}
+          {view.name === 'report' && <ReportPage refreshKey={dataRefresh} />}
           {view.name === 'gantt' && (
             <GanttPage onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')} />
           )}
         </main>
       </div>
-      {importOpen && <ImportPage onClose={onCloseImport} />}
+      {importOpen && (
+        <ImportPage
+          onClose={onCloseImport}
+          onImported={() => setDataRefresh((n) => n + 1)}
+        />
+      )}
     </div>
   );
 }

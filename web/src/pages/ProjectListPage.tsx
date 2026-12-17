@@ -433,12 +433,30 @@ export function LedgerEmpty({
   );
 }
 
+export async function loadLedger(
+  filters: ProjectFilters,
+  fetchList: (filters: ProjectFilters) => Promise<{ items: ProjectRow[] }> = listProjects,
+): Promise<{ rows: ProjectRow[]; total: number }> {
+  const clean = sanitizeFilters(filters);
+  const filteredRequest = fetchList(clean);
+  const totalRequest = hasActiveFilters(clean)
+    ? fetchList({}).catch(() => null)
+    : Promise.resolve(null);
+  const [result, totalResult] = await Promise.all([filteredRequest, totalRequest]);
+  return {
+    rows: result.items,
+    total: totalResult ? totalResult.items.length : result.items.length,
+  };
+}
+
 export default function ProjectListPage({
   onOpenProject,
   onOpenImport,
+  refreshKey = 0,
 }: {
   onOpenProject: (projectId: number) => void;
   onOpenImport?: () => void;
+  refreshKey?: number;
 }) {
   const [filters, setFilters] = useState<ProjectFilters>(() => loadStoredFilters());
   const [rows, setRows] = useState<ProjectRow[]>([]);
@@ -458,16 +476,11 @@ export default function ProjectListPage({
     setLoading(true);
     setError(null);
     setRows([]);
-    const clean = sanitizeFilters(filters);
-    const filteredRequest = listProjects(clean);
-    const totalRequest = hasActiveFilters(clean)
-      ? listProjects({}).catch(() => null)
-      : Promise.resolve(null);
-    Promise.all([filteredRequest, totalRequest])
-      .then(([result, totalResult]) => {
+    loadLedger(filters)
+      .then(({ rows: nextRows, total: nextTotal }) => {
         if (!active || currentId !== requestId.current) return;
-        setRows(result.items);
-        setTotal(totalResult ? totalResult.items.length : result.items.length);
+        setRows(nextRows);
+        setTotal(nextTotal);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -478,7 +491,7 @@ export default function ProjectListPage({
     return () => {
       active = false;
     };
-  }, [filters, reloadToken]);
+  }, [filters, reloadToken, refreshKey]);
 
   const active = hasActiveFilters(filters);
   const viewState = resolveLedgerState({ loading, error, rowCount: rows.length, active });
