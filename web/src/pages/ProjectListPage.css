@@ -1,0 +1,219 @@
+.project-list {
+  --pl-text: var(--color-text, #1f2937);
+  --pl-muted: var(--color-text-muted, #6b7280);
+  --pl-border: var(--color-border, #e5e7eb);
+  --pl-surface: var(--color-surface, #ffffff);
+  --pl-subtle: var(--color-surface-subtle, #f8fafc);
+  --pl-hover: var(--color-surface-hover, #eef4ff);
+  --pl-primary: var(--color-primary, #2563eb);
+  --pl-primary-soft: var(--color-primary-soft, #eff6ff);
+  --pl-danger: var(--color-danger, #dc2626);
+  --pl-danger-bg: var(--color-danger-bg, #fef2f2);
+  --pl-danger-bg-hover: var(--color-danger-bg-hover, #fee2e2);
+  --pl-warning: var(--color-warning, #d97706);
+  --pl-warning-bg: var(--color-warning-bg, #fff7ed);
+  --pl-warning-bg-hover: var(--color-warning-bg-hover, #ffedd5);
+
+  min-width: 0;
+  max-width: 100%;
+  color: var(--pl-text);
+  font-size: 13px;
+}
+
+.project-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.filter-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.filter-chip,
+.filter-select,
+.filter-clear,
+.retry-button,
+.detail-button {
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--pl-text);
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.filter-chip,
+.filter-clear,
+.retry-button,
+.detail-button {
+  padding: 5px 12px;
+}
+
+.filter-select {
+  height: 30px;
+  padding: 0 8px;
+}
+
+.filter-chip:hover,
+.filter-select:hover,
+.filter-clear:hover:not(:disabled),
+.retry-button:hover,
+.detail-button:hover {
+  border-color: var(--pl-primary);
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary);
+}
+
+.filter-chip.is-active {
+  border-color: var(--pl-primary);
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary);
+  font-weight: 600;
+}
+
+.filter-chip:focus-visible,
+.filter-select:focus-visible,
+.filter-clear:focus-visible,
+.retry-button:focus-visible,
+.detail-button:focus-visible {
+  outline: 2px solid var(--pl-primary);
+  outline-offset: 1px;
+}
+
+.filter-clear:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.project-list-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--pl-border);
+  border-radius: 8px;
+  background: var(--pl-surface);
+}
+
+.project-list-table {
+  width: 100%;
+  min-width: 1050px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.col-no { width: 92px; }
+.col-name { width: 136px; }
+.col-model { width: 76px; }
+.col-status { width: 66px; }
+.col-stage { width: 66px; }
+.col-owner { width: 74px; }
+.col-plan-date { width: 84px; }
+.col-actual-date { width: 84px; }
+.col-progress { width: 52px; }
+.col-lagging { width: 76px; }
+.col-risk { width: 106px; }
+.col-follow-up { width: 84px; }
+.col-action { width: 54px; }
+
+.project-list-table th,
+.project-list-table td {
+  padding: 8px 6px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--pl-border);
+}
+
+.project-list-table th {
+  background: var(--pl-subtle);
+  color: var(--pl-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.project-list-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.project-list-table td:first-child {
+  border-left: 3px solid transparent;
+}
+
+.project-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.project-row:hover > td {
+  background: var(--pl-hover);
+}
+
+.project-row.row-lagging > td,
+.project-row.row-overdue > td {
+  background: var(--pl-danger-bg);
+}
+
+.project-row.row-lagging:hover > td,
+.project-row.row-overdue:hover > td {
+  background: var(--pl-danger-bg-hover);
+}
+
+.project-row.row-lagging > td:first-child,
+.project-row.row-overdue > td:first-child {
+  border-left-color: var(--pl-danger);
+}
+
+.project-row.row-due-soon > td {
+  background: var(--pl-warning-bg);
+}
+
+.project-row.row-due-soon:hover > td {
+  background: var(--pl-warning-bg-hover);
+}
+
+.project-row.row-due-soon > td:first-child {
+  border-left-color: var(--pl-warning);
+}
+
+.project-row.row-due-soon .cell-plan-date {
+  color: var(--pl-warning);
+  font-weight: 600;
+}
+
+.cell-lagging {
+  color: var(--pl-danger);
+  font-weight: 700;
+}
+
+.cell-action {
+  overflow: visible;
+}
+
+.detail-button {
+  padding: 3px 10px;
+}
+
+.project-list-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+  padding: 24px 16px;
+  color: var(--pl-muted);
+  background: var(--pl-surface);
+  border: 1px dashed var(--pl-border);
+  border-radius: 8px;
+}
+
+.project-list-error {
+  color: var(--pl-danger);
+}
