@@ -7,6 +7,7 @@ import DateField, {
   calendarPosition,
   isValidIsoDate,
   monthCells,
+  nextTabIndex,
   shiftMonth,
   todayShanghai,
   viewOf,
@@ -174,5 +175,20 @@ describe('DateField input rendering', () => {
     expect(html).toContain('disabled=""');
     expect(html).not.toContain('date-cal');
     expect(html).not.toContain('title=');
+  });
+});
+
+describe('DateField keyboard focus traversal', () => {
+  it('maps Tab from input to first button and Shift+Tab to last', () => {
+    expect(nextTabIndex(-1, 5, false)).toBe(0);
+    expect(nextTabIndex(-1, 5, true)).toBe(4);
+  });
+
+  it('cycles forward and backward through panel buttons with wrap-around', () => {
+    expect(nextTabIndex(0, 5, false)).toBe(1);
+    expect(nextTabIndex(4, 5, false)).toBe(0);
+    expect(nextTabIndex(0, 5, true)).toBe(4);
+    expect(nextTabIndex(2, 5, true)).toBe(1);
+    expect(nextTabIndex(0, 0, false)).toBe(-1);
   });
 });

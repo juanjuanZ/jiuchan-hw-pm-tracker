@@ -164,6 +164,12 @@ export function DateCalendar({
   );
 }
 
+export function nextTabIndex(current: number, count: number, shift: boolean): number {
+  if (count <= 0) return -1;
+  if (shift) return current <= 0 ? count - 1 : current - 1;
+  return current < 0 || current >= count - 1 ? 0 : current + 1;
+}
+
 export default function DateField({
   value,
   onChange,
@@ -216,7 +222,21 @@ export default function DateField({
     setOpen(false);
   }
 
+  function panelButtons(): HTMLButtonElement[] {
+    if (!panelRef.current) return [];
+    return Array.from(
+      panelRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+    );
+  }
+
   function handleInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Tab' && open) {
+      event.preventDefault();
+      const buttons = panelButtons();
+      const target = nextTabIndex(-1, buttons.length, event.shiftKey);
+      if (target >= 0) buttons[target].focus();
+      return;
+    }
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -227,11 +247,20 @@ export default function DateField({
   }
 
   function handlePanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const buttons = panelButtons();
+      const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const target = nextTabIndex(current, buttons.length, event.shiftKey);
+      if (target >= 0) buttons[target].focus();
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
-    setOpen(false);
+    // focus first so the triggered onFocus's setOpen(true) is superseded by setOpen(false)
     inputRef.current?.focus();
+    setOpen(false);
   }
 
   function handleBlur(event: ReactFocusEvent<HTMLDivElement>) {
