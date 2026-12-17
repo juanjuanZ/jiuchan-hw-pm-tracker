@@ -1,16 +1,26 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import type { ProjectRow } from '../api/types';
-import {
+import type { ProjectRow, ProjectStatus } from '../api/types';
+import ProjectListPage, {
   FILTER_STORAGE_KEY,
+  FilterRow,
+  LedgerEmpty,
+  ProjectRowView,
+  ProjectTable,
   displayValue,
   errorMessage,
   formatProgress,
   hasActiveFilters,
+  ledgerCountText,
   loadStoredFilters,
+  planDateClass,
+  resolveLedgerState,
   rowStateClass,
   sanitizeFilters,
   saveStoredFilters,
+  statusBadgeClass,
+  toggleFilterParam,
 } from './ProjectListPage';
 
 const baseRow: ProjectRow = {
@@ -154,5 +164,265 @@ describe('errorMessage', () => {
     );
     expect(errorMessage(new TypeError('Failed to fetch'))).toBe('加载失败，请重试');
     expect(errorMessage(new Error('NetworkError'))).toBe('加载失败，请重试');
+  });
+});
+
+
+function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
+  return { ...baseRow, ...overrides };
+}
+
+type El = { type?: unknown; props?: Record<string, any> };
+
+function collect(node: unknown, out: El[] = []): El[] {
+  if (Array.isArray(node)) {
+    node.forEach((child) => collect(child, out));
+    return out;
+  }
+  if (node && typeof node === 'object' && 'props' in (node as El)) {
+    const el = node as El;
+    out.push(el);
+    collect(el.props?.children, out);
+  }
+  return out;
+}
+
+function textOf(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node && typeof node === 'object' && 'props' in (node as El)) {
+    return textOf((node as El).props?.children);
+  }
+  return '';
+}
+
+function findByText(root: unknown, tag: string, text: string): El {
+  const found = collect(root).find((el) => el.type === tag && textOf(el.props?.children) === text);
+  expect(found, `missing ${tag} with text ${text}`).toBeTruthy();
+  return found!;
+}
+
+describe('cell helpers', () => {
+  it('maps five statuses to badge classes', () => {
+    const cases: [ProjectStatus, string][] = [
+      ['进行中', 'st-run'],
+      ['后续工作', 'st-follow'],
+      ['暂停中', 'st-pause'],
+      ['已完成', 'st-done'],
+      ['停止', 'st-stop'],
+    ];
+    for (const [status, cls] of cases) {
+      expect(statusBadgeClass(status)).toBe(cls);
+      const html = renderToStaticMarkup(<ProjectRowView row={makeRow({ status })} />);
+      expect(html).toContain(`class="badge ${cls}"`);
+      expect(html).toContain(status);
+    }
+  });
+
+  it('flags plan date overdue/soon and marks completed stage', () => {
+    expect(planDateClass({ is_overdue: true, is_due_soon: true })).toBe('date-overdue');
+    expect(planDateClass({ is_overdue: false, is_due_soon: true })).toBe('date-soon');
+    expect(planDateClass({ is_overdue: false, is_due_soon: false })).toBe('');
+
+    const html = renderToStaticMarkup(
+      <ProjectRowView
+        row={makeRow({
+          current_stage: '全部阶段完成',
+          plan_finish_date: '2026-01-01',
+          is_overdue: true,
+          lagging_nodes: 3,
+          progress_pct: null,
+          risk_note: '延期风险',
+        })}
+      />,
+    );
+    expect(html).toContain('class="stage-tag is-done"');
+    expect(html).toContain('class="date-overdue"');
+    expect(html).toContain('class="lag-pill">3<');
+    expect(html).toContain('class="risk-text"');
+    expect(html).toContain('class="c-progress num">—<');
+    expect(html).toContain('class="muted">—<');
+
+    const soon = renderToStaticMarkup(
+      <ProjectRowView row={makeRow({ plan_finish_date: '2026-12-20', is_due_soon: true })} />,
+    );
+    expect(soon).toContain('class="date-soon"');
+    expect(soon).toContain('class="stage-tag" title="EVT">EVT<');
+    expect(soon).toContain('class="lag-zero">0<');
+  });
+
+  it('renders 12 columns without 操作 and puts detail link in name cell', () => {
+    const html = renderToStaticMarkup(
+      <ProjectTable rows={[baseRow]} ariaLabel="项目总表" onOpenProject={() => undefined} />,
+    );
+    expect((html.match(/<th\b/g) ?? []).length).toBe(12);
+    expect(html).not.toContain('>操作<');
+    for (const header of [
+      '项目编号',
+      '项目名称',
+      '型号',
+      '项目状态',
+      '当前阶段',
+      '项目负责人',
+      '计划完成日',
+      '实际完成日',
+      '进度%',
+      '滞后节点数',
+      '风险备注',
+      '下次跟进',
+    ]) {
+      expect(html).toContain(`>${header}</th>`);
+    }
+    expect(html).toContain('class="name-cell"');
+    expect(html).toContain('aria-label="查看 DEMO-001 详情"');
+    expect(html).toContain('>详情<');
+    expect(html.indexOf('class="name-cell"')).toBeLessThan(html.indexOf('class="detail-link"'));
+  });
+
+  it('opens project once from detail link and from row click/keyboard', () => {
+    const onOpen = vi.fn();
+    const tree = ProjectRowView({ row: baseRow, onOpenProject: onOpen });
+    const tr = collect(tree).find((el) => el.type === 'tr')!;
+    const detail = collect(tree).find((el) => el.props?.className === 'detail-link')!;
+    const stopPropagation = vi.fn();
+    detail.props!.onClick({ stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(baseRow.id);
+
+    tr.props!.onClick();
+    expect(onOpen).toHaveBeenCalledTimes(2);
+
+    const prevent = vi.fn();
+    tr.props!.onKeyDown({ key: 'Enter', target: tr, currentTarget: tr, preventDefault: prevent });
+    expect(prevent).toHaveBeenCalledTimes(1);
+    tr.props!.onKeyDown({
+      key: ' ',
+      target: tr,
+      currentTarget: tr,
+      preventDefault: () => undefined,
+    });
+    expect(onOpen).toHaveBeenCalledTimes(4);
+    tr.props!.onKeyDown({
+      key: 'Enter',
+      target: detail,
+      currentTarget: tr,
+      preventDefault: () => undefined,
+    });
+    expect(onOpen).toHaveBeenCalledTimes(4);
+  });
+
+  it('renders read-only rows without detail link or row interaction', () => {
+    const html = renderToStaticMarkup(<ProjectTable rows={[baseRow]} ariaLabel="汇报清单" />);
+    expect(html).not.toContain('detail-link');
+    expect(html).not.toContain('tabindex');
+    expect(html).not.toContain('class="row"');
+  });
+});
+
+describe('filters and counts', () => {
+  it('toggles filter params and clears with 全部/清空', () => {
+    expect(toggleFilterParam({}, 'lagging')).toEqual({ filter: 'lagging' });
+    expect(toggleFilterParam({ filter: 'lagging' }, 'lagging')).toEqual({});
+
+    const onChange = vi.fn();
+    const tree = FilterRow({ filters: {}, ariaLabel: '项目筛选', onChange });
+    const all = findByText(tree, 'button', '全部');
+    const lagging = findByText(tree, 'button', '滞后');
+    const clear = findByText(tree, 'button', '清空');
+    expect(all.props!['aria-pressed']).toBe(true);
+    expect(clear.props!.disabled).toBe(true);
+    lagging.props!.onClick();
+    expect(onChange).toHaveBeenLastCalledWith({ filter: 'lagging' });
+    all.props!.onClick();
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
+  it('marks active selects and passes sanitized filter changes', () => {
+    const onChange = vi.fn();
+    const tree = FilterRow({
+      filters: { filter: 'lagging', stage: 'EVT' },
+      ariaLabel: '项目筛选',
+      onChange,
+    });
+    const els = collect(tree);
+    const stage = els.find((el) => el.type === 'select' && el.props?.['aria-label'] === '按阶段筛选')!;
+    const status = els.find((el) => el.type === 'select' && el.props?.['aria-label'] === '按状态筛选')!;
+    expect(stage.props!.className).toBe('sel is-set');
+    expect(status.props!.className).toBe('sel');
+    expect(findByText(tree, 'button', '全部').props!['aria-pressed']).toBe(false);
+    expect(findByText(tree, 'button', '清空').props!.disabled).toBe(false);
+    stage.props!.onChange({ target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith({ filter: 'lagging' });
+    status.props!.onChange({ target: { value: '已完成' } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      filter: 'lagging',
+      stage: 'EVT',
+      status: '已完成',
+    });
+  });
+
+  it('counts ledger text and resolves view states', () => {
+    expect(ledgerCountText(12, 12, false)).toBe('共 12 个项目');
+    expect(ledgerCountText(12, 3, true)).toBe('筛选后 3 个 · 共 12 个项目');
+    expect(resolveLedgerState({ loading: true, error: null, rowCount: 0, active: false })).toBe(
+      'loading',
+    );
+    expect(resolveLedgerState({ loading: false, error: 'x', rowCount: 0, active: false })).toBe(
+      'error',
+    );
+    expect(resolveLedgerState({ loading: false, error: null, rowCount: 0, active: true })).toBe(
+      'filter-empty',
+    );
+    expect(resolveLedgerState({ loading: false, error: null, rowCount: 0, active: false })).toBe(
+      'empty',
+    );
+    expect(resolveLedgerState({ loading: false, error: null, rowCount: 2, active: true })).toBe(
+      'table',
+    );
+  });
+});
+
+describe('BUG-01 empty states', () => {
+  it('guides unfiltered empty ledger to import', () => {
+    const onOpenImport = vi.fn();
+    const html = renderToStaticMarkup(
+      <LedgerEmpty active={false} onClear={() => undefined} onOpenImport={onOpenImport} />,
+    );
+    expect(html).toContain('还没有项目');
+    expect(html).toContain('导入');
+    expect(html).toContain('去导入');
+    expect(html).not.toContain('暂无项目');
+
+    const tree = LedgerEmpty({ active: false, onClear: () => undefined, onOpenImport });
+    findByText(tree, 'button', '去导入').props!.onClick();
+    expect(onOpenImport).toHaveBeenCalledTimes(1);
+
+    const noCallback = renderToStaticMarkup(
+      <LedgerEmpty active={false} onClear={() => undefined} />,
+    );
+    expect(noCallback).toContain('还没有项目');
+    expect(noCallback).toContain('左侧「导入」');
+    expect(noCallback).not.toContain('去导入');
+  });
+
+  it('offers 清空筛选 when filters yield no rows', () => {
+    const onClear = vi.fn();
+    const html = renderToStaticMarkup(<LedgerEmpty active onClear={onClear} />);
+    expect(html).toContain('没有符合筛选条件的项目');
+    expect(html).toContain('清空筛选');
+    const tree = LedgerEmpty({ active: true, onClear });
+    findByText(tree, 'button', '清空筛选').props!.onClick();
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders page shell and loading skeleton', () => {
+    const html = renderToStaticMarkup(<ProjectListPage onOpenProject={() => undefined} />);
+    expect(html).toContain('id="v-ledger"');
+    expect(html).toContain('项目总表');
+    expect(html).toContain('aria-label="项目筛选"');
+    expect(html).toContain('加载中…');
+    expect((html.match(/class="skel-row"/g) ?? []).length).toBe(3);
+    expect(html).not.toContain('全部阶段完成');
   });
 });
