@@ -152,3 +152,20 @@ def test_owner_columns_migration_backfills_and_preserves_rows(tmp_path):
         ]
     finally:
         conn.close()
+
+
+def test_plan_start_date_migration_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "plan_start.db"
+    assert _run_alembic(db_path, "upgrade", "head").returncode == 0
+    assert "plan_start_date" in _columns(db_path, "projects")
+    assert "plan_start_date" in _columns(db_path, "project_nodes")
+
+    down = _run_alembic(db_path, "downgrade", "0002_project_node_owner")
+    assert down.returncode == 0, down.stderr
+    assert "plan_start_date" not in _columns(db_path, "projects")
+    assert "plan_start_date" not in _columns(db_path, "project_nodes")
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert "plan_start_date" in _columns(db_path, "projects")
+    assert "plan_start_date" in _columns(db_path, "project_nodes")

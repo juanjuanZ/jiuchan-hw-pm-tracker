@@ -36,6 +36,7 @@ def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[s
         "model": project.model,
         "status": project.status,
         "owner": project.owner,
+        "plan_start_date": _iso_date(project.plan_start_date),
         "plan_finish_date": _iso_date(project.plan_finish_date),
         "actual_finish_date": _iso_date(project.actual_finish_date),
         "risk_note": project.risk_note,
@@ -136,6 +137,7 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "owner_role": node.owner_role,
         "owner_name": node.owner_name,
         "status": node.status,
+        "plan_start_date": _iso_date(node.plan_start_date),
         "plan_date": _iso_date(node.plan_date),
         "actual_date": _iso_date(node.actual_date),
     }
@@ -176,11 +178,11 @@ def get_project_detail(
     return _detail_payload(db, project, today=today)
 
 
-def update_node_owner(
+def update_node(
     db: Session,
     project_id: int,
     node_no: int,
-    owner_name: str,
+    changes: dict[str, Any],
     *,
     now: datetime | None = None,
     today: date | None = None,
@@ -197,7 +199,8 @@ def update_node_owner(
     )
     if node is None:
         raise HTTPException(status_code=404, detail="node_not_found")
-    node.owner_name = owner_name
+    for field, value in changes.items():
+        setattr(node, field, value)
     try:
         db.commit()
     except Exception:

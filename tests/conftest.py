@@ -96,6 +96,7 @@ def seed_project(settings):
         name=None,
         owner="张三",
         status="进行中",
+        plan_start_date=None,
         plan_finish_date=None,
         actual_finish_date=None,
         risk_note=None,
@@ -111,6 +112,7 @@ def seed_project(settings):
             name=name if name is not None else f"示例项目{project_no}",
             owner=owner,
             status=status,
+            plan_start_date=plan_start_date,
             plan_finish_date=plan_finish_date,
             actual_finish_date=actual_finish_date,
             risk_note=risk_note,
@@ -131,6 +133,7 @@ def seed_project(settings):
                     owner_role=spec.get("owner_role", template.role),
                     owner_name=spec.get("owner_name", ""),
                     status=spec.get("status", node_status),
+                    plan_start_date=spec.get("plan_start_date"),
                     plan_date=spec.get("plan_date"),
                     actual_date=spec.get("actual_date"),
                 )
