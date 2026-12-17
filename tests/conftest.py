@@ -136,6 +136,7 @@ def seed_project(settings):
                     plan_start_date=spec.get("plan_start_date"),
                     plan_date=spec.get("plan_date"),
                     actual_date=spec.get("actual_date"),
+                    node_progress=spec.get("node_progress"),
                 )
             )
         for old_status, new_status, operator, created_at in logs or []:

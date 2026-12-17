@@ -78,6 +78,7 @@ class ProjectNode(Base):
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    node_progress: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class StatusLog(Base):

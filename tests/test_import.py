@@ -1048,3 +1048,55 @@ def test_import_leaves_plan_start_date_null_and_preserves_ui_values(
     assert by_no[2]["plan_date"] == date(2026, 12, 20)
     assert by_no[2]["plan_start_date"] == date(2026, 12, 3)
     assert by_no[1]["plan_start_date"] is None
+
+
+def test_import_leaves_node_progress_null_and_preserves_ui_values(settings, ready_client):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-NP1",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "张三",
+                "status_text": "进行中",
+                "nodes": {1: "已完成"},
+            }
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    project_id = _snapshot(settings)["projects"][0]["id"]
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    assert all(node["node_progress"] is None for node in detail["nodes"])
+
+    resp = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/2", json={"node_progress": 60}
+    )
+    assert resp.status_code == 200, resp.text
+
+    same = _upload(ready_client, data)
+    assert same.status_code == 200
+    assert same.json()["skipped"] == 1
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    by_no = {node["node_no"]: node for node in detail["nodes"]}
+    assert by_no[2]["node_progress"] == 60
+
+    changed = build_workbook(
+        [
+            {
+                "project_no": "DEMO-NP1",
+                "name": "示例项目A改",
+                "model": "M-100",
+                "owner": "李四",
+                "status_text": "进行中",
+                "nodes": {1: "进行中"},
+            }
+        ]
+    )
+    resp = _upload(ready_client, changed)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["updated"] == 1
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    by_no = {node["node_no"]: node for node in detail["nodes"]}
+    assert by_no[2]["node_progress"] == 60
+    assert by_no[1]["node_progress"] is None

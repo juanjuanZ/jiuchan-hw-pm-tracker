@@ -70,6 +70,7 @@ const detail: ProjectDetail = {
       plan_start_date: '2026-11-20',
       plan_date: '2026-12-01',
       actual_date: '2026-11-30',
+      node_progress: null,
     },
   ],
   status_logs: [
@@ -454,6 +455,7 @@ describe('patchNodeOwner', () => {
       plan_start_date: null,
       plan_date: null,
       actual_date: null,
+      node_progress: null,
     };
     mock.mockResolvedValue(jsonResponse(node));
 
@@ -495,6 +497,7 @@ describe('patchNode', () => {
       plan_start_date: '2026-12-10',
       plan_date: null,
       actual_date: null,
+      node_progress: null,
     };
     mock.mockResolvedValue(jsonResponse(node));
 
@@ -514,6 +517,41 @@ describe('patchNode', () => {
 
     await patchNode(5, 7, { owner_name: '李四' });
     expect(JSON.parse(mock.mock.calls[1][1]?.body as string)).toEqual({ owner_name: '李四' });
+  });
+
+  it('PATCHes node_progress 0, 100 and null and parses the returned value', async () => {
+    const mock = stubFetch();
+    mock.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(init?.body as string) as { node_progress: number | null };
+      return jsonResponse({ node_no: 7, node_progress: body.node_progress });
+    });
+
+    for (const value of [0, 100, null] as const) {
+      const result = await patchNode(5, 7, { node_progress: value });
+      expect(result.node_progress).toBe(value);
+    }
+
+    expect(mock.mock.calls.map(([, init]) => JSON.parse(init?.body as string))).toEqual([
+      { node_progress: 0 },
+      { node_progress: 100 },
+      { node_progress: null },
+    ]);
+  });
+
+  it('GET detail parses node_progress null and integer values', async () => {
+    const mock = stubFetch();
+    const responseDetail: ProjectDetail = {
+      ...detail,
+      nodes: [
+        { ...detail.nodes[0], node_no: 1, node_progress: null },
+        { ...detail.nodes[0], node_no: 2, node_progress: 68 },
+      ],
+    };
+    mock.mockResolvedValue(jsonResponse(responseDetail));
+
+    const result = await getProject(1);
+
+    expect(result.nodes.map((node) => node.node_progress)).toEqual([null, 68]);
   });
 });
 
