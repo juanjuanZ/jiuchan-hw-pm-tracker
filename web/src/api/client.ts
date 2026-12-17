@@ -5,6 +5,7 @@ import type {
   ExportFormat,
   ExportResult,
   Health,
+  HomeOverview,
   ImportResult,
   LoginRequest,
   LogoutResponse,
@@ -172,6 +173,10 @@ export function patchNodeOwner(
   ownerName: string,
 ): Promise<ProjectNode> {
   return patchNode(projectId, nodeNo, { owner_name: ownerName });
+}
+
+export function getHomeOverview(): Promise<HomeOverview> {
+  return request<HomeOverview>('/api/home/overview');
 }
 
 export function getReportSummary(filters: ProjectFilters = {}): Promise<ReportSummary> {

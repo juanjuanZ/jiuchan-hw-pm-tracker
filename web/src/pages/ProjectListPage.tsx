@@ -274,14 +274,16 @@ export function ProjectTable({
   ariaLabel,
   onOpenProject,
   id,
+  wrapId,
 }: {
   rows: ProjectRow[];
   ariaLabel: string;
   onOpenProject?: (projectId: number) => void;
   id?: string;
+  wrapId?: string;
 }) {
   return (
-    <div className="table-wrap">
+    <div id={wrapId} className="table-wrap">
       <table id={id} className="data-table" aria-label={ariaLabel}>
         <colgroup>
           {COLUMN_WIDTHS.map((width, index) => (
