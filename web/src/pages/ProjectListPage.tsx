@@ -24,7 +24,7 @@ export const STATUS_BADGE_CLASS: Record<ProjectStatus, string> = {
   停止: 'st-stop',
 };
 
-const COLUMN_WIDTHS = [108, 190, 56, 90, 104, 78, 92, 92, 56, 78, 156, 104];
+const COLUMN_WIDTHS = [100, 174, 56, 90, 100, 78, 92, 92, 56, 78, 140, 104];
 
 const TABLE_HEADERS = [
   '项目编号',
