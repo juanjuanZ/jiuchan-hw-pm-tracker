@@ -1,7 +1,8 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ImportResult } from '../api/types';
-import {
+import ImportPage, {
   errorRowLabel,
   errorsFromApiError,
   isXlsxFile,
@@ -133,5 +134,40 @@ describe('errorsFromApiError', () => {
       message: '导入失败，请重试',
     });
     expect(errorsFromApiError('boom')).toEqual({ result: null, message: '导入失败，请重试' });
+  });
+
+  it('keeps the parsed result so the 422 view can show all four stats (BUG-02)', () => {
+    const parsed = errorsFromApiError(
+      new ApiError(422, {
+        inserted: 0,
+        updated: 0,
+        skipped: 0,
+        error_rows: 1,
+        errors: [{ row: 9, column: 'C', field: '项目编号', message: '缺少必填项' }],
+      }),
+    );
+    expect(parsed.result).not.toBeNull();
+    expect(summarizeImport(parsed.result as ImportResult)).toMatchObject({
+      inserted: 0,
+      updated: 0,
+      skipped: 0,
+      errorRows: 1,
+    });
+  });
+});
+
+describe('ImportPage rendering', () => {
+  it('renders the dialog shell with upload input and close button', () => {
+    const html = renderToStaticMarkup(<ImportPage onClose={() => undefined} />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby="imp-title"');
+    expect(html).toContain('导入项目总览');
+    expect(html).toContain('accept=".xlsx"');
+    expect(html).toContain('选择 .xlsx 文件');
+    expect(html).toContain('未选择文件');
+    expect(html).toContain('关闭导入弹窗');
+    expect(html).toContain('关闭');
+    expect(html).not.toContain('校验并导入中');
   });
 });
