@@ -831,11 +831,19 @@ def test_project_status_red_fill_pause_text_and_empty_sheet(settings, ready_clie
     assert by_no["DEMO-002"]["status"] == "暂停中"
 
     empty = _upload(ready_client, build_workbook([]))
-    assert empty.status_code == 200, empty.text
+    assert empty.status_code == 422, empty.text
     assert empty.json() == {
         "inserted": 0,
         "updated": 0,
         "skipped": 0,
         "error_rows": 0,
-        "errors": [],
+        "errors": [
+            {
+                "row": None,
+                "column": None,
+                "field": "file",
+                "message": "表里没有项目数据行（第 10 行起为空）",
+            }
+        ],
     }
+    assert len(_snapshot(settings)["projects"]) == 2

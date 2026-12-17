@@ -350,6 +350,12 @@ def parse_import(
             normalize_text(_cell_value(ws, merged, row, col)) for col in check_columns
         )
     ]
+    if not data_rows:
+        return ParseResult(
+            errors=[
+                ImportErrorItem(None, None, "file", "表里没有项目数据行（第 10 行起为空）")
+            ]
+        )
     if len(data_rows) > MAX_DATA_ROWS:
         return ParseResult(
             errors=[
