@@ -8,6 +8,7 @@ import type {
   ImportResult,
   LoginRequest,
   LogoutResponse,
+  NodePatch,
   ProjectDetail,
   ProjectFilters,
   ProjectNode,
@@ -154,15 +155,23 @@ export function patchProject(
   return request<ProjectDetail>(`/api/projects/${id}${query}`, jsonInit('PATCH', body));
 }
 
+export function patchNode(
+  projectId: number,
+  nodeNo: number,
+  patch: NodePatch,
+): Promise<ProjectNode> {
+  return request<ProjectNode>(
+    `/api/projects/${projectId}/nodes/${nodeNo}`,
+    jsonInit('PATCH', patch),
+  );
+}
+
 export function patchNodeOwner(
   projectId: number,
   nodeNo: number,
   ownerName: string,
 ): Promise<ProjectNode> {
-  return request<ProjectNode>(
-    `/api/projects/${projectId}/nodes/${nodeNo}`,
-    jsonInit('PATCH', { owner_name: ownerName }),
-  );
+  return patchNode(projectId, nodeNo, { owner_name: ownerName });
 }
 
 export function getReportSummary(filters: ProjectFilters = {}): Promise<ReportSummary> {

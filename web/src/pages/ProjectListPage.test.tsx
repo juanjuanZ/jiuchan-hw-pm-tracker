@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import type { ProjectRow, ProjectStatus } from '../api/types';
+import type { ProjectFilters, ProjectRow, ProjectStatus } from '../api/types';
 import ProjectListPage, {
   FILTER_STORAGE_KEY,
   FilterRow,
@@ -13,6 +13,7 @@ import ProjectListPage, {
   formatProgress,
   hasActiveFilters,
   ledgerCountText,
+  loadLedger,
   loadStoredFilters,
   planDateClass,
   resolveLedgerState,
@@ -30,6 +31,7 @@ const baseRow: ProjectRow = {
   model: 'M-100',
   status: '进行中',
   owner: '张三',
+  plan_start_date: null,
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,
   risk_note: null,
@@ -423,5 +425,26 @@ describe('BUG-01 empty states', () => {
     expect(html).toContain('加载中…');
     expect((html.match(/class="skel-row"/g) ?? []).length).toBe(3);
     expect(html).not.toContain('全部阶段完成');
+  });
+
+  it('accepts an optional refreshKey like the default render', () => {
+    const html = renderToStaticMarkup(
+      <ProjectListPage onOpenProject={() => undefined} refreshKey={3} />,
+    );
+    expect(html).toContain('id="v-ledger"');
+    expect(html).toContain('加载中…');
+  });
+});
+
+describe('loadLedger', () => {
+  it('reloads with the current filters and keeps them intact for the total count', async () => {
+    const calls: ProjectFilters[] = [];
+    const fetchList = async (filters: ProjectFilters) => {
+      calls.push(filters);
+      return { items: filters.filter ? [baseRow] : [baseRow, makeRow({ id: 2 })] };
+    };
+    const result = await loadLedger({ filter: 'running', stage: 'EVT' }, fetchList);
+    expect(calls).toEqual([{ filter: 'running', stage: 'EVT' }, {}]);
+    expect(result).toEqual({ rows: [baseRow], total: 2 });
   });
 });

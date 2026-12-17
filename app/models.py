@@ -47,6 +47,7 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     owner: Mapped[str] = mapped_column(String(128), nullable=False, default="—")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     risk_note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -74,6 +75,7 @@ class ProjectNode(Base):
     owner_role: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     owner_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
