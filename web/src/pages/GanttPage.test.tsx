@@ -6,23 +6,28 @@ import GanttPage, {
   GanttBar,
   GanttBoard,
   GanttDateCell,
+  GanttRows,
   ganttErrorMessage,
 } from './GanttPage';
 import {
   GT_LW,
   GANTT_STAGES,
+  ganttUiReducer,
   gtNodeOverdue,
   gtPlacement,
   gtRange,
   gtStats,
   gtView,
   groupNodesByStage,
+  initGanttUi,
   nodeBarClass,
   planFlag,
   projectBarClass,
   shiftGanttRange,
   toGanttProject,
   todayShanghai,
+  visibleGanttGroups,
+  visibleGanttProjects,
 } from './gantt/logic';
 import type { GanttNode, GanttProject } from './gantt/logic';
 
@@ -497,5 +502,202 @@ describe('静态渲染', () => {
     expect(html).toContain('id="gt-todayline"');
     expect(html).not.toContain('title=');
     expect(html).not.toContain('contenteditable');
+  });
+});
+
+
+function hideFixture(): GanttProject[] {
+  return [
+    makeProject({
+      id: 1,
+      code: 'P-001',
+      name: '项目A',
+      status: '进行中',
+      nodes: [
+        makeNode({ seq: 1, name: '立项完成一', status: '已完成' }),
+        makeNode({ seq: 3, name: '立项完成二', status: '已完成' }),
+        makeNode({
+          seq: 4,
+          name: 'EVT完成',
+          status: '已完成',
+          plan: '2026-12-10',
+          pstart: '2026-12-05',
+        }),
+        makeNode({
+          seq: 21,
+          name: 'DVT未开始',
+          status: '未开始',
+          plan: '2026-12-28',
+          pstart: '2026-12-20',
+        }),
+      ],
+    }),
+    makeProject({
+      id: 2,
+      code: 'P-002',
+      name: '项目B',
+      status: '已完成',
+      progress: '100%',
+      progressPct: 100,
+      nodes: [makeNode({ seq: 1, name: '已完成项目节点', status: '已完成', plan: '2026-12-10' })],
+    }),
+    makeProject({
+      id: 3,
+      code: 'P-003',
+      name: '项目C',
+      status: '暂停中',
+      nodes: [makeNode({ seq: 1, name: '暂停项目节点', status: '进行中', plan: '2026-12-25' })],
+    }),
+  ];
+}
+
+describe('隐藏已完成开关', () => {
+  const today = '2026-12-17';
+
+  it('默认不勾，全量项目/节点/条均展示', () => {
+    const projects = hideFixture();
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('隐藏已完成');
+    expect(html).not.toContain('checked=""');
+    expect(html).not.toContain('title=');
+    expect(html).toContain('data-code="P-001"');
+    expect(html).toContain('data-code="P-002"');
+    expect(html).toContain('data-code="P-003"');
+
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true, 2: true }}
+        hideDone={false}
+        today={today}
+        V={gtView('month', '2026-12')}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rows).toContain('gt-glabel">立项<span');
+    expect(rows).toContain('gt-glabel">EVT<span');
+    expect(rows).toContain('gt-glabel">DVT<span');
+    expect(rows).toContain('data-seq="4"');
+    expect(rows).toContain('data-seq="21"');
+    expect(rows).toContain('gt-pbar is-done');
+  });
+
+  it('勾选后隐藏已完成项目整行及其节点/条，未完成项目下已完成节点与全完成分组一并隐藏', () => {
+    const projects = hideFixture();
+    const V = gtView('month', '2026-12');
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true, 2: true }}
+        hideDone
+        today={today}
+        V={V}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    // 已完成项目 P-002 整行及其节点/条隐藏
+    expect(rows).not.toContain('data-code="P-002"');
+    expect(rows).not.toContain('项目B');
+    // 未完成项目保留，其已完成节点（立项 #1/#3、EVT #4）隐藏
+    expect(rows).toContain('data-code="P-001"');
+    expect(rows).not.toContain('data-seq="1"');
+    expect(rows).not.toContain('data-seq="3"');
+    expect(rows).not.toContain('data-seq="4"');
+    expect(rows).not.toContain('gt-nbar is-done');
+    // 未完成节点 #21 及其条保留
+    expect(rows).toContain('data-seq="21"');
+    expect(rows).toContain('gt-nbar is-idle');
+    // 全被隐藏的立项/EVT 分组标题不渲染，DVT 保留
+    expect(rows).not.toContain('gt-glabel">立项<span');
+    expect(rows).not.toContain('gt-glabel">EVT<span');
+    expect(rows).toContain('gt-glabel">DVT<span');
+
+    const full = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true, 2: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    const count = (html: string, needle: string) => html.split(needle).length - 1;
+    expect(count(rows, 'gt-jump')).toBeLessThan(count(full, 'gt-jump'));
+  });
+
+  it('过滤逻辑与统计口径：六项统计仍按全量项目计算', () => {
+    const projects = hideFixture();
+    expect(visibleGanttProjects(projects, false)).toHaveLength(3);
+    expect(visibleGanttProjects(projects, true).map((p) => p.code)).toEqual(['P-001', 'P-003']);
+    expect(gtStats(projects)).toEqual({
+      total: 3,
+      idle: 0,
+      run: 2,
+      done: 1,
+      late: 0,
+      rate: '33%',
+      lateRate: '0%',
+    });
+  });
+
+  it('∅ 按分组过滤：全完成分组不渲染，未完成节点保留', () => {
+    const groups = visibleGanttGroups(hideFixture()[0].nodes, true);
+    expect(groups.map((g) => g.stage.name)).toEqual(['DVT']);
+    expect(groups[0].nodes.map((n) => n.seq)).toEqual([21]);
+    expect(visibleGanttGroups(hideFixture()[0].nodes, false)).toHaveLength(3);
+  });
+
+  it('切尺度、点今天、收起/展开左表后保持勾选与过滤；取消勾选恢复', () => {
+    const projects = hideFixture();
+    let state = initGanttUi(today);
+    expect(state.hideDone).toBe(false);
+    state = ganttUiReducer(state, { type: 'hideDone', checked: true });
+    state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
+    state = ganttUiReducer(state, { type: 'shift', delta: 1 });
+    state = ganttUiReducer(state, { type: 'today', today });
+    state = ganttUiReducer(state, { type: 'left' });
+    expect(state.hideDone).toBe(true);
+    expect(state.scale).toBe('quarter');
+    expect(state.ganttMonth).toBe('2026-12');
+    expect(state.leftHidden).toBe(true);
+    expect(visibleGanttProjects(projects, state.hideDone).map((p) => p.code)).toEqual([
+      'P-001',
+      'P-003',
+    ]);
+    state = ganttUiReducer(state, { type: 'left' });
+    expect(state.leftHidden).toBe(false);
+    expect(state.hideDone).toBe(true);
+    state = ganttUiReducer(state, { type: 'hideDone', checked: false });
+    expect(state.hideDone).toBe(false);
+    expect(visibleGanttProjects(projects, state.hideDone)).toHaveLength(3);
+  });
+
+  it('全隐藏时显示克制空态', () => {
+    const onlyDone = [hideFixture()[1]];
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={onlyDone} today={today} onOpenProject={() => undefined} />,
+    );
+    // 默认不勾仍显示已完成项目
+    expect(html).toContain('data-code="P-002"');
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={onlyDone}
+        open={{}}
+        hideDone
+        today={today}
+        V={gtView('month', '2026-12')}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rows).toContain('没有未完成项目');
+    expect(rows).not.toContain('data-code=');
   });
 });

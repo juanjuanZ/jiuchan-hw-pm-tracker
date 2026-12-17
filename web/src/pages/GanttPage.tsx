@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectStatus } from '../api/types';
@@ -10,16 +10,18 @@ import {
   gtDate,
   gtNodeOverdue,
   gtPlacement,
+  ganttUiReducer,
   gtStats,
   gtView,
-  groupNodesByStage,
+  initGanttUi,
   isRunStatus,
   nodeBarClass,
   planFlag,
   projectBarClass,
-  shiftGanttRange,
   toGanttProject,
   todayShanghai,
+  visibleGanttGroups,
+  visibleGanttProjects,
 } from './gantt/logic';
 import type { GanttProject, GanttScale, GanttView, GtPlacement } from './gantt/logic';
 import './GanttPage.css';
@@ -236,51 +238,39 @@ function GanttLines({ V, leftOff }: { V: GanttView; leftOff: number }) {
   );
 }
 
-export function GanttBoard({
+export function GanttRows({
   projects,
+  open,
+  hideDone,
   today,
+  V,
   onOpenProject,
+  onToggleProject,
 }: {
   projects: GanttProject[];
+  open: Record<number, boolean>;
+  hideDone: boolean;
   today: string;
+  V: GanttView;
   onOpenProject: (projectId: number) => void;
+  onToggleProject: (projectId: number) => void;
 }) {
-  const [scale, setScale] = useState<GanttScale>('month');
-  const [ganttMonth, setGanttMonth] = useState(() => today.slice(0, 7));
-  const [open, setOpen] = useState<Record<number, boolean>>({});
-  const [leftHidden, setLeftHidden] = useState(false);
-  const [scrollWidth, setScrollWidth] = useState(0);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const update = () => setScrollWidth(el.clientWidth);
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const baseV = gtView(scale, ganttMonth);
-  const V =
-    leftHidden && scrollWidth > baseV.gw
-      ? { ...baseV, px: scrollWidth / baseV.span, gw: scrollWidth }
-      : baseV;
-  const stats = gtStats(projects);
-  const leftOff = leftHidden ? 0 : GT_LW;
-  const monthKey = V.first.slice(0, 7);
-
-  const toggleProject = (id: number) => {
-    setOpen((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
+  const visible = visibleGanttProjects(projects, hideDone);
+  if (visible.length === 0) {
+    return (
+      <div className="gt-row gt-empty-row">
+        <div className="gt-l">
+          <span className="gt-empty">没有未完成项目</span>
+        </div>
+        <div className="gt-r" />
+      </div>
+    );
+  }
   const rows: ReactNode[] = [];
-  projects.forEach((p, pi) => {
+  visible.forEach((p, pi) => {
     const isOpen = !!open[p.id];
     const pcls = projectBarClass(p);
-    const pAlert = p.lag > 0 ? ' is-alert' : '';
+    const pAlert = p.lag > 0 && p.status !== '已完成' ? ' is-alert' : '';
     const pPlacement = gtPlacement(
       p.planStart,
       p.planEnd,
@@ -293,7 +283,7 @@ export function GanttBoard({
         key={`p-${p.id}`}
         className={`gt-row gt-prow${pAlert}`}
         data-code={p.code}
-        onClick={() => toggleProject(p.id)}
+        onClick={() => onToggleProject(p.id)}
       >
         <div className="gt-l">
           <span className="gt-c gt-c-arrow">
@@ -304,7 +294,7 @@ export function GanttBoard({
               aria-label={`${isOpen ? '收起' : '展开'} ${p.name} 节点`}
               onClick={(event) => {
                 event.stopPropagation();
-                toggleProject(p.id);
+                onToggleProject(p.id);
               }}
             >
               {isOpen ? '▾' : '▸'}
@@ -322,7 +312,7 @@ export function GanttBoard({
             >
               {p.name}
             </button>
-            {p.lag > 0 && (
+            {p.lag > 0 && p.status !== '已完成' && (
               <span className="gt-lag">
                 <i />
                 {p.lag}
@@ -343,7 +333,7 @@ export function GanttBoard({
       </div>,
     );
     if (!isOpen) return;
-    groupNodesByStage(p.nodes).forEach(({ stage, nodes }) => {
+    visibleGanttGroups(p.nodes, hideDone).forEach(({ stage, nodes }) => {
       rows.push(
         <div key={`g-${p.id}-${stage.key}`} className="gt-row gt-grow">
           <div className="gt-l">
@@ -382,6 +372,7 @@ export function GanttBoard({
                 {n.owner || '—'}
               </span>
               <span className={`gt-c gt-c-pe${late ? ' date-overdue' : ''}`}>
+                {late && <i className="gt-late-dot" aria-hidden="true" />}
                 {n.plan ? n.plan : <span className="muted">—</span>}
               </span>
               <span className="gt-c gt-c-ae">
@@ -399,6 +390,43 @@ export function GanttBoard({
       });
     });
   });
+  return <>{rows}</>;
+}
+
+export function GanttBoard({
+  projects,
+  today,
+  onOpenProject,
+}: {
+  projects: GanttProject[];
+  today: string;
+  onOpenProject: (projectId: number) => void;
+}) {
+  const [ui, dispatch] = useReducer(ganttUiReducer, today, initGanttUi);
+  const { scale, ganttMonth, open, leftHidden, hideDone } = ui;
+  const [scrollWidth, setScrollWidth] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const toggleProject = (id: number) => dispatch({ type: 'project', id });
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => setScrollWidth(el.clientWidth);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const baseV = gtView(scale, ganttMonth);
+  const V =
+    leftHidden && scrollWidth > baseV.gw
+      ? { ...baseV, px: scrollWidth / baseV.span, gw: scrollWidth }
+      : baseV;
+  const stats = gtStats(projects);
+  const leftOff = leftHidden ? 0 : GT_LW;
+  const monthKey = V.first.slice(0, 7);
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
@@ -427,7 +455,7 @@ export function GanttBoard({
             className={`btn gt-arrow gt-ltoggle${leftHidden ? ' is-off' : ''}`}
             aria-label={leftHidden ? '展开左表' : '收起左表'}
             aria-pressed={leftHidden}
-            onClick={() => setLeftHidden((v) => !v)}
+            onClick={() => dispatch({ type: 'left' })}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -444,12 +472,22 @@ export function GanttBoard({
               <path className="gt-lt-chev" d="M15 9l-3 3 3 3" />
             </svg>
           </button>
+          <label className="gt-hide-done">
+            <input
+              type="checkbox"
+              checked={hideDone}
+              onChange={(event) =>
+                dispatch({ type: 'hideDone', checked: event.target.checked })
+              }
+            />
+            <span>隐藏已完成</span>
+          </label>
           <button
             type="button"
             id="gt-prev"
             className="btn gt-arrow"
             aria-label={prevLabel}
-            onClick={() => setGanttMonth(shiftGanttRange(ganttMonth, scale, -1))}
+            onClick={() => dispatch({ type: 'shift', delta: -1 })}
           >
             ◀
           </button>
@@ -461,7 +499,7 @@ export function GanttBoard({
             id="gt-next"
             className="btn gt-arrow"
             aria-label={nextLabel}
-            onClick={() => setGanttMonth(shiftGanttRange(ganttMonth, scale, 1))}
+            onClick={() => dispatch({ type: 'shift', delta: 1 })}
           >
             ▶
           </button>
@@ -473,7 +511,7 @@ export function GanttBoard({
                 data-scale={s.key}
                 className={scale === s.key ? 'is-on' : undefined}
                 aria-pressed={scale === s.key}
-                onClick={() => setScale(s.key)}
+                onClick={() => dispatch({ type: 'scale', value: s.key })}
               >
                 {s.label}
               </button>
@@ -483,7 +521,7 @@ export function GanttBoard({
             type="button"
             id="gt-today"
             className="btn"
-            onClick={() => setGanttMonth(today.slice(0, 7))}
+            onClick={() => dispatch({ type: 'today', today })}
           >
             今天
           </button>
@@ -535,7 +573,17 @@ export function GanttBoard({
             hidden={!todayShown}
             style={{ left: todayLeft }}
           />
-          <div id="gt-rows">{rows}</div>
+          <div id="gt-rows">
+            <GanttRows
+              projects={projects}
+              open={open}
+              hideDone={hideDone}
+              today={today}
+              V={V}
+              onOpenProject={onOpenProject}
+              onToggleProject={toggleProject}
+            />
+          </div>
         </div>
       </div>
     </>
