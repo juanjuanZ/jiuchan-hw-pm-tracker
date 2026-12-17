@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ApiError, exportReport, getReportSummary } from '../api/client';
 import type {
   ExportFormat,
   FilterParam,
-  Phase,
   ProjectFilters,
   ProjectRow,
   ProjectStatus,
   ReportSummary,
 } from '../api/types';
+import { FilterRow, ProjectTable, hasActiveFilters, sanitizeFilters } from './ProjectListPage';
 import './ReportPage.css';
 
 const FILTER_LABELS: Record<FilterParam, string> = {
@@ -17,24 +18,7 @@ const FILTER_LABELS: Record<FilterParam, string> = {
   due_soon: '临期',
 };
 
-const FILTER_OPTIONS: FilterParam[] = ['running', 'lagging', 'due_soon'];
-const STAGES: Phase[] = ['立项', 'EVT', 'DVT'];
 const STATUSES: ProjectStatus[] = ['进行中', '后续工作', '暂停中', '已完成', '停止'];
-
-const COLUMNS = [
-  '项目编号',
-  '项目名称',
-  '型号',
-  '项目状态',
-  '当前阶段',
-  '项目负责人',
-  '计划完成日',
-  '实际完成日',
-  '进度%',
-  '滞后节点数',
-  '风险备注',
-  '下次跟进',
-];
 
 export function describeFilterScope(filters: ProjectFilters): string {
   const parts: string[] = [];
@@ -73,6 +57,15 @@ function localDateStamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
 }
 
+export function reportDateLabel(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `截至 ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export function reportCountText(shown: number, active: boolean): string {
+  return active ? `当前筛选 · ${shown} 行` : `全部项目 · ${shown} 行`;
+}
+
 export function exportFilename(
   format: ExportFormat,
   filename: string | null,
@@ -100,11 +93,80 @@ function friendlyError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function hasActiveFilters(filters: ProjectFilters): boolean {
-  return Boolean(filters.filter || filters.stage || filters.status);
+export type ExportNotice = { kind: 'success' | 'error'; text: string };
+
+export async function runReportExport(
+  format: ExportFormat,
+  filters: ProjectFilters,
+  exportFn: typeof exportReport = exportReport,
+  download: typeof triggerBlobDownload = triggerBlobDownload,
+  now: Date = new Date(),
+): Promise<ExportNotice> {
+  try {
+    const result = await exportFn(format, filters);
+    download(result.blob, exportFilename(format, result.filename, now));
+    return { kind: 'success', text: '已导出' };
+  } catch (err) {
+    return { kind: 'error', text: friendlyError(err, '导出失败，请重试') };
+  }
 }
 
-type ExportNotice = { kind: 'success' | 'error'; text: string };
+export function exportMenuNavigation(key: string, index: number, count: number): number | null {
+  if (count <= 0) return null;
+  if (key === 'ArrowDown') return (index + 1) % count;
+  if (key === 'ArrowUp') return (index - 1 + count) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return null;
+}
+
+export function nextExportMenuOpen(open: boolean, key: string): boolean {
+  if (key === 'ArrowDown' || key === 'ArrowUp') return true;
+  if (key === 'Escape') return false;
+  return open;
+}
+
+export function ReportStatsStrip({ stats }: { stats: ReportSummary['stats'] }) {
+  return (
+    <div id="report-stats" className="stats-strip" aria-label="概况统计">
+      <div className="stat">
+        <span className="stat-k">项目总数</span>
+        <span className="stat-v">{stats.total}</span>
+      </div>
+      <span className="stat-sep" aria-hidden="true" />
+      {STATUSES.map((status) => (
+        <div className="stat" key={status}>
+          <span className="stat-k">{status}</span>
+          <span className="stat-v">{statusCount(stats, status)}</span>
+        </div>
+      ))}
+      <span className="stat-sep" aria-hidden="true" />
+      <div className="stat">
+        <span className="stat-k">在跑</span>
+        <span className="stat-v">{stats.running}</span>
+      </div>
+      <div className="stat">
+        <span className="stat-k">滞后</span>
+        <span className={stats.lagging > 0 ? 'stat-v is-danger' : 'stat-v'}>{stats.lagging}</span>
+      </div>
+      <div className="stat">
+        <span className="stat-k">7 天内到期</span>
+        <span className={stats.due_soon > 0 ? 'stat-v is-warn' : 'stat-v'}>{stats.due_soon}</span>
+      </div>
+    </div>
+  );
+}
+
+export function ReportEmptyState({ onClear }: { onClear: () => void }) {
+  return (
+    <div id="report-empty" className="state-box">
+      <p className="state-title">当前筛选下没有项目</p>
+      <button type="button" className="linkbtn" onClick={onClear}>
+        清空筛选
+      </button>
+    </div>
+  );
+}
 
 export default function ReportPage() {
   const [filters, setFilters] = useState<ProjectFilters>({});
@@ -114,7 +176,12 @@ export default function ReportPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [notice, setNotice] = useState<ExportNotice | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const seqRef = useRef(0);
+  const ddRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
+  const pendingFocus = useRef<'first' | 'last' | null>(null);
 
   useEffect(() => {
     const seq = ++seqRef.current;
@@ -137,114 +204,88 @@ export default function ReportPage() {
     };
   }, [filters, reloadKey]);
 
-  const updateFilters = (next: ProjectFilters) => {
-    setFilters(next);
-    setNotice(null);
-  };
+  useEffect(() => {
+    if (!menuOpen || !pendingFocus.current) return;
+    const target = pendingFocus.current === 'first' ? itemRefs[0] : itemRefs[1];
+    target.current?.focus();
+    pendingFocus.current = null;
+  }, [menuOpen]);
 
-  const toggleFilter = (value: FilterParam) => {
-    updateFilters({ ...filters, filter: filters.filter === value ? undefined : value });
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleDocClick = (event: MouseEvent) => {
+      if (ddRef.current && !ddRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleDocKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('click', handleDocClick);
+    document.addEventListener('keydown', handleDocKey);
+    return () => {
+      document.removeEventListener('click', handleDocClick);
+      document.removeEventListener('keydown', handleDocKey);
+    };
+  }, [menuOpen]);
+
+  const updateFilters = (next: ProjectFilters) => {
+    setFilters(sanitizeFilters(next));
+    setNotice(null);
   };
 
   const handleExport = async (format: ExportFormat) => {
     if (exporting !== null) return;
+    setMenuOpen(false);
+    buttonRef.current?.focus();
     setExporting(format);
     setNotice(null);
     try {
-      const result = await exportReport(format, filters);
-      triggerBlobDownload(result.blob, exportFilename(format, result.filename));
-      setNotice({ kind: 'success', text: '已导出' });
-    } catch (err) {
-      setNotice({ kind: 'error', text: friendlyError(err, '导出失败，请重试') });
+      const result = await runReportExport(format, filters);
+      setNotice(result);
     } finally {
       setExporting(null);
     }
   };
 
+  const handleButtonKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!nextExportMenuOpen(menuOpen, event.key)) return;
+    event.preventDefault();
+    if (!menuOpen) {
+      pendingFocus.current = 'first';
+      setMenuOpen(true);
+    } else {
+      itemRefs[event.key === 'ArrowDown' ? 0 : 1].current?.focus();
+    }
+  };
+
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab') {
+      setMenuOpen(false);
+      return;
+    }
+    const activeIndex = itemRefs.findIndex((ref) => ref.current === document.activeElement);
+    const next = exportMenuNavigation(event.key, activeIndex, itemRefs.length);
+    if (next !== null) {
+      event.preventDefault();
+      itemRefs[next].current?.focus();
+    }
+  };
+
   const active = hasActiveFilters(filters);
+  const shown = summary ? summary.items.length : 0;
 
   return (
-    <section className="report-page">
-      <div className="report-toolbar">
-        <div className="report-filters">
-          {FILTER_OPTIONS.map((option) => {
-            const selected = filters.filter === option;
-            return (
-              <button
-                key={option}
-                type="button"
-                className={selected ? 'report-chip report-chip-active' : 'report-chip'}
-                aria-pressed={selected}
-                onClick={() => toggleFilter(option)}
-              >
-                {FILTER_LABELS[option]}
-              </button>
-            );
-          })}
-          <select
-            className="report-select"
-            aria-label="按阶段"
-            value={filters.stage ?? ''}
-            onChange={(event) =>
-              updateFilters({
-                ...filters,
-                stage: (event.target.value || undefined) as Phase | undefined,
-              })
-            }
-          >
-            <option value="">按阶段</option>
-            {STAGES.map((stage) => (
-              <option key={stage} value={stage}>
-                {stage}
-              </option>
-            ))}
-          </select>
-          <select
-            className="report-select"
-            aria-label="按状态"
-            value={filters.status ?? ''}
-            onChange={(event) =>
-              updateFilters({
-                ...filters,
-                status: (event.target.value || undefined) as ProjectStatus | undefined,
-              })
-            }
-          >
-            <option value="">按状态</option>
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="report-btn"
-            disabled={!active}
-            onClick={() => updateFilters({})}
-          >
-            清空
-          </button>
+    <section id="v-report" className="view" aria-label="汇报视图">
+      <div className="page-head">
+        <div className="ph-left">
+          <h1 className="page-title">汇报视图</h1>
+          <span className="page-sub">{reportDateLabel()}</span>
         </div>
-        <div className="report-export">
-          <button
-            type="button"
-            className="report-btn report-btn-primary"
-            disabled={exporting !== null}
-            aria-busy={exporting === 'xlsx'}
-            onClick={() => void handleExport('xlsx')}
-          >
-            {exporting === 'xlsx' ? '导出中…' : '导出 Excel'}
-          </button>
-          <button
-            type="button"
-            className="report-btn report-btn-primary"
-            disabled={exporting !== null}
-            aria-busy={exporting === 'csv'}
-            onClick={() => void handleExport('csv')}
-          >
-            {exporting === 'csv' ? '导出中…' : '导出 CSV'}
-          </button>
+        <div className="ph-right">
           <span
             className={notice ? `report-notice report-notice-${notice.kind}` : 'report-notice'}
             role="status"
@@ -252,108 +293,117 @@ export default function ReportPage() {
           >
             {notice?.text ?? ''}
           </span>
+          <div
+            id="export-dd"
+            className="dd"
+            ref={ddRef}
+            onBlur={(event) => {
+              const next = event.relatedTarget as Node | null;
+              if (!next || !event.currentTarget.contains(next)) setMenuOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              id="btn-export"
+              ref={buttonRef}
+              className="btn dd-btn"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-controls="export-menu"
+              aria-busy={exporting !== null}
+              disabled={exporting !== null}
+              onClick={() => setMenuOpen((open) => !open)}
+              onKeyDown={handleButtonKeyDown}
+            >
+              {exporting !== null ? '导出中…' : '导出'}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div
+              id="export-menu"
+              className="dd-menu"
+              role="menu"
+              aria-labelledby="btn-export"
+              hidden={!menuOpen}
+              onKeyDown={handleMenuKeyDown}
+            >
+              <button
+                type="button"
+                ref={itemRefs[0]}
+                className="dd-item"
+                role="menuitem"
+                disabled={exporting !== null}
+                onClick={() => void handleExport('xlsx')}
+              >
+                导出 Excel
+                <span className="dd-fmt">.xlsx</span>
+              </button>
+              <button
+                type="button"
+                ref={itemRefs[1]}
+                className="dd-item"
+                role="menuitem"
+                disabled={exporting !== null}
+                onClick={() => void handleExport('csv')}
+              >
+                导出 CSV
+                <span className="dd-fmt">UTF-8 BOM</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <p className="report-scope">当前筛选范围：{describeFilterScope(filters)}</p>
+      {!loading && !loadError && summary && <ReportStatsStrip stats={summary.stats} />}
+
+      <FilterRow
+        id="report-filters"
+        filters={filters}
+        ariaLabel="汇报清单筛选"
+        onChange={updateFilters}
+      />
+
+      <div className="list-head">
+        <h2 className="sec-title">项目清单</h2>
+        <span id="report-count" className="sec-sub">
+          {reportCountText(shown, active)}
+        </span>
+        <span className="filter-count">当前筛选范围：{describeFilterScope(filters)}</span>
+      </div>
 
       {loading ? (
-        <p className="report-state">加载中…</p>
+        <div className="state-box" role="status">
+          <p className="loading-text">加载中…</p>
+          <div className="skel-row" />
+          <div className="skel-row" />
+          <div className="skel-row" />
+        </div>
       ) : loadError ? (
-        <div className="report-state report-state-error">
-          <span>{loadError}</span>
+        <div className="state-box err" role="alert">
+          <p className="state-title">{loadError}</p>
           <button
             type="button"
-            className="report-btn"
+            className="btn"
             onClick={() => setReloadKey((key) => key + 1)}
           >
             重试
           </button>
         </div>
       ) : summary ? (
-        <>
-          <div className="report-stats">
-            <div className="report-stats-primary">
-              <div className="report-stat">
-                <span className="report-stat-label">项目总数</span>
-                <span className="report-stat-value">{summary.stats.total}</span>
-              </div>
-              <div className="report-stat">
-                <span className="report-stat-label">在跑项目数</span>
-                <span className="report-stat-value">{summary.stats.running}</span>
-              </div>
-              <div className="report-stat">
-                <span className="report-stat-label">滞后项目数</span>
-                <span className="report-stat-value">{summary.stats.lagging}</span>
-              </div>
-              <div className="report-stat">
-                <span className="report-stat-label">7 天内到期项目数</span>
-                <span className="report-stat-value">{summary.stats.due_soon}</span>
-              </div>
-            </div>
-            <div className="report-stats-status">
-              {STATUSES.map((status) => (
-                <div className="report-stat" key={status}>
-                  <span className="report-stat-label">{status}</span>
-                  <span className="report-stat-value">{statusCount(summary.stats, status)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="report-table-wrap">
-            {summary.items.length === 0 ? (
-              <p className="report-empty">
-                {active ? '当前筛选条件下没有项目' : '暂无项目'}
-              </p>
-            ) : (
-              <table className="report-table">
-                <colgroup>
-                  {COLUMNS.map((column) => (
-                    <col key={column} />
-                  ))}
-                </colgroup>
-                <thead>
-                  <tr>
-                    {COLUMNS.map((column) => (
-                      <th key={column} scope="col">
-                        {column}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.items.map((row) => {
-                    const cells = [
-                      displayValue(row.project_no),
-                      displayValue(row.name),
-                      displayValue(row.model),
-                      displayValue(row.status),
-                      displayValue(row.current_stage),
-                      displayValue(row.owner),
-                      displayValue(row.plan_finish_date),
-                      displayValue(row.actual_finish_date),
-                      displayProgress(row.progress_pct),
-                      displayValue(row.lagging_nodes),
-                      displayValue(row.risk_note),
-                      displayValue(row.next_follow_up),
-                    ];
-                    const stateClass = rowStateClass(row);
-                    return (
-                      <tr key={row.id} className={stateClass || undefined}>
-                        {cells.map((text, index) => (
-                          <td key={index} title={text !== '—' ? text : undefined}>
-                            {text}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
+        shown === 0 ? (
+          <ReportEmptyState onClear={() => updateFilters({})} />
+        ) : (
+          <ProjectTable id="report-table" rows={summary.items} ariaLabel="汇报清单" />
+        )
       ) : null}
     </section>
   );

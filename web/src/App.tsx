@@ -15,8 +15,7 @@ import ReportPage from './pages/ReportPage';
 export type View =
   | { name: 'list' }
   | { name: 'detail'; projectId: number }
-  | { name: 'report' }
-  | { name: 'import' };
+  | { name: 'report' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
@@ -28,24 +27,80 @@ const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'import', label: '导入' },
 ];
 
-const NAV_VIEWS: Record<NavName, View> = {
+const NAV_VIEWS: Record<'list' | 'report', View> = {
   list: { name: 'list' },
   report: { name: 'report' },
-  import: { name: 'import' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
   list: '项目总表',
   detail: '项目详情',
   report: '汇报视图',
-  import: '导入',
 };
+
+function NavIcon({ name }: { name: NavName }) {
+  if (name === 'list') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M3 15h18" />
+        <path d="M12 3v18" />
+      </svg>
+    );
+  }
+  if (name === 'report') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+        <path d="M8 13h8" />
+        <path d="M8 17h8" />
+        <path d="M8 9h2" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </svg>
+  );
+}
 
 export function LoadErrorView({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="auth-screen">
-      <div className="auth-card">
-        <p className="form-error" role="alert">
+    <div className="view auth-view">
+      <div className="auth-panel">
+        <p className="form-err" role="alert">
           加载失败，请重试
         </p>
         <button type="button" className="btn btn-primary btn-block" onClick={onRetry}>
@@ -81,40 +136,48 @@ export function LoginView({
   }
 
   return (
-    <div className="auth-screen">
-      <form className="auth-card" onSubmit={handleSubmit} noValidate>
+    <div className="view auth-view">
+      <div className="auth-panel">
+        <div className="auth-brand">
+          <span className="brand-mark" aria-hidden="true">
+            跟
+          </span>
+          <span className="auth-title">项目跟踪／汇报工具</span>
+        </div>
         <h1 className="auth-title">登录</h1>
-        <label className="field">
-          <span className="field-label">账号</span>
-          <input
-            className="input"
-            type="text"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            disabled={submitting}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">密码</span>
-          <input
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={submitting}
-          />
-        </label>
-        {shownError && (
-          <p className="form-error" role="alert">
-            {shownError}
-          </p>
-        )}
-        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-          {submitting ? '登录中…' : '登录'}
-        </button>
-      </form>
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="fld">
+            <label htmlFor="lg-account">账号</label>
+            <input
+              id="lg-account"
+              type="text"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          <div className="fld">
+            <label htmlFor="lg-password">密码</label>
+            <input
+              id="lg-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          {shownError && (
+            <p className="form-err" role="alert">
+              {shownError}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            {submitting ? '登录中…' : '登录'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
@@ -138,51 +201,59 @@ export function ChangePasswordView({
   }
 
   return (
-    <div className="auth-screen">
-      <form className="auth-card" onSubmit={handleSubmit} noValidate>
+    <div className="view auth-view">
+      <div className="auth-panel">
+        <div className="auth-brand">
+          <span className="brand-mark" aria-hidden="true">
+            跟
+          </span>
+          <span className="auth-title">项目跟踪／汇报工具</span>
+        </div>
         <h1 className="auth-title">修改密码</h1>
-        <label className="field">
-          <span className="field-label">当前密码</span>
-          <input
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            disabled={submitting}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">新密码</span>
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            disabled={submitting}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">确认新密码</span>
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            disabled={submitting}
-          />
-        </label>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-          {submitting ? '保存中…' : '保存'}
-        </button>
-      </form>
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="fld">
+            <label htmlFor="fp-old">当前密码</label>
+            <input
+              id="fp-old"
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          <div className="fld">
+            <label htmlFor="fp-new">新密码</label>
+            <input
+              id="fp-new"
+              type="password"
+              autoComplete="new-password"
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          <div className="fld">
+            <label htmlFor="fp-confirm">确认新密码</label>
+            <input
+              id="fp-confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          {error && (
+            <p className="form-err" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            {submitting ? '保存中…' : '保存'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
@@ -190,70 +261,107 @@ export function ChangePasswordView({
 export function ShellView({
   user,
   view,
+  importOpen,
   loggingOut,
   logoutError,
   onNavigate,
+  onOpenImport,
+  onCloseImport,
   onOpenProject,
   onBack,
   onLogout,
 }: {
   user: AuthUser;
   view: View;
+  importOpen: boolean;
   loggingOut: boolean;
   logoutError: string | null;
   onNavigate: (name: NavName) => void;
+  onOpenImport: () => void;
+  onCloseImport: () => void;
   onOpenProject: (projectId: number) => void;
   onBack: () => void;
   onLogout: () => void;
 }) {
-  const active: NavName = view.name === 'detail' ? 'list' : view.name;
+  const active: NavName = view.name === 'report' ? 'report' : 'list';
+
+  useEffect(() => {
+    document.body.classList.add('has-shell');
+    return () => document.body.classList.remove('has-shell');
+  }, []);
+
+  const listProps = { onOpenProject, onOpenImport };
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <nav className="sidebar-nav" aria-label="主导航">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.name}
-              type="button"
-              className={`nav-item${active === item.name ? ' nav-item-active' : ''}`}
-              aria-current={active === item.name ? 'page' : undefined}
-              onClick={() => onNavigate(item.name)}
-            >
-              {item.label}
-            </button>
-          ))}
+      <aside id="sidebar" className="sidebar" aria-label="侧边栏">
+        <div className="sb-brand">
+          <span className="brand-mark" aria-hidden="true">
+            跟
+          </span>
+          <span className="app-name">项目跟踪／汇报工具</span>
+        </div>
+        <nav className="sb-nav" aria-label="主导航">
+          {NAV_ITEMS.map((item) => {
+            const isActive = item.name === active;
+            return (
+              <button
+                key={item.name}
+                type="button"
+                className={`sb-item${isActive ? ' is-active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={item.name === 'import' ? onOpenImport : () => onNavigate(item.name)}
+              >
+                <NavIcon name={item.name} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </nav>
-        <div className="sidebar-footer">
-          <div className="sidebar-user">{user.username}</div>
-          {logoutError && (
-            <p className="form-error sidebar-error" role="alert">
-              {logoutError}
-            </p>
-          )}
+        <div className="sb-foot">
+          <span className="acct-pill">{user.username}</span>
           <button
             type="button"
-            className="btn btn-ghost btn-block"
+            className="sb-logout"
             onClick={onLogout}
             disabled={loggingOut}
           >
-            {loggingOut ? '退出中…' : '退出'}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" x2="9" y1="12" y2="12" />
+            </svg>
+            <span>{loggingOut ? '退出中…' : '退出'}</span>
           </button>
         </div>
+        {logoutError && (
+          <p className="form-err sidebar-error" role="alert">
+            {logoutError}
+          </p>
+        )}
       </aside>
-      <div className="main">
+      <div id="main" className="main">
         <header className="topbar">
           <h1 className="topbar-title">{PAGE_TITLES[view.name]}</h1>
         </header>
         <main className="content">
-          {view.name === 'list' && <ProjectListPage onOpenProject={onOpenProject} />}
+          {view.name === 'list' && <ProjectListPage {...listProps} />}
           {view.name === 'detail' && (
             <ProjectDetailPage projectId={view.projectId} onBack={onBack} />
           )}
           {view.name === 'report' && <ReportPage />}
-          {view.name === 'import' && <ImportPage />}
         </main>
       </div>
+      {importOpen && <ImportPage onClose={onCloseImport} />}
     </div>
   );
 }
@@ -262,6 +370,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [view, setView] = useState<View>({ name: 'list' });
+  const [importOpen, setImportOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -291,6 +400,7 @@ export default function App() {
       .then((u) => {
         setUser(u);
         setView({ name: 'list' });
+        setImportOpen(false);
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => setError(loginErrorMessage(err)))
@@ -322,6 +432,7 @@ export default function App() {
       .then(() => {
         setUser(null);
         setView({ name: 'list' });
+        setImportOpen(false);
         setError(null);
         setScreen('login');
       })
@@ -329,9 +440,13 @@ export default function App() {
       .finally(() => setLoggingOut(false));
   }
 
+  function handleNavigate(name: NavName) {
+    if (name === 'list' || name === 'report') setView(NAV_VIEWS[name]);
+  }
+
   if (screen === 'loading') {
     return (
-      <div className="auth-screen" aria-busy="true">
+      <div className="auth-view" aria-busy="true">
         <p className="loading-text">加载中…</p>
       </div>
     );
@@ -350,9 +465,12 @@ export default function App() {
       <ShellView
         user={user}
         view={view}
+        importOpen={importOpen}
         loggingOut={loggingOut}
         logoutError={logoutError}
-        onNavigate={(name) => setView(NAV_VIEWS[name])}
+        onNavigate={handleNavigate}
+        onOpenImport={() => setImportOpen(true)}
+        onCloseImport={() => setImportOpen(false)}
         onOpenProject={(projectId) => setView({ name: 'detail', projectId })}
         onBack={() => setView({ name: 'list' })}
         onLogout={handleLogout}

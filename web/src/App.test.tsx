@@ -1,11 +1,31 @@
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import App, {
   ChangePasswordView,
   LoadErrorView,
   LoginView,
   ShellView,
 } from './App';
+
+const importCapture = vi.hoisted(() => ({
+  props: null as { onClose?: () => void } | null,
+}));
+
+vi.mock('./pages/ImportPage', () => ({
+  default: (props: { onClose?: () => void }) => {
+    importCapture.props = props;
+    return createElement(
+      'div',
+      { className: 'overlay', role: 'dialog', 'aria-label': '导入项目总览' },
+      createElement(
+        'div',
+        { className: 'dialog' },
+        createElement('div', { className: 'dlg-hd' }, createElement('h2', null, '导入项目总览')),
+      ),
+    );
+  },
+}));
 
 describe('App shell views', () => {
   it('renders the loading state on first mount', () => {
@@ -31,6 +51,21 @@ describe('App shell views', () => {
     expect(busy).toContain('账号或密码不正确');
   });
 
+  it('login view uses the auth panel structure with brand mark and field wrappers', () => {
+    const html = renderToStaticMarkup(
+      <LoginView submitting={false} error={null} onLogin={() => {}} />,
+    );
+    expect(html).toContain('class="view auth-view"');
+    expect(html).toContain('class="auth-panel"');
+    expect(html).toContain('class="auth-brand"');
+    expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
+    expect(html).toContain('项目跟踪／汇报工具');
+    expect(html).toContain('class="fld"');
+    expect(html).toContain('<label for="lg-account">账号</label>');
+    expect(html).toContain('<label for="lg-password">密码</label>');
+    expect(html).toContain('class="btn btn-primary btn-block"');
+  });
+
   it('change password view renders three password inputs and save state', () => {
     const html = renderToStaticMarkup(
       <ChangePasswordView submitting={true} error="新密码至少 8 位" onSave={() => {}} />,
@@ -42,6 +77,9 @@ describe('App shell views', () => {
     expect(html.match(/type="password"/g)?.length).toBe(3);
     expect(html).toContain('保存中…');
     expect(html).toContain('disabled');
+    expect(html).toContain('class="view auth-view"');
+    expect(html).toContain('class="auth-panel"');
+    expect(html).toContain('class="form-err"');
   });
 
   it('load error view shows friendly message and retry button', () => {
@@ -55,9 +93,12 @@ describe('App shell views', () => {
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
         view={{ name: 'list' }}
+        importOpen={false}
         loggingOut={false}
         logoutError={null}
         onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={() => {}}
         onOpenProject={() => {}}
         onBack={() => {}}
         onLogout={() => {}}
@@ -71,6 +112,13 @@ describe('App shell views', () => {
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
     expect(html.indexOf('汇报视图')).toBeLessThan(html.indexOf('退出'));
+    expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
+    expect(html).toContain('项目跟踪／汇报工具');
+    expect(html.match(/class="sb-item/g)?.length).toBe(3);
+    expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>项目总表<\/span>/,
+    );
   });
 
   it('shell view shows detail title, logout error and busy label', () => {
@@ -78,9 +126,12 @@ describe('App shell views', () => {
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
         view={{ name: 'detail', projectId: 7 }}
+        importOpen={false}
         loggingOut={true}
         logoutError="退出失败，请重试"
         onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={() => {}}
         onOpenProject={() => {}}
         onBack={() => {}}
         onLogout={() => {}}
@@ -90,5 +141,79 @@ describe('App shell views', () => {
     expect(html).toContain('项目总表');
     expect(html).toContain('退出中…');
     expect(html).toContain('退出失败，请重试');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>项目总表<\/span>/,
+    );
+  });
+
+  it('report view marks the report nav item active', () => {
+    const html = renderToStaticMarkup(
+      <ShellView
+        user={{ username: 'demo-admin', must_change_password: false }}
+        view={{ name: 'report' }}
+        importOpen={false}
+        loggingOut={false}
+        logoutError={null}
+        onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={() => {}}
+        onOpenProject={() => {}}
+        onBack={() => {}}
+        onLogout={() => {}}
+      />,
+    );
+    expect(html).toContain('class="topbar-title">汇报视图</h1>');
+    expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>汇报视图<\/span>/,
+    );
+  });
+
+  it('import nav opens the controlled dialog and onClose from ImportPage closes it', () => {
+    importCapture.props = null;
+    const closed = renderToStaticMarkup(
+      <ShellView
+        user={{ username: 'demo-admin', must_change_password: false }}
+        view={{ name: 'list' }}
+        importOpen={false}
+        loggingOut={false}
+        logoutError={null}
+        onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={() => {}}
+        onOpenProject={() => {}}
+        onBack={() => {}}
+        onLogout={() => {}}
+      />,
+    );
+    expect(closed).not.toContain('role="dialog"');
+    expect(closed).toContain('<span>导入</span>');
+    expect(closed.match(/class="sb-item is-active"/g)?.length).toBe(1);
+    expect(closed).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>项目总表<\/span>/,
+    );
+
+    const onCloseImport = vi.fn();
+    const open = renderToStaticMarkup(
+      <ShellView
+        user={{ username: 'demo-admin', must_change_password: false }}
+        view={{ name: 'list' }}
+        importOpen={true}
+        loggingOut={false}
+        logoutError={null}
+        onNavigate={() => {}}
+        onOpenImport={() => {}}
+        onCloseImport={onCloseImport}
+        onOpenProject={() => {}}
+        onBack={() => {}}
+        onLogout={() => {}}
+      />,
+    );
+    expect(open).toContain('role="dialog"');
+    expect(open).toContain('导入项目总览');
+    const captured = importCapture.props as { onClose?: () => void } | null;
+    expect(typeof captured?.onClose).toBe('function');
+    captured?.onClose?.();
+    expect(onCloseImport).toHaveBeenCalledTimes(1);
   });
 });

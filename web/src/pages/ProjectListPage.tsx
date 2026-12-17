@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ApiError, listProjects } from '../api/client';
 import type { FilterParam, Phase, ProjectFilters, ProjectRow, ProjectStatus } from '../api/types';
 import './ProjectListPage.css';
@@ -14,6 +15,31 @@ export const FILTER_OPTIONS: { value: FilterParam; label: string }[] = [
 export const STAGE_OPTIONS: Phase[] = ['立项', 'EVT', 'DVT'];
 
 export const STATUS_OPTIONS: ProjectStatus[] = ['进行中', '后续工作', '暂停中', '已完成', '停止'];
+
+export const STATUS_BADGE_CLASS: Record<ProjectStatus, string> = {
+  进行中: 'st-run',
+  后续工作: 'st-follow',
+  暂停中: 'st-pause',
+  已完成: 'st-done',
+  停止: 'st-stop',
+};
+
+const COLUMN_WIDTHS = [108, 190, 56, 90, 104, 78, 92, 92, 56, 78, 156, 104];
+
+const TABLE_HEADERS = [
+  '项目编号',
+  '项目名称',
+  '型号',
+  '项目状态',
+  '当前阶段',
+  '项目负责人',
+  '计划完成日',
+  '实际完成日',
+  '进度%',
+  '滞后节点数',
+  '风险备注',
+  '下次跟进',
+];
 
 const FILTER_VALUES = FILTER_OPTIONS.map((option) => option.value);
 
@@ -101,18 +127,322 @@ export function errorMessage(error: unknown): string {
   return '加载失败，请重试';
 }
 
+export function statusBadgeClass(status: ProjectStatus): string {
+  return STATUS_BADGE_CLASS[status] ?? 'st-stop';
+}
+
+export function planDateClass(
+  row: Pick<ProjectRow, 'is_overdue' | 'is_due_soon'>,
+): string {
+  if (row.is_overdue) return 'date-overdue';
+  if (row.is_due_soon) return 'date-soon';
+  return '';
+}
+
+export function toggleFilterParam(filters: ProjectFilters, value: FilterParam): ProjectFilters {
+  return sanitizeFilters({ ...filters, filter: filters.filter === value ? null : value });
+}
+
+export function ledgerCountText(total: number, shown: number, active: boolean): string {
+  return active
+    ? `筛选后 ${shown} 个 · 共 ${total} 个项目`
+    : `共 ${total} 个项目`;
+}
+
+export type LedgerViewState = 'loading' | 'error' | 'filter-empty' | 'empty' | 'table';
+
+export function resolveLedgerState(input: {
+  loading: boolean;
+  error: string | null;
+  rowCount: number;
+  active: boolean;
+}): LedgerViewState {
+  if (input.loading) return 'loading';
+  if (input.error) return 'error';
+  if (input.rowCount === 0) return input.active ? 'filter-empty' : 'empty';
+  return 'table';
+}
+
 function titleOf(value: string | number | null | undefined): string | undefined {
   const text = displayValue(value);
   return text === '—' ? undefined : text;
 }
 
-export default function ProjectListPage({
+function DateCell({ value, flag }: { value: string | null | undefined; flag?: string }) {
+  const text = displayValue(value);
+  if (text === '—') return <span className="muted">—</span>;
+  if (flag) return <span className={flag}>{text}</span>;
+  return <>{text}</>;
+}
+
+export function ProjectRowView({
+  row,
   onOpenProject,
 }: {
+  row: ProjectRow;
+  onOpenProject?: (projectId: number) => void;
+}) {
+  const interactive = Boolean(onOpenProject);
+  const open = () => onOpenProject?.(row.id);
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTableRowElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    open();
+  };
+  const risk = displayValue(row.risk_note);
+  const follow = displayValue(row.next_follow_up);
+  const planFlag = planDateClass(row);
+
+  return (
+    <tr
+      className={interactive ? 'row' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? `${displayValue(row.project_no)} ${displayValue(row.name)}` : undefined}
+      onClick={interactive ? open : undefined}
+      onKeyDown={interactive ? handleKeyDown : undefined}
+    >
+      <td>
+        <span className="code" title={titleOf(row.project_no)}>
+          {displayValue(row.project_no)}
+        </span>
+      </td>
+      <td>
+        <div className="name-cell">
+          <span className="pname" title={titleOf(row.name)}>
+            {displayValue(row.name)}
+          </span>
+          {interactive && (
+            <button
+              type="button"
+              className="detail-link"
+              aria-label={`查看 ${row.project_no} 详情`}
+              onClick={(event) => {
+                event.stopPropagation();
+                open();
+              }}
+            >
+              详情
+            </button>
+          )}
+        </div>
+      </td>
+      <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
+      <td>
+        <span className={`badge ${statusBadgeClass(row.status)}`}>
+          {displayValue(row.status)}
+        </span>
+      </td>
+      <td>
+        <span className={`stage-tag${row.current_stage === '全部阶段完成' ? ' is-done' : ''}`} title={titleOf(row.current_stage)}>
+          {displayValue(row.current_stage)}
+        </span>
+      </td>
+      <td title={titleOf(row.owner)}>{displayValue(row.owner)}</td>
+      <td title={titleOf(row.plan_finish_date)}>
+        <DateCell value={row.plan_finish_date} flag={planFlag} />
+      </td>
+      <td title={titleOf(row.actual_finish_date)}>
+        <DateCell value={row.actual_finish_date} />
+      </td>
+      <td className="c-progress num">{formatProgress(row.progress_pct)}</td>
+      <td className="num c-lag">
+        {row.lagging_nodes > 0 ? (
+          <span className="lag-pill">{row.lagging_nodes}</span>
+        ) : (
+          <span className="lag-zero">{displayValue(row.lagging_nodes)}</span>
+        )}
+      </td>
+      <td>
+        {risk === '—' ? (
+          <span className="muted">—</span>
+        ) : (
+          <span className="risk-text" title={risk}>
+            {risk}
+          </span>
+        )}
+      </td>
+      <td title={titleOf(row.next_follow_up)}>
+        {follow === '—' ? <span className="muted">—</span> : follow}
+      </td>
+    </tr>
+  );
+}
+
+export function ProjectTable({
+  rows,
+  ariaLabel,
+  onOpenProject,
+  id,
+}: {
+  rows: ProjectRow[];
+  ariaLabel: string;
+  onOpenProject?: (projectId: number) => void;
+  id?: string;
+}) {
+  return (
+    <div className="table-wrap">
+      <table id={id} className="data-table" aria-label={ariaLabel}>
+        <colgroup>
+          {COLUMN_WIDTHS.map((width, index) => (
+            <col key={index} style={{ width }} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            {TABLE_HEADERS.map((header, index) => (
+              <th
+                key={header}
+                scope="col"
+                className={index === 8 || index === 9 ? 'num' : undefined}
+              >
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <ProjectRowView key={row.id} row={row} onOpenProject={onOpenProject} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function FilterRow({
+  filters,
+  ariaLabel,
+  onChange,
+  id,
+}: {
+  filters: ProjectFilters;
+  ariaLabel: string;
+  onChange: (next: ProjectFilters) => void;
+  id?: string;
+}) {
+  const active = hasActiveFilters(filters);
+  return (
+    <div id={id} className="filter-row" role="group" aria-label={ariaLabel}>
+      <button
+        type="button"
+        className="chip"
+        aria-pressed={!active}
+        onClick={() => onChange({})}
+      >
+        全部
+      </button>
+      {FILTER_OPTIONS.map((option) => {
+        const selected = filters.filter === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            className="chip"
+            aria-pressed={selected}
+            onClick={() => onChange(toggleFilterParam(filters, option.value))}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+      <span className="f-divider" aria-hidden="true" />
+      <select
+        className={`sel${filters.stage ? ' is-set' : ''}`}
+        aria-label="按阶段筛选"
+        value={filters.stage ?? ''}
+        onChange={(event) =>
+          onChange(
+            sanitizeFilters({
+              ...filters,
+              stage: (event.target.value || null) as Phase | null,
+            }),
+          )
+        }
+      >
+        <option value="">按阶段</option>
+        {STAGE_OPTIONS.map((stage) => (
+          <option key={stage} value={stage}>
+            {stage}
+          </option>
+        ))}
+      </select>
+      <select
+        className={`sel${filters.status ? ' is-set' : ''}`}
+        aria-label="按状态筛选"
+        value={filters.status ?? ''}
+        onChange={(event) =>
+          onChange(
+            sanitizeFilters({
+              ...filters,
+              status: (event.target.value || null) as ProjectStatus | null,
+            }),
+          )
+        }
+      >
+        <option value="">按状态</option>
+        {STATUS_OPTIONS.map((status) => (
+          <option key={status} value={status}>
+            {status}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="linkbtn f-clear"
+        disabled={!active}
+        onClick={() => onChange({})}
+      >
+        清空
+      </button>
+    </div>
+  );
+}
+
+export function LedgerEmpty({
+  active,
+  onClear,
+  onOpenImport,
+  id,
+}: {
+  active: boolean;
+  onClear: () => void;
+  onOpenImport?: () => void;
+  id?: string;
+}) {
+  if (active) {
+    return (
+      <div id={id} className="state-box">
+        <p className="state-title">没有符合筛选条件的项目</p>
+        <button type="button" className="linkbtn" onClick={onClear}>
+          清空筛选
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div id={id} className="state-box">
+      <p className="state-title">还没有项目</p>
+      {onOpenImport && (
+        <button type="button" className="btn btn-primary" onClick={onOpenImport}>
+          导入项目总览
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function ProjectListPage({
+  onOpenProject,
+  onOpenImport,
+}: {
   onOpenProject: (projectId: number) => void;
+  onOpenImport?: () => void;
 }) {
   const [filters, setFilters] = useState<ProjectFilters>(() => loadStoredFilters());
   const [rows, setRows] = useState<ProjectRow[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -128,10 +458,16 @@ export default function ProjectListPage({
     setLoading(true);
     setError(null);
     setRows([]);
-    listProjects(sanitizeFilters(filters))
-      .then((result) => {
+    const clean = sanitizeFilters(filters);
+    const filteredRequest = listProjects(clean);
+    const totalRequest = hasActiveFilters(clean)
+      ? listProjects({}).catch(() => null)
+      : Promise.resolve(null);
+    Promise.all([filteredRequest, totalRequest])
+      .then(([result, totalResult]) => {
         if (!active || currentId !== requestId.current) return;
         setRows(result.items);
+        setTotal(totalResult ? totalResult.items.length : result.items.length);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -144,164 +480,60 @@ export default function ProjectListPage({
     };
   }, [filters, reloadToken]);
 
-  const updateFilters = (patch: Partial<ProjectFilters>) => {
-    setFilters((prev) => sanitizeFilters({ ...prev, ...patch }));
-  };
-
   const active = hasActiveFilters(filters);
+  const viewState = resolveLedgerState({ loading, error, rowCount: rows.length, active });
 
   return (
-    <div className="project-list">
-      <div className="project-list-toolbar" role="group" aria-label="筛选">
-        <div className="filter-group">
-          {FILTER_OPTIONS.map((option) => {
-            const selected = filters.filter === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                className={`filter-chip${selected ? ' is-active' : ''}`}
-                aria-pressed={selected}
-                onClick={() => updateFilters({ filter: selected ? null : option.value })}
-              >
-                {option.label}
-              </button>
-            );
-          })}
+    <section id="v-ledger" className="view" aria-label="项目总表">
+      <div className="page-head">
+        <div className="ph-left">
+          <h1 className="page-title">项目总表</h1>
+          {!loading && !error && (
+            <span id="ledger-count" className="page-sub">
+              {ledgerCountText(total, rows.length, active)}
+            </span>
+          )}
         </div>
-        <select
-          className="filter-select"
-          aria-label="按阶段"
-          value={filters.stage ?? ''}
-          onChange={(event) =>
-            updateFilters({ stage: (event.target.value || null) as Phase | null })
-          }
-        >
-          <option value="">按阶段</option>
-          {STAGE_OPTIONS.map((stage) => (
-            <option key={stage} value={stage}>
-              {stage}
-            </option>
-          ))}
-        </select>
-        <select
-          className="filter-select"
-          aria-label="按状态"
-          value={filters.status ?? ''}
-          onChange={(event) =>
-            updateFilters({ status: (event.target.value || null) as ProjectStatus | null })
-          }
-        >
-          <option value="">按状态</option>
-          {STATUS_OPTIONS.map((status) => (
-            <option key={status} value={status}>
-              {status}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="filter-clear"
-          disabled={!active}
-          onClick={() => setFilters({})}
-        >
-          清空
-        </button>
       </div>
-
-      {loading ? (
-        <div className="project-list-state" role="status">
-          加载中…
+      <FilterRow
+        id="ledger-filters"
+        filters={filters}
+        ariaLabel="项目筛选"
+        onChange={setFilters}
+      />
+      {viewState === 'loading' ? (
+        <div className="state-box" role="status">
+          <p className="loading-text">加载中…</p>
+          <div className="skel-row" />
+          <div className="skel-row" />
+          <div className="skel-row" />
         </div>
-      ) : error ? (
-        <div className="project-list-state project-list-error" role="alert">
-          <span>{error}</span>
-          <button type="button" className="retry-button" onClick={() => setReloadToken((n) => n + 1)}>
+      ) : viewState === 'error' ? (
+        <div className="state-box err" role="alert">
+          <p className="state-title">{error}</p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setReloadToken((n) => n + 1)}
+          >
             重试
           </button>
         </div>
-      ) : rows.length === 0 ? (
-        <div className="project-list-state">
-          {active ? '当前筛选条件下没有项目' : '暂无项目'}
-        </div>
+      ) : viewState === 'table' ? (
+        <ProjectTable
+          id="ledger-table"
+          rows={rows}
+          ariaLabel="项目总表"
+          onOpenProject={onOpenProject}
+        />
       ) : (
-        <div className="project-list-table-wrap">
-          <table className="project-list-table">
-            <colgroup>
-              <col className="col-no" />
-              <col className="col-name" />
-              <col className="col-model" />
-              <col className="col-status" />
-              <col className="col-stage" />
-              <col className="col-owner" />
-              <col className="col-plan-date" />
-              <col className="col-actual-date" />
-              <col className="col-progress" />
-              <col className="col-lagging" />
-              <col className="col-risk" />
-              <col className="col-follow-up" />
-              <col className="col-action" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>项目编号</th>
-                <th>项目名称</th>
-                <th>型号</th>
-                <th>项目状态</th>
-                <th>当前阶段</th>
-                <th>项目负责人</th>
-                <th>计划完成日</th>
-                <th>实际完成日</th>
-                <th>进度%</th>
-                <th>滞后节点数</th>
-                <th>风险备注</th>
-                <th>下次跟进</th>
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={row.id}
-                  className={`project-row ${rowStateClass(row)}`}
-                  onClick={() => onOpenProject(row.id)}
-                >
-                  <td title={titleOf(row.project_no)}>{displayValue(row.project_no)}</td>
-                  <td title={titleOf(row.name)}>{displayValue(row.name)}</td>
-                  <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
-                  <td>{displayValue(row.status)}</td>
-                  <td>{displayValue(row.current_stage)}</td>
-                  <td title={titleOf(row.owner)}>{displayValue(row.owner)}</td>
-                  <td className="cell-plan-date" title={titleOf(row.plan_finish_date)}>
-                    {displayValue(row.plan_finish_date)}
-                  </td>
-                  <td title={titleOf(row.actual_finish_date)}>
-                    {displayValue(row.actual_finish_date)}
-                  </td>
-                  <td>{formatProgress(row.progress_pct)}</td>
-                  <td className={`cell-lagging-count${row.lagging_nodes > 0 ? ' cell-lagging' : ''}`}>
-                    {displayValue(row.lagging_nodes)}
-                  </td>
-                  <td title={titleOf(row.risk_note)}>{displayValue(row.risk_note)}</td>
-                  <td title={titleOf(row.next_follow_up)}>{displayValue(row.next_follow_up)}</td>
-                  <td className="cell-action">
-                    <button
-                      type="button"
-                      className="detail-button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpenProject(row.id);
-                      }}
-                    >
-                      详情
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <LedgerEmpty
+          id="ledger-empty"
+          active={active}
+          onClear={() => setFilters({})}
+          onOpenImport={onOpenImport}
+        />
       )}
-    </div>
+    </section>
   );
 }
