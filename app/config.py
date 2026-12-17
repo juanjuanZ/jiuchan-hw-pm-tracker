@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     tracker_db_path: str = "data/tracker.db"
     tracker_cookie_secure: bool = True
     tracker_cookie_path: str = "/tracker"
-    tracker_session_ttl_hours: int = 12
+    tracker_session_ttl_hours: int = 720
 
 
 def get_settings() -> Settings:
