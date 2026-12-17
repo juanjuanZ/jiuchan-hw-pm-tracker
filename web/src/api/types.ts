@@ -1,0 +1,151 @@
+export type Health = {
+  status: string;
+  version: string;
+  commit: string;
+};
+
+export type LoginRequest = {
+  username: string;
+  password: string;
+};
+
+export type ChangePasswordRequest = {
+  current_password: string;
+  new_password: string;
+};
+
+export type AuthUser = {
+  username: string;
+  must_change_password: boolean;
+};
+
+export type LogoutResponse = {
+  ok: boolean;
+};
+
+export type ProjectStatus = '进行中' | '后续工作' | '暂停中' | '已完成' | '停止';
+
+export type NodeStatus = '未开始' | '进行中' | '已完成' | '不适用';
+
+export type Phase = '立项' | 'EVT' | 'DVT';
+
+export type CurrentStage = Phase | '全部阶段完成';
+
+export type FilterParam = 'running' | 'lagging' | 'due_soon';
+
+export type ProjectFilters = {
+  filter?: FilterParam | null;
+  stage?: Phase | null;
+  status?: ProjectStatus | null;
+};
+
+export type PhaseProgress = {
+  completed: number;
+  applicable: number;
+};
+
+export type ProjectRow = {
+  id: number;
+  project_no: string;
+  name: string;
+  model: string;
+  status: ProjectStatus;
+  owner: string;
+  plan_finish_date: string | null;
+  actual_finish_date: string | null;
+  risk_note: string | null;
+  next_follow_up: string | null;
+  current_stage: CurrentStage;
+  progress_pct: number | null;
+  lagging_nodes: number;
+  phase_progress: Record<Phase, PhaseProgress>;
+  is_lagging: boolean;
+  is_overdue: boolean;
+  is_due_soon: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProjectNode = {
+  node_no: number;
+  name: string;
+  phase: Phase;
+  status: NodeStatus;
+  plan_date: string | null;
+  actual_date: string | null;
+};
+
+export type StatusLog = {
+  id: number;
+  old_status: ProjectStatus;
+  new_status: ProjectStatus;
+  operator: string;
+  created_at: string;
+};
+
+export type ProjectDetail = {
+  project: ProjectRow;
+  nodes: ProjectNode[];
+  status_logs: StatusLog[];
+};
+
+export type ProjectPatch = {
+  name?: string;
+  owner?: string | null;
+  status?: ProjectStatus;
+  plan_finish_date?: string | null;
+  actual_finish_date?: string | null;
+  risk_note?: string | null;
+  next_follow_up?: string | null;
+};
+
+export type ImportErrorItem = {
+  row: number | null;
+  column: string | null;
+  field: string | null;
+  message: string;
+};
+
+export type ImportResult = {
+  inserted: number;
+  updated: number;
+  skipped: number;
+  error_rows: number;
+  errors: ImportErrorItem[];
+};
+
+export type ReportSummary = {
+  stats: {
+    total: number;
+    status_counts: Record<ProjectStatus, number>;
+    running: number;
+    lagging: number;
+    due_soon: number;
+  };
+  items: ProjectRow[];
+};
+
+export type ExportFormat = 'xlsx' | 'csv';
+
+export type ExportResult = {
+  blob: Blob;
+  filename: string | null;
+};
+
+export type ValidationErrorItem = {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  input?: unknown;
+  ctx?: Record<string, unknown>;
+};
+
+export type DetailError = {
+  detail: string;
+};
+
+export type ValidationError = {
+  detail: ValidationErrorItem[];
+};
+
+export type ApiErrorBody = DetailError | ValidationError | ImportResult | string | null;
