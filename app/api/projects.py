@@ -47,6 +47,20 @@ class ProjectPatch(BaseModel):
         return value
 
 
+class NodeOwnerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    owner_name: str | None
+
+    @field_validator("owner_name")
+    @classmethod
+    def _normalize_owner_name(cls, value: str | None) -> str:
+        text = (value or "").strip()
+        if len(text) > 64:
+            raise ValueError("节点负责人不能超过 64 个字符")
+        return text
+
+
 def get_filters(
     filter: FilterParam | None = None,
     stage: StageParam | None = None,
@@ -88,3 +102,14 @@ def patch_project(
         operator=auth.admin.username,
         confirm=confirm,
     )
+
+
+@router.patch("/api/projects/{project_id}/nodes/{node_no}")
+def patch_node_owner(
+    project_id: int,
+    node_no: int,
+    payload: NodeOwnerPatch,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return project_service.update_node_owner(db, project_id, node_no, payload.owner_name)
