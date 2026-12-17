@@ -70,6 +70,18 @@ ruff check .
 
 测试使用临时目录与匿名自造 `.xlsx`（假编号、假人名、假项目），不会在仓库留下数据库文件。
 
+## 本地校验
+
+会前本地全量校验用一键脚本（仓库根目录执行）：
+
+```bash
+./scripts/ci-local.sh
+```
+
+包含：`ruff check .`、`python3 -m pytest -q`、`web/` 的 `pnpm install --frozen-lockfile`／`pnpm typecheck`／`pnpm test`／`pnpm build`，并校验 `web/dist/index.html` 资源路径以 `/tracker/` 开头；任一失败即非零退出。
+
+CI 触发纪律：本地全绿＋独立复审 PASS 后才推分支开 PR；PR head 只跑一轮；修完聚合再推。
+
 ## 接口
 
 - `GET /api/health`（免登录）→ `{"status":"ok","version":"<版本>","commit":"<40 位 commit 或 unknown>"}`。
