@@ -1,0 +1,24 @@
+from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+
+from app.auth import AuthContext, get_db, require_active_auth
+from app.services import importer
+from app.services.importer import MAX_FILE_BYTES, ImportResult, apply_import, parse_import
+
+router = APIRouter()
+
+
+@router.post("/api/import")
+async def import_projects(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    data = await file.read(MAX_FILE_BYTES + 1)
+    parsed = parse_import(data, file.filename or "")
+    if parsed.errors:
+        payload = importer.result_to_dict(ImportResult(errors=parsed.errors))
+        return JSONResponse(status_code=422, content=payload)
+    result = apply_import(db, parsed.projects)
+    return importer.result_to_dict(result)
