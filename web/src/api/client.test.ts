@@ -82,10 +82,33 @@ const detail: ProjectDetail = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('API base URL', () => {
+  it('prefixes requests with import.meta.env.BASE_URL (/tracker/)', async () => {
+    vi.stubEnv('BASE_URL', '/tracker/');
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ status: 'ok', version: '0.1.0', commit: 'abc1234' }));
+
+    await getHealth();
+
+    expect(mock.mock.calls[0][0]).toBe('/tracker/api/health');
+  });
+
+  it('falls back to /api/... when BASE_URL is /', async () => {
+    vi.stubEnv('BASE_URL', '/');
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ status: 'ok', version: '0.1.0', commit: 'abc1234' }));
+
+    await getHealth();
+
+    expect(mock.mock.calls[0][0]).toBe('/api/health');
+  });
 });
 
 describe('getHealth', () => {
-  it('GETs /api/health with credentials and parses the response', async () => {
+  it('GETs /tracker/api/health with credentials and parses the response', async () => {
     const mock = stubFetch();
     const health = { status: 'ok', version: '0.1.0', commit: 'abc1234' };
     mock.mockResolvedValue(jsonResponse(health));
@@ -93,7 +116,7 @@ describe('getHealth', () => {
     await expect(getHealth()).resolves.toEqual(health);
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/health');
+    expect(url).toBe('/tracker/api/health');
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
     expect(init?.body).toBeUndefined();
@@ -111,7 +134,7 @@ describe('auth', () => {
     });
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/auth/login');
+    expect(url).toBe('/tracker/api/auth/login');
     expect(init?.method).toBe('POST');
     expect(init?.credentials).toBe('same-origin');
     expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
@@ -128,7 +151,7 @@ describe('auth', () => {
     await expect(logout()).resolves.toEqual({ ok: true });
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/auth/logout');
+    expect(url).toBe('/tracker/api/auth/logout');
     expect(init?.method).toBe('POST');
     expect(init?.credentials).toBe('same-origin');
     expect(init?.body).toBeUndefined();
@@ -144,7 +167,7 @@ describe('auth', () => {
     ).resolves.toEqual({ username: 'demo-user', must_change_password: false });
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/auth/change-password');
+    expect(url).toBe('/tracker/api/auth/change-password');
     expect(init?.method).toBe('POST');
     expect(init?.credentials).toBe('same-origin');
     expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
@@ -171,14 +194,14 @@ describe('auth', () => {
     });
   });
 
-  it('me GETs /api/auth/me and parses the auth user', async () => {
+  it('me GETs /tracker/api/auth/me and parses the auth user', async () => {
     const mock = stubFetch();
     mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: false }));
 
     await expect(me()).resolves.toEqual({ username: 'demo-user', must_change_password: false });
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/auth/me');
+    expect(url).toBe('/tracker/api/auth/me');
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
   });
@@ -224,7 +247,7 @@ describe('importProjects', () => {
     await expect(importProjects(file)).resolves.toEqual(result);
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/import');
+    expect(url).toBe('/tracker/api/import');
     expect(init?.method).toBe('POST');
     expect(init?.credentials).toBe('same-origin');
     expect(new Headers(init?.headers).has('content-type')).toBe(false);
@@ -265,7 +288,7 @@ describe('importProjects', () => {
 });
 
 describe('listProjects', () => {
-  it('GETs /api/projects with filters and encodes Chinese values', async () => {
+  it('GETs /tracker/api/projects with filters and encodes Chinese values', async () => {
     const mock = stubFetch();
     mock.mockResolvedValue(jsonResponse({ items: [row] }));
 
@@ -275,7 +298,7 @@ describe('listProjects', () => {
 
     const [url, init] = mock.mock.calls[0];
     expect(url).toBe(
-      '/api/projects?filter=running&stage=%E7%AB%8B%E9%A1%B9&status=%E8%BF%9B%E8%A1%8C%E4%B8%AD',
+      '/tracker/api/projects?filter=running&stage=%E7%AB%8B%E9%A1%B9&status=%E8%BF%9B%E8%A1%8C%E4%B8%AD',
     );
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
@@ -290,19 +313,19 @@ describe('listProjects', () => {
     ).resolves.toEqual({ items: [] });
 
     const [url] = mock.mock.calls[0];
-    expect(url).toBe('/api/projects');
+    expect(url).toBe('/tracker/api/projects');
   });
 });
 
 describe('getProject', () => {
-  it('GETs /api/projects/{id} and parses detail', async () => {
+  it('GETs /tracker/api/projects/{id} and parses detail', async () => {
     const mock = stubFetch();
     mock.mockResolvedValue(jsonResponse(detail));
 
     await expect(getProject(1)).resolves.toEqual(detail);
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/projects/1');
+    expect(url).toBe('/tracker/api/projects/1');
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
   });
@@ -339,7 +362,7 @@ describe('patchProject', () => {
     await expect(patchProject(1, body)).resolves.toEqual(detail);
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/projects/1');
+    expect(url).toBe('/tracker/api/projects/1');
     expect(init?.method).toBe('PATCH');
     expect(init?.credentials).toBe('same-origin');
     expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
@@ -351,11 +374,11 @@ describe('patchProject', () => {
     mock.mockImplementation(async () => jsonResponse(detail));
 
     await patchProject(1, { status: '停止' }, { confirm: true });
-    expect(mock.mock.calls[0][0]).toBe('/api/projects/1?confirm=true');
+    expect(mock.mock.calls[0][0]).toBe('/tracker/api/projects/1?confirm=true');
     expect(JSON.parse(mock.mock.calls[0][1]?.body as string)).toEqual({ status: '停止' });
 
     await patchProject(1, { name: '示例项目三' }, { confirm: false });
-    expect(mock.mock.calls[1][0]).toBe('/api/projects/1');
+    expect(mock.mock.calls[1][0]).toBe('/tracker/api/projects/1');
   });
 
   it('throws ApiError for 409 project_stopped', async () => {
@@ -415,7 +438,7 @@ describe('patchProject', () => {
 });
 
 describe('patchNodeOwner', () => {
-  it('PATCHes /api/projects/{id}/nodes/{nodeNo} with owner_name and parses node', async () => {
+  it('PATCHes /tracker/api/projects/{id}/nodes/{nodeNo} with owner_name and parses node', async () => {
     const mock = stubFetch();
     const node: ProjectNode = {
       node_no: 7,
@@ -432,7 +455,7 @@ describe('patchNodeOwner', () => {
     await expect(patchNodeOwner(5, 7, '张三')).resolves.toEqual(node);
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/projects/5/nodes/7');
+    expect(url).toBe('/tracker/api/projects/5/nodes/7');
     expect(init?.method).toBe('PATCH');
     expect(init?.credentials).toBe('same-origin');
     expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
@@ -455,7 +478,7 @@ describe('patchNodeOwner', () => {
 });
 
 describe('getReportSummary', () => {
-  it('GETs /api/report/summary with encoded filters and parses stats and items', async () => {
+  it('GETs /tracker/api/report/summary with encoded filters and parses stats and items', async () => {
     const mock = stubFetch();
     const summary: ReportSummary = {
       stats: {
@@ -479,7 +502,7 @@ describe('getReportSummary', () => {
 
     const [url, init] = mock.mock.calls[0];
     expect(url).toBe(
-      '/api/report/summary?stage=DVT&status=%E6%9A%82%E5%81%9C%E4%B8%AD',
+      '/tracker/api/report/summary?stage=DVT&status=%E6%9A%82%E5%81%9C%E4%B8%AD',
     );
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
@@ -491,12 +514,12 @@ describe('getReportSummary', () => {
 
     await getReportSummary();
 
-    expect(mock.mock.calls[0][0]).toBe('/api/report/summary');
+    expect(mock.mock.calls[0][0]).toBe('/tracker/api/report/summary');
   });
 });
 
 describe('exportReport', () => {
-  it('GETs /api/report/export with format and filters and parses blob/filename', async () => {
+  it('GETs /tracker/api/report/export with format and filters and parses blob/filename', async () => {
     const mock = stubFetch();
     mock.mockResolvedValue(
       new Response('xlsx-bytes', {
@@ -514,7 +537,7 @@ describe('exportReport', () => {
     await expect(result.blob.text()).resolves.toBe('xlsx-bytes');
 
     const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/api/report/export?format=xlsx&filter=running&stage=%E7%AB%8B%E9%A1%B9');
+    expect(url).toBe('/tracker/api/report/export?format=xlsx&filter=running&stage=%E7%AB%8B%E9%A1%B9');
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
   });
@@ -536,7 +559,7 @@ describe('exportReport', () => {
     expect(result.filename).toBe('projects-20261217-120000.csv');
     await expect(result.blob.text()).resolves.toBe('a,b');
     expect(mock.mock.calls[0][0]).toBe(
-      '/api/report/export?format=csv&status=%E5%B7%B2%E5%AE%8C%E6%88%90',
+      '/tracker/api/report/export?format=csv&status=%E5%B7%B2%E5%AE%8C%E6%88%90',
     );
   });
 
@@ -547,7 +570,7 @@ describe('exportReport', () => {
     const result = await exportReport('csv');
 
     expect(result.filename).toBeNull();
-    expect(mock.mock.calls[0][0]).toBe('/api/report/export?format=csv');
+    expect(mock.mock.calls[0][0]).toBe('/tracker/api/report/export?format=csv');
   });
 
   it('throws ApiError when the export request is unauthenticated', async () => {
