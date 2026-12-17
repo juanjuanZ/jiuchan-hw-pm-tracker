@@ -1,10 +1,9 @@
 import io
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import openpyxl
 from openpyxl.utils import get_column_letter
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Project, ProjectNode, StatusLog
 from app.nodes import NODE_TEMPLATE
+from app.services.metrics import today_shanghai
 
 SHEET_NAME = "Sheet1"
 HEADER_ROW = 9
@@ -47,15 +47,6 @@ PROJECT_FILL_STATUS = {
 }
 NO_FILL_SIGNATURES = {"none", "theme:0:tint=0"}
 NA_VALUES = {"不适用", "不適用", "N/A", "NA"}
-
-try:
-    _SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
-except Exception:  # noqa: BLE001 - 缺 tzdata 时退回固定 UTC+8
-    _SHANGHAI_TZ = timezone(timedelta(hours=8))
-
-
-def today_shanghai() -> date:
-    return datetime.now(_SHANGHAI_TZ).date()
 
 
 @dataclass
