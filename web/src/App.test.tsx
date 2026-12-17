@@ -3,12 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App, {
   ChangePasswordView,
+  DEFAULT_VIEW,
   LoadErrorView,
   LoginView,
   SIDEBAR_STORAGE_KEY,
   ShellView,
   activeNav,
   detailBackView,
+  homePathname,
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
@@ -23,7 +25,11 @@ const importCapture = vi.hoisted(() => ({
 
 const pageCapture = vi.hoisted(() => ({
   list: null as { refreshKey?: number } | null,
-  report: null as { refreshKey?: number } | null,
+  home: null as {
+    refreshKey?: number;
+    onOpenProject?: (projectId: number) => void;
+    onViewAll?: () => void;
+  } | null,
 }));
 
 vi.mock('./pages/ProjectListPage', () => ({
@@ -33,10 +39,14 @@ vi.mock('./pages/ProjectListPage', () => ({
   },
 }));
 
-vi.mock('./pages/ReportPage', () => ({
-  default: (props: { refreshKey?: number }) => {
-    pageCapture.report = props;
-    return createElement('div', { 'data-page': 'report' });
+vi.mock('./pages/home/HomePage', () => ({
+  default: (props: {
+    refreshKey?: number;
+    onOpenProject?: (projectId: number) => void;
+    onViewAll?: () => void;
+  }) => {
+    pageCapture.home = props;
+    return createElement('div', { 'data-page': 'home' });
   },
 }));
 
@@ -133,23 +143,24 @@ describe('App shell views', () => {
       />,
     );
     expect(html).toContain('项目总表');
-    expect(html).toContain('汇报视图');
+    expect(html).toContain('首页');
     expect(html).toContain('导入');
     expect(html).toContain('demo-admin');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
-    expect(html.indexOf('汇报视图')).toBeLessThan(html.indexOf('退出'));
+    expect(html.indexOf('首页')).toBeLessThan(html.indexOf('退出'));
+    expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
     expect(html.match(/class="sb-item/g)?.length).toBe(4);
+    const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
-    const reportIdx = html.indexOf('<span>汇报视图</span>');
     const ganttIdx = html.indexOf('<span>甘特图</span>');
     const importIdx = html.indexOf('<span>导入</span>');
-    expect(listIdx).toBeGreaterThan(-1);
-    expect(listIdx).toBeLessThan(reportIdx);
-    expect(reportIdx).toBeLessThan(ganttIdx);
+    expect(homeIdx).toBeGreaterThan(-1);
+    expect(homeIdx).toBeLessThan(listIdx);
+    expect(listIdx).toBeLessThan(ganttIdx);
     expect(ganttIdx).toBeLessThan(importIdx);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
@@ -185,11 +196,11 @@ describe('App shell views', () => {
     );
   });
 
-  it('report view marks the report nav item active', () => {
+  it('home view marks the home nav item active and renders HomePage', () => {
     const html = renderToStaticMarkup(
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
-        view={{ name: 'report' }}
+        view={{ name: 'home' }}
         importOpen={false}
         loggingOut={false}
         logoutError={null}
@@ -201,11 +212,42 @@ describe('App shell views', () => {
         onLogout={() => {}}
       />,
     );
-    expect(html).toContain('class="topbar-title">汇报视图</h1>');
+    expect(html).toContain('class="topbar-title">首页</h1>');
+    expect(html).toContain('data-page="home"');
     expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
     expect(html).toMatch(
-      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>汇报视图<\/span>/,
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>首页<\/span>/,
     );
+    expect(DEFAULT_VIEW).toEqual({ name: 'home' });
+  });
+
+  it('home page onOpenProject and onViewAll wire back to the shell', () => {
+    const onOpenProject = vi.fn();
+    const onNavigate = vi.fn();
+    pageCapture.home = null;
+    renderToStaticMarkup(
+      <ShellView
+        {...shellProps({ view: { name: 'home' }, onOpenProject, onNavigate })}
+      />,
+    );
+    const home = pageCapture.home as {
+      onOpenProject?: (projectId: number) => void;
+      onViewAll?: () => void;
+    } | null;
+    home?.onOpenProject?.(7);
+    home?.onViewAll?.();
+    expect(onOpenProject).toHaveBeenCalledWith(7, 'home');
+    expect(onNavigate).toHaveBeenCalledWith('list');
+  });
+
+  it('normalizes the legacy /report pathname to the home path', () => {
+    expect(homePathname('/report')).toBe('/');
+    expect(homePathname('/report/')).toBe('/');
+    expect(homePathname('/tracker/report')).toBe('/tracker/');
+    expect(homePathname('/tracker/report/')).toBe('/tracker/');
+    expect(homePathname('/tracker/')).toBe('/tracker/');
+    expect(homePathname('/')).toBe('/');
+    expect(homePathname('/tracker/list')).toBe('/tracker/list');
   });
 
   it('import nav opens the controlled dialog and onClose from ImportPage closes it', () => {
@@ -277,13 +319,13 @@ describe('App shell views', () => {
     expect(typeof captured?.onImported).toBe('function');
   });
 
-  it('passes refreshKey to ProjectListPage and ReportPage', () => {
+  it('passes refreshKey to ProjectListPage and HomePage', () => {
     pageCapture.list = null;
-    pageCapture.report = null;
+    pageCapture.home = null;
     renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'list' } })} />);
     expect((pageCapture.list as { refreshKey?: number } | null)?.refreshKey).toBe(0);
-    renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'report' } })} />);
-    expect((pageCapture.report as { refreshKey?: number } | null)?.refreshKey).toBe(0);
+    renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'home' } })} />);
+    expect((pageCapture.home as { refreshKey?: number } | null)?.refreshKey).toBe(0);
   });
 });
 
@@ -333,6 +375,21 @@ describe('gantt entry and detail return', () => {
     expect(detailBackView({ name: 'detail', projectId: 7 })).toEqual({ name: 'list' });
   });
 
+  it('shows back to home label when detail was opened from home', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'detail', projectId: 7, from: 'home' } })} />,
+    );
+    expect(html).toContain('‹ 返回首页');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>首页<\/span>/,
+    );
+    expect(detailBackView({ name: 'detail', projectId: 7, from: 'home' })).toEqual({
+      name: 'home',
+    });
+    expect(activeNav({ name: 'home' })).toBe('home');
+    expect(activeNav({ name: 'detail', projectId: 1, from: 'home' })).toBe('home');
+  });
+
   it('keeps back to list for detail from list and computes active nav', () => {
     const html = renderToStaticMarkup(
       <ShellView {...shellProps({ view: { name: 'detail', projectId: 7 } })} />,
@@ -340,7 +397,6 @@ describe('gantt entry and detail return', () => {
     expect(html).toContain('‹ 返回项目总表');
     expect(activeNav({ name: 'gantt' })).toBe('gantt');
     expect(activeNav({ name: 'detail', projectId: 1, from: 'gantt' })).toBe('gantt');
-    expect(activeNav({ name: 'report' })).toBe('report');
     expect(activeNav({ name: 'list' })).toBe('list');
     expect(activeNav({ name: 'detail', projectId: 1 })).toBe('list');
   });
