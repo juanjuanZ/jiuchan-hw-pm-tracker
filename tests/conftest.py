@@ -61,3 +61,91 @@ def initial_password(settings):
             return create_admin(db)
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def ready_client(app, initial_password):
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/login", json={"username": "admin", "password": initial_password}
+    )
+    assert resp.status_code == 200
+    resp = client.post(
+        "/api/auth/change-password",
+        json={"current_password": initial_password, "new_password": "Admin-Pass-123"},
+    )
+    assert resp.status_code == 200
+    return client
+
+
+@pytest.fixture
+def seed_project(settings):
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db import create_engine_for, utcnow
+    from app.models import Project, ProjectNode, StatusLog
+    from app.nodes import NODE_TEMPLATE
+
+    engine = create_engine_for(settings.tracker_db_path)
+    db = sessionmaker(bind=engine)()
+
+    def seed(
+        *,
+        project_no="DEMO-001",
+        model="M-100",
+        name=None,
+        owner="张三",
+        status="进行中",
+        plan_finish_date=None,
+        actual_finish_date=None,
+        risk_note=None,
+        next_follow_up=None,
+        node_status="未开始",
+        nodes=None,
+        logs=None,
+    ):
+        now = utcnow()
+        project = Project(
+            project_no=project_no,
+            model=model,
+            name=name if name is not None else f"示例项目{project_no}",
+            owner=owner,
+            status=status,
+            plan_finish_date=plan_finish_date,
+            actual_finish_date=actual_finish_date,
+            risk_note=risk_note,
+            next_follow_up=next_follow_up,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(project)
+        db.flush()
+        overrides = nodes or {}
+        for template in NODE_TEMPLATE:
+            spec = overrides.get(template.node_no, {})
+            db.add(
+                ProjectNode(
+                    project_id=project.id,
+                    node_no=template.node_no,
+                    name=template.name,
+                    status=spec.get("status", node_status),
+                    plan_date=spec.get("plan_date"),
+                    actual_date=spec.get("actual_date"),
+                )
+            )
+        for old_status, new_status, operator, created_at in logs or []:
+            db.add(
+                StatusLog(
+                    project_id=project.id,
+                    old_status=old_status,
+                    new_status=new_status,
+                    operator=operator,
+                    created_at=created_at,
+                )
+            )
+        db.commit()
+        return project.id
+
+    yield seed
+    db.close()
+    engine.dispose()

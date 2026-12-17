@@ -18,21 +18,6 @@ def fixed_today(monkeypatch):
     monkeypatch.setattr(importer, "today_shanghai", lambda: date(2026, 12, 17))
 
 
-@pytest.fixture
-def ready_client(app, initial_password):
-    client = TestClient(app)
-    resp = client.post(
-        "/api/auth/login", json={"username": "admin", "password": initial_password}
-    )
-    assert resp.status_code == 200
-    resp = client.post(
-        "/api/auth/change-password",
-        json={"current_password": initial_password, "new_password": "Admin-Pass-123"},
-    )
-    assert resp.status_code == 200
-    return client
-
-
 def _upload(client, data: bytes, filename: str = "demo.xlsx"):
     return client.post(
         "/api/import",
@@ -831,11 +816,19 @@ def test_project_status_red_fill_pause_text_and_empty_sheet(settings, ready_clie
     assert by_no["DEMO-002"]["status"] == "暂停中"
 
     empty = _upload(ready_client, build_workbook([]))
-    assert empty.status_code == 200, empty.text
+    assert empty.status_code == 422, empty.text
     assert empty.json() == {
         "inserted": 0,
         "updated": 0,
         "skipped": 0,
         "error_rows": 0,
-        "errors": [],
+        "errors": [
+            {
+                "row": None,
+                "column": None,
+                "field": "file",
+                "message": "表里没有项目数据行（第 10 行起为空）",
+            }
+        ],
     }
+    assert len(_snapshot(settings)["projects"]) == 2
