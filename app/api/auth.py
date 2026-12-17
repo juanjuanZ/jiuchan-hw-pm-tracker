@@ -14,6 +14,7 @@ from app.auth import (
     get_db,
     hash_password,
     hash_session_token,
+    require_active_auth,
     verify_password,
 )
 from app.config import Settings
@@ -113,7 +114,7 @@ def change_password(
 
 
 @router.get("/api/auth/me")
-def me(auth: AuthContext = Depends(get_current_auth)):
+def me(auth: AuthContext = Depends(require_active_auth)):
     return {
         "username": auth.admin.username,
         "must_change_password": auth.admin.must_change_password,

@@ -131,8 +131,8 @@ def test_must_change_password_gate_and_change_flow(app, initial_password):
     assert _login(client, initial_password).status_code == 200
 
     me = client.get("/api/auth/me")
-    assert me.status_code == 200
-    assert me.json() == {"username": "admin", "must_change_password": True}
+    assert me.status_code == 403
+    assert me.json() == {"detail": "password_change_required"}
 
     blocked = client.get("/api/_probe")
     assert blocked.status_code == 403
@@ -165,6 +165,7 @@ def test_must_change_password_gate_and_change_flow(app, initial_password):
     )
     assert changed.status_code == 200
     assert changed.json() == {"username": "admin", "must_change_password": False}
+    assert client.get("/api/auth/me").status_code == 200
     assert client.get("/api/auth/me").json()["must_change_password"] is False
     assert client.get("/api/_probe").status_code == 200
 

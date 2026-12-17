@@ -801,3 +801,41 @@ def test_oversized_file_rejected():
     assert result.errors[0].row is None
     assert result.errors[0].field == "file"
     assert "10 MB" in result.errors[0].message
+
+
+def test_project_status_red_fill_pause_text_and_empty_sheet(settings, ready_client):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-001",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "张三",
+                "status_text": None,
+                "status_fill": RED,
+            },
+            {
+                "project_no": "DEMO-002",
+                "name": "示例项目B",
+                "model": "M-200",
+                "owner": "李四",
+                "status_text": "暂停中",
+            },
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 2
+    by_no = {p["project_no"]: p for p in _snapshot(settings)["projects"]}
+    assert by_no["DEMO-001"]["status"] == "停止"
+    assert by_no["DEMO-002"]["status"] == "暂停中"
+
+    empty = _upload(ready_client, build_workbook([]))
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {
+        "inserted": 0,
+        "updated": 0,
+        "skipped": 0,
+        "error_rows": 0,
+        "errors": [],
+    }
