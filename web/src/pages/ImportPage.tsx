@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ApiError, importProjects } from '../api/client';
 import type { ImportErrorItem, ImportResult } from '../api/types';
 import './ImportPage.css';
@@ -78,32 +78,36 @@ export function errorsFromApiError(err: unknown): ImportErrorResponse {
   return { result: null, message: '导入失败，请重试' };
 }
 
-type ImportView =
+export type ImportView =
   | { kind: 'idle' }
-  | { kind: 'submitting' }
+  | { kind: 'submitting'; fileName: string }
   | { kind: 'success'; result: ImportResult }
   | { kind: 'failure'; message: string; result: ImportResult | null };
 
 function ErrorTable({ errors }: { errors: ImportErrorItem[] }) {
   if (errors.length === 0) return null;
   return (
-    <div className="import-errors">
-      <table className="import-errors-table">
+    <div className="imp-err-block">
+      <h3 className="imp-err-title">错误行明细</h3>
+      <table className="mini-table" aria-label="错误行明细">
+        <colgroup>
+          <col style={{ width: 96 }} />
+          <col style={{ width: 72 }} />
+          <col />
+        </colgroup>
         <thead>
           <tr>
-            <th scope="col">行号</th>
+            <th scope="col">Excel 行号</th>
             <th scope="col">列</th>
-            <th scope="col">原因</th>
+            <th scope="col">问题</th>
           </tr>
         </thead>
         <tbody>
           {errors.map((error, index) => (
             <tr key={`${error.row ?? 'file'}-${error.column ?? ''}-${error.field ?? ''}-${index}`}>
-              <td className="import-error-row">{errorRowLabel(error.row)}</td>
-              <td className="import-error-col">{error.column ?? '—'}</td>
-              <td className="import-error-message" title={error.message}>
-                {error.message}
-              </td>
+              <td className="c-num">{errorRowLabel(error.row)}</td>
+              <td className="c-num">{error.column ?? '—'}</td>
+              <td title={error.message}>{error.message}</td>
             </tr>
           ))}
         </tbody>
@@ -112,112 +116,162 @@ function ErrorTable({ errors }: { errors: ImportErrorItem[] }) {
   );
 }
 
-export default function ImportPage() {
-  const [file, setFile] = useState<File | null>(null);
+function Stats({ result }: { result: ImportResult }) {
+  const summary = summarizeImport(result);
+  const items: { k: string; v: number; err?: boolean }[] = [
+    { k: '新增', v: summary.inserted },
+    { k: '更新', v: summary.updated },
+    { k: '跳过', v: summary.skipped },
+    { k: '错误行数', v: summary.errorRows, err: summary.errorRows > 0 },
+  ];
+  return (
+    <div className="imp-stats">
+      {items.map((item) => (
+        <div className={item.err ? 'imp-stat has-err' : 'imp-stat'} key={item.k}>
+          <div className="k">{item.k}</div>
+          <div className="v">{item.v}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function ImportPage({ onClose }: { onClose?: () => void }) {
+  const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [view, setView] = useState<ImportView>({ kind: 'idle' });
+  const mountedRef = useRef(true);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   const submitting = view.kind === 'submitting';
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const next = input.files?.[0] ?? null;
-    input.value = '';
-    setView({ kind: 'idle' });
-    if (!next) {
-      setFile(null);
-      setFileError(null);
-      return;
-    }
-    if (!isXlsxFile(next.name)) {
-      setFile(null);
-      setFileError('请选择 .xlsx 文件');
-      return;
-    }
-    setFile(next);
-    setFileError(null);
-  }
+  useEffect(() => {
+    mountedRef.current = true;
+    closeRef.current?.focus();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!file || submitting) return;
-    setView({ kind: 'submitting' });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose?.();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  async function runImport(file: File) {
+    setView({ kind: 'submitting', fileName: file.name });
     try {
       const result = await importProjects(file);
+      if (!mountedRef.current) return;
       setView({ kind: 'success', result });
     } catch (error) {
+      if (!mountedRef.current) return;
       const parsed = errorsFromApiError(error);
       setView({ kind: 'failure', message: parsed.message, result: parsed.result });
     }
   }
 
-  const summary = view.kind === 'success' ? summarizeImport(view.result) : null;
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const next = input.files?.[0] ?? null;
+    input.value = '';
+    if (submitting) return;
+    if (!next) {
+      setFileName(null);
+      return;
+    }
+    if (!isXlsxFile(next.name)) {
+      setFileName(null);
+      setFileError('请选择 .xlsx 文件');
+      setView({ kind: 'idle' });
+      return;
+    }
+    setFileError(null);
+    setFileName(next.name);
+    void runImport(next);
+  }
 
   return (
-    <div className="import-page">
-      <form className="import-panel" onSubmit={handleSubmit} noValidate>
-        <h1 className="import-title">导入项目总览</h1>
-        <div className="import-upload">
-          <label className={`import-pick${submitting ? ' is-disabled' : ''}`}>
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="imp-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose?.();
+      }}
+    >
+      <div className="dialog">
+        <div className="dlg-hd">
+          <h2 id="imp-title">导入项目总览</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="关闭导入弹窗"
+            ref={closeRef}
+            onClick={() => onClose?.()}
+          >
+            ×
+          </button>
+        </div>
+        <div className="dlg-bd">
+          <div className="imp-upload">
             <input
-              className="import-pick-input"
+              id="imp-file"
+              className="sr-only"
               type="file"
               accept=".xlsx"
+              aria-label="选择 .xlsx 文件"
               onChange={handleFileChange}
               disabled={submitting}
             />
-            <span>{file ? '重新选择文件' : '选择 .xlsx 文件'}</span>
-          </label>
-          {file && (
-            <span className="import-file-name" title={file.name}>
-              {file.name}
+            <label htmlFor="imp-file" className="btn btn-primary">
+              选择 .xlsx 文件
+            </label>
+            <span className="imp-filename" title={fileName ?? undefined}>
+              {fileName ?? '未选择文件'}
             </span>
+          </div>
+          {fileError && (
+            <p className="imp-banner err" role="alert">
+              {fileError}
+            </p>
+          )}
+          {submitting && (
+            <div className="imp-progress" role="status">
+              校验并导入中…
+            </div>
+          )}
+          {view.kind === 'success' && (
+            <section className="imp-result" aria-live="polite">
+              <div className="imp-banner ok" role="status">
+                {summarizeImport(view.result).message}
+              </div>
+              <Stats result={view.result} />
+              <ErrorTable errors={view.result.errors} />
+            </section>
+          )}
+          {view.kind === 'failure' && (
+            <section className="imp-result">
+              <div className="imp-banner err" role="alert">
+                {view.message}
+              </div>
+              {view.result && <Stats result={view.result} />}
+              {view.result && <ErrorTable errors={view.result.errors} />}
+            </section>
           )}
         </div>
-        {fileError && (
-          <p className="import-file-error" role="alert">
-            {fileError}
-          </p>
-        )}
-        <button
-          className="import-submit"
-          type="submit"
-          disabled={!file || submitting}
-          aria-busy={submitting || undefined}
-        >
-          {submitting ? '导入中…' : '开始导入'}
-        </button>
-        {view.kind === 'success' && summary && (
-          <section className="import-result import-result-success" aria-live="polite">
-            <h2 className="import-result-headline">{summary.message}</h2>
-            <dl className="import-stats">
-              <div className="import-stat">
-                <dt>新增</dt>
-                <dd>{summary.inserted}</dd>
-              </div>
-              <div className="import-stat">
-                <dt>更新</dt>
-                <dd>{summary.updated}</dd>
-              </div>
-              <div className="import-stat">
-                <dt>跳过</dt>
-                <dd>{summary.skipped}</dd>
-              </div>
-              <div className={`import-stat${summary.errorRows > 0 ? ' import-stat-danger' : ''}`}>
-                <dt>错误行数</dt>
-                <dd>{summary.errorRows}</dd>
-              </div>
-            </dl>
-            <ErrorTable errors={view.result.errors} />
-          </section>
-        )}
-        {view.kind === 'failure' && (
-          <section className="import-result import-result-error" role="alert">
-            <h2 className="import-result-headline">{view.message}</h2>
-            {view.result && <ErrorTable errors={view.result.errors} />}
-          </section>
-        )}
-      </form>
+        <div className="dlg-ft">
+          <button type="button" className="btn" onClick={() => onClose?.()}>
+            关闭
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
