@@ -7,6 +7,7 @@ import {
   resolveAuthScreen,
   validatePasswordChange,
 } from './auth/logic';
+import GanttPage from './pages/GanttPage';
 import ImportPage from './pages/ImportPage';
 import ProjectDetailPage from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
@@ -14,29 +15,61 @@ import ReportPage from './pages/ReportPage';
 
 export type View =
   | { name: 'list' }
-  | { name: 'detail'; projectId: number }
-  | { name: 'report' };
+  | { name: 'detail'; projectId: number; from?: 'gantt' }
+  | { name: 'report' }
+  | { name: 'gantt' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'list' | 'report' | 'import';
+type NavName = 'list' | 'report' | 'gantt' | 'import';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'list', label: '项目总表' },
   { name: 'report', label: '汇报视图' },
+  { name: 'gantt', label: '甘特图' },
   { name: 'import', label: '导入' },
 ];
 
-const NAV_VIEWS: Record<'list' | 'report', View> = {
+const NAV_VIEWS: Record<'list' | 'report' | 'gantt', View> = {
   list: { name: 'list' },
   report: { name: 'report' },
+  gantt: { name: 'gantt' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
   list: '项目总表',
   detail: '项目详情',
   report: '汇报视图',
+  gantt: '甘特图',
 };
+
+export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
+
+export function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeSidebarCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? 'true' : 'false');
+  } catch {
+    // localStorage unavailable: keep default expanded for this session
+  }
+}
+
+export function activeNav(view: View): NavName {
+  if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
+  if (view.name === 'report') return 'report';
+  return 'list';
+}
+
+export function detailBackView(view: View): View {
+  return view.name === 'detail' && view.from === 'gantt' ? { name: 'gantt' } : { name: 'list' };
+}
 
 function NavIcon({ name }: { name: NavName }) {
   if (name === 'list') {
@@ -75,6 +108,27 @@ function NavIcon({ name }: { name: NavName }) {
         <path d="M8 13h8" />
         <path d="M8 17h8" />
         <path d="M8 9h2" />
+      </svg>
+    );
+  }
+  if (name === 'gantt') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 5h9" />
+        <path d="M3 12h15" />
+        <path d="M3 19h7" />
+        <path d="M18 5h3" />
+        <path d="M21 12h-3" />
+        <path d="M14 19h7" />
       </svg>
     );
   }
@@ -279,21 +333,26 @@ export function ShellView({
   onNavigate: (name: NavName) => void;
   onOpenImport: () => void;
   onCloseImport: () => void;
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, from?: 'gantt') => void;
   onBack: () => void;
   onLogout: () => void;
 }) {
-  const active: NavName = view.name === 'report' ? 'report' : 'list';
+  const active = activeNav(view);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
 
   useEffect(() => {
     document.body.classList.add('has-shell');
     return () => document.body.classList.remove('has-shell');
   }, []);
 
+  useEffect(() => {
+    writeSidebarCollapsed(sidebarCollapsed);
+  }, [sidebarCollapsed]);
+
   const listProps = { onOpenProject, onOpenImport };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? ' is-sb-collapsed' : ''}`}>
       <aside id="sidebar" className="sidebar" aria-label="侧边栏">
         <div className="sb-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -351,14 +410,43 @@ export function ShellView({
       </aside>
       <div id="main" className="main">
         <header className="topbar">
+          <button
+            type="button"
+            className="sb-toggle"
+            aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+            aria-pressed={sidebarCollapsed}
+            onClick={() => setSidebarCollapsed((value) => !value)}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16" />
+              <path className="sb-toggle-chev" d="M15 9l-3 3 3 3" />
+            </svg>
+          </button>
           <h1 className="topbar-title">{PAGE_TITLES[view.name]}</h1>
         </header>
         <main className="content">
           {view.name === 'list' && <ProjectListPage {...listProps} />}
           {view.name === 'detail' && (
-            <ProjectDetailPage projectId={view.projectId} onBack={onBack} />
+            <ProjectDetailPage
+              projectId={view.projectId}
+              onBack={onBack}
+              backLabel={view.from === 'gantt' ? '‹ 返回甘特图' : undefined}
+            />
           )}
           {view.name === 'report' && <ReportPage />}
+          {view.name === 'gantt' && (
+            <GanttPage onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')} />
+          )}
         </main>
       </div>
       {importOpen && <ImportPage onClose={onCloseImport} />}
@@ -441,7 +529,7 @@ export default function App() {
   }
 
   function handleNavigate(name: NavName) {
-    if (name === 'list' || name === 'report') setView(NAV_VIEWS[name]);
+    if (name === 'list' || name === 'report' || name === 'gantt') setView(NAV_VIEWS[name]);
   }
 
   if (screen === 'loading') {
@@ -471,8 +559,14 @@ export default function App() {
         onNavigate={handleNavigate}
         onOpenImport={() => setImportOpen(true)}
         onCloseImport={() => setImportOpen(false)}
-        onOpenProject={(projectId) => setView({ name: 'detail', projectId })}
-        onBack={() => setView({ name: 'list' })}
+        onOpenProject={(projectId, from) =>
+          setView(
+            from === 'gantt'
+              ? { name: 'detail', projectId, from: 'gantt' }
+              : { name: 'detail', projectId },
+          )
+        }
+        onBack={() => setView(detailBackView(view))}
         onLogout={handleLogout}
       />
     );

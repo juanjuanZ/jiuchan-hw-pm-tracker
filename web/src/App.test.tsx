@@ -1,12 +1,21 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App, {
   ChangePasswordView,
   LoadErrorView,
   LoginView,
+  SIDEBAR_STORAGE_KEY,
   ShellView,
+  activeNav,
+  detailBackView,
+  readSidebarCollapsed,
+  writeSidebarCollapsed,
 } from './App';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const importCapture = vi.hoisted(() => ({
   props: null as { onClose?: () => void } | null,
@@ -114,7 +123,18 @@ describe('App shell views', () => {
     expect(html.indexOf('汇报视图')).toBeLessThan(html.indexOf('退出'));
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(3);
+    expect(html.match(/class="sb-item/g)?.length).toBe(4);
+    const listIdx = html.indexOf('<span>项目总表</span>');
+    const reportIdx = html.indexOf('<span>汇报视图</span>');
+    const ganttIdx = html.indexOf('<span>甘特图</span>');
+    const importIdx = html.indexOf('<span>导入</span>');
+    expect(listIdx).toBeGreaterThan(-1);
+    expect(listIdx).toBeLessThan(reportIdx);
+    expect(reportIdx).toBeLessThan(ganttIdx);
+    expect(ganttIdx).toBeLessThan(importIdx);
+    expect(html).toContain('aria-label="收起侧边栏"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain('is-sb-collapsed');
     expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
     expect(html).toMatch(
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>项目总表<\/span>/,
@@ -215,5 +235,126 @@ describe('App shell views', () => {
     expect(typeof captured?.onClose).toBe('function');
     captured?.onClose?.();
     expect(onCloseImport).toHaveBeenCalledTimes(1);
+  });
+});
+
+function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
+  return {
+    user: { username: 'demo-admin', must_change_password: false },
+    view: { name: 'list' as const },
+    importOpen: false,
+    loggingOut: false,
+    logoutError: null,
+    onNavigate: () => {},
+    onOpenImport: () => {},
+    onCloseImport: () => {},
+    onOpenProject: () => {},
+    onBack: () => {},
+    onLogout: () => {},
+    ...overrides,
+  };
+}
+
+describe('gantt entry and detail return', () => {
+  it('renders the gantt view with title and marks gantt nav active', () => {
+    const html = renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'gantt' } })} />);
+    expect(html).toContain('class="topbar-title">甘特图</h1>');
+    expect(html).toContain('class="view gantt-page" aria-label="甘特图"');
+    expect(html).toContain('甘特图加载中…');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>甘特图<\/span>/,
+    );
+    expect(html).toContain('<path d="M3 5h9"></path>');
+    expect(html).toContain('<path d="M3 12h15"></path>');
+    expect(html).toContain('<path d="M3 19h7"></path>');
+  });
+
+  it('shows back to gantt label when detail was opened from gantt', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'detail', projectId: 7, from: 'gantt' } })} />,
+    );
+    expect(html).toContain('‹ 返回甘特图');
+    expect(html).not.toContain('返回项目总表');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>甘特图<\/span>/,
+    );
+    expect(detailBackView({ name: 'detail', projectId: 7, from: 'gantt' })).toEqual({
+      name: 'gantt',
+    });
+    expect(detailBackView({ name: 'detail', projectId: 7 })).toEqual({ name: 'list' });
+  });
+
+  it('keeps back to list for detail from list and computes active nav', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'detail', projectId: 7 } })} />,
+    );
+    expect(html).toContain('‹ 返回项目总表');
+    expect(activeNav({ name: 'gantt' })).toBe('gantt');
+    expect(activeNav({ name: 'detail', projectId: 1, from: 'gantt' })).toBe('gantt');
+    expect(activeNav({ name: 'report' })).toBe('report');
+    expect(activeNav({ name: 'list' })).toBe('list');
+    expect(activeNav({ name: 'detail', projectId: 1 })).toBe('list');
+  });
+});
+
+describe('sidebar collapse', () => {
+  function stubStorage(initial: Record<string, string> = {}) {
+    const data = new Map(Object.entries(initial));
+    const storage = {
+      getItem: vi.fn((key: string) => data.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        data.set(key, value);
+      }),
+      removeItem: vi.fn((key: string) => {
+        data.delete(key);
+      }),
+    };
+    vi.stubGlobal('localStorage', storage);
+    return storage;
+  }
+
+  it('defaults expanded and persists/reads collapsed state under the storage key', () => {
+    const storage = stubStorage();
+    expect(SIDEBAR_STORAGE_KEY).toBe('pm-tracker.sidebar-collapsed');
+    expect(readSidebarCollapsed()).toBe(false);
+    writeSidebarCollapsed(true);
+    expect(storage.setItem).toHaveBeenCalledWith('pm-tracker.sidebar-collapsed', 'true');
+    expect(readSidebarCollapsed()).toBe(true);
+    writeSidebarCollapsed(false);
+    expect(readSidebarCollapsed()).toBe(false);
+  });
+
+  it('tolerates missing or throwing localStorage', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(readSidebarCollapsed()).toBe(false);
+    expect(() => writeSidebarCollapsed(true)).not.toThrow();
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(readSidebarCollapsed()).toBe(false);
+    expect(() => writeSidebarCollapsed(true)).not.toThrow();
+  });
+
+  it('renders collapsed shell class and expand label when stored collapsed', () => {
+    stubStorage({ 'pm-tracker.sidebar-collapsed': 'true' });
+    const html = renderToStaticMarkup(<ShellView {...shellProps()} />);
+    expect(html).toContain('class="app-shell is-sb-collapsed"');
+    expect(html).toContain('aria-label="展开侧边栏"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain('aria-label="收起侧边栏"');
+  });
+
+  it('keeps expanded shell class and collapse label by default', () => {
+    stubStorage();
+    const html = renderToStaticMarkup(<ShellView {...shellProps()} />);
+    expect(html).toContain('class="app-shell"');
+    expect(html).toContain('aria-label="收起侧边栏"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain('is-sb-collapsed');
   });
 });

@@ -30,6 +30,7 @@ const baseRow: ProjectRow = {
   model: 'M-100',
   status: '进行中',
   owner: '张三',
+  plan_start_date: null,
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,
   risk_note: null,

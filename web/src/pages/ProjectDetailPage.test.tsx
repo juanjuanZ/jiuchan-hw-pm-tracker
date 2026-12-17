@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectNode } from '../api/types';
 import ProjectDetailPage, {
+  NODE_PLAN_LABEL,
   TOAST_MS,
   buildDraftPatch,
+  buildNodePlanPatch,
   buildProjectPatch,
   changedProjectFields,
   draftDiffers,
@@ -17,6 +19,8 @@ import ProjectDetailPage, {
   isNodeOverdue,
   isValidIsoDate,
   needsStopConfirm,
+  nodePlanAriaLabel,
+  nodePlanDisplay,
   normalizeOwnerInput,
   shanghaiToday,
   toDateInputValue,
@@ -31,6 +35,7 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     model: 'M-1',
     status: '进行中',
     owner: '张三',
+    plan_start_date: '2026-12-01',
     plan_finish_date: '2026-12-31',
     actual_finish_date: null,
     risk_note: '',
@@ -60,6 +65,7 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
     owner_role: '岗位',
     owner_name: ownerName,
     status: '未开始',
+    plan_start_date: null,
     plan_date: null,
     actual_date: null,
   };
@@ -158,6 +164,7 @@ describe('status helpers', () => {
       'name',
       'owner',
       'status',
+      'plan_start_date',
       'plan_finish_date',
       'actual_finish_date',
       'risk_note',
@@ -190,6 +197,12 @@ describe('buildProjectPatch', () => {
     expect(buildProjectPatch('status', '停止')).toEqual({ patch: { status: '停止' } });
     expect(buildProjectPatch('plan_finish_date', '')).toEqual({
       patch: { plan_finish_date: null },
+    });
+    expect(buildProjectPatch('plan_start_date', '')).toEqual({
+      patch: { plan_start_date: null },
+    });
+    expect(buildProjectPatch('plan_start_date', '2026-12-05')).toEqual({
+      patch: { plan_start_date: '2026-12-05' },
     });
     expect(buildProjectPatch('actual_finish_date', '2026-12-30')).toEqual({
       patch: { actual_finish_date: '2026-12-30' },
@@ -227,6 +240,9 @@ describe('draft and save helpers', () => {
     });
     expect(buildProjectPatch('plan_finish_date', '2026-02-30')).toEqual({
       error: '计划完成日格式应为 YYYY-MM-DD',
+    });
+    expect(buildProjectPatch('plan_start_date', '2026-02-30')).toEqual({
+      error: '计划开始日格式应为 YYYY-MM-DD',
     });
   });
 
@@ -276,5 +292,58 @@ describe('ProjectDetailPage rendering', () => {
     );
     expect(html).toContain('加载中…');
     expect(html).toContain('返回');
+  });
+});
+
+describe('plan_start_date detail entry', () => {
+  it('drafts plan_start_date from project and patches it only when changed', () => {
+    const project = projectRow({ plan_start_date: '2026-12-01' });
+    expect(draftFromProject(project).plan_start_date).toBe('2026-12-01');
+    expect(draftFromProject(projectRow({ plan_start_date: null })).plan_start_date).toBe('');
+
+    const edited = { ...draftFromProject(project), plan_start_date: '2026-12-03' };
+    expect(changedProjectFields(project, edited)).toEqual(['plan_start_date']);
+    expect(buildDraftPatch(project, edited)).toEqual({
+      patch: { plan_start_date: '2026-12-03' },
+    });
+
+    const cleared = { ...draftFromProject(project), plan_start_date: '' };
+    expect(buildDraftPatch(project, cleared)).toEqual({
+      patch: { plan_start_date: null },
+    });
+  });
+
+  it('builds node plan_start_date patch with null clearing and date validation', () => {
+    expect(buildNodePlanPatch('2026-12-10')).toEqual({
+      patch: { plan_start_date: '2026-12-10' },
+    });
+    expect(buildNodePlanPatch('')).toEqual({ patch: { plan_start_date: null } });
+    expect(buildNodePlanPatch('   ')).toEqual({ patch: { plan_start_date: null } });
+    expect(buildNodePlanPatch('2026-02-30')).toEqual({
+      error: '计划开始日格式应为 YYYY-MM-DD',
+    });
+    expect(buildNodePlanPatch('2026/12/10')).toEqual({
+      error: '计划开始日格式应为 YYYY-MM-DD',
+    });
+  });
+
+  it('exposes node plan start column label, aria-label and empty display', () => {
+    expect(NODE_PLAN_LABEL).toBe('计划开始日');
+    expect(nodePlanAriaLabel(4)).toBe('节点 4 计划开始日');
+    expect(nodePlanDisplay(node(4, 'EVT'))).toBe('—');
+    expect(nodePlanDisplay({ ...node(4, 'EVT'), plan_start_date: '2026-12-10' })).toBe(
+      '2026-12-10',
+    );
+  });
+
+  it('renders custom back label while loading (from gantt)', () => {
+    const html = renderToStaticMarkup(
+      <ProjectDetailPage projectId={7} onBack={() => {}} backLabel="‹ 返回甘特图" />,
+    );
+    expect(html).toContain('‹ 返回甘特图');
+    expect(html).not.toContain('返回项目总表');
+
+    const defaultHtml = renderToStaticMarkup(<ProjectDetailPage projectId={7} onBack={() => {}} />);
+    expect(defaultHtml).toContain('‹ 返回项目总表');
   });
 });

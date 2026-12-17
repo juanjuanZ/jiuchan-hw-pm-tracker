@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ApiError, getProject, patchNodeOwner, patchProject } from '../api/client';
+import { ApiError, getProject, patchNode, patchNodeOwner, patchProject } from '../api/client';
 import type {
   ApiErrorBody,
+  NodePatch,
   NodeStatus,
   Phase,
   ProjectDetail,
@@ -17,6 +18,7 @@ export type ProjectFieldKey =
   | 'name'
   | 'owner'
   | 'status'
+  | 'plan_start_date'
   | 'plan_finish_date'
   | 'actual_finish_date'
   | 'risk_note'
@@ -47,6 +49,7 @@ const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
   { key: 'name', label: '项目名称' },
   { key: 'owner', label: '项目负责人' },
   { key: 'status', label: '项目状态' },
+  { key: 'plan_start_date', label: '计划开始日' },
   { key: 'plan_finish_date', label: '计划完成日' },
   { key: 'actual_finish_date', label: '实际完成日' },
   { key: 'risk_note', label: '风险备注' },
@@ -92,6 +95,7 @@ export function draftFromProject(project: ProjectRow): ProjectDraft {
     name: project.name ?? '',
     owner: project.owner === '—' ? '' : (project.owner ?? ''),
     status: project.status,
+    plan_start_date: toDateInputValue(project.plan_start_date),
     plan_finish_date: toDateInputValue(project.plan_finish_date),
     actual_finish_date: toDateInputValue(project.actual_finish_date),
     risk_note: project.risk_note ?? '',
@@ -143,12 +147,19 @@ export function buildProjectPatch(
   if (field === 'status') return { patch: { status: raw as ProjectStatus } };
   if (field === 'risk_note') return { patch: { risk_note: raw.trim() } };
   const dateLabel =
-    field === 'plan_finish_date' ? '计划完成日' : field === 'actual_finish_date' ? '实际完成日' : '下次跟进';
+    field === 'plan_start_date'
+      ? '计划开始日'
+      : field === 'plan_finish_date'
+        ? '计划完成日'
+        : field === 'actual_finish_date'
+          ? '实际完成日'
+          : '下次跟进';
   const trimmed = raw.trim();
   if (trimmed && !isValidIsoDate(trimmed)) {
     return { error: `${dateLabel}格式应为 YYYY-MM-DD` };
   }
   const date = fromDateInputValue(raw);
+  if (field === 'plan_start_date') return { patch: { plan_start_date: date } };
   if (field === 'plan_finish_date') return { patch: { plan_finish_date: date } };
   if (field === 'actual_finish_date') return { patch: { actual_finish_date: date } };
   return { patch: { next_follow_up: date } };
@@ -167,6 +178,24 @@ export function buildDraftPatch(
     Object.assign(patch, built.patch);
   }
   return { patch };
+}
+
+export const NODE_PLAN_LABEL = '计划开始日';
+
+export function nodePlanAriaLabel(nodeNo: number): string {
+  return `节点 ${nodeNo} 计划开始日`;
+}
+
+export function nodePlanDisplay(node: ProjectNode): string {
+  return displayText(node.plan_start_date);
+}
+
+export function buildNodePlanPatch(raw: string): { patch?: NodePatch; error?: string } {
+  const trimmed = raw.trim();
+  if (trimmed && !isValidIsoDate(trimmed)) {
+    return { error: '计划开始日格式应为 YYYY-MM-DD' };
+  }
+  return { patch: { plan_start_date: fromDateInputValue(raw) } };
 }
 
 function detailCode(body: ApiErrorBody): string | null {
@@ -285,10 +314,13 @@ export function isNodeOverdue(node: ProjectNode, today: string): boolean {
 export default function ProjectDetailPage({
   projectId,
   onBack,
+  backLabel,
 }: {
   projectId: number;
   onBack: () => void;
+  backLabel?: string;
 }) {
+  const backText = backLabel ?? '‹ 返回项目总表';
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -303,6 +335,12 @@ export default function ProjectDetailPage({
   const [nodeSaving, setNodeSaving] = useState<number | null>(null);
   const [nodeErrors, setNodeErrors] = useState<Record<number, string>>({});
   const nodeSettleRef = useRef(false);
+
+  const [nodePlanEditingNo, setNodePlanEditingNo] = useState<number | null>(null);
+  const [nodePlanValue, setNodePlanValue] = useState('');
+  const [nodePlanSaving, setNodePlanSaving] = useState<number | null>(null);
+  const [nodePlanErrors, setNodePlanErrors] = useState<Record<number, string>>({});
+  const nodePlanSettleRef = useRef(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -335,6 +373,10 @@ export default function ProjectDetailPage({
     setNodeEditValue('');
     setNodeSaving(null);
     setNodeErrors({});
+    setNodePlanEditingNo(null);
+    setNodePlanValue('');
+    setNodePlanSaving(null);
+    setNodePlanErrors({});
     getProject(projectId)
       .then((data) => {
         if (cancelled) return;
@@ -402,6 +444,9 @@ export default function ProjectDetailPage({
       setNodeEditingNo(null);
       setNodeEditValue('');
       setNodeErrors({});
+      setNodePlanEditingNo(null);
+      setNodePlanValue('');
+      setNodePlanErrors({});
       showToast(!wasStopped && updated.project.status === '停止' ? '已停止，状态变更已记录' : '已保存');
     } catch (err: unknown) {
       if (isConfirmRequired(err)) {
@@ -537,12 +582,84 @@ export default function ProjectDetailPage({
     }
   }
 
+  function startNodePlanEdit(node: ProjectNode) {
+    if (nodePlanSaving !== null || saving) return;
+    nodePlanSettleRef.current = false;
+    setNodePlanEditingNo(node.node_no);
+    setNodePlanValue(toDateInputValue(node.plan_start_date));
+    setNodePlanErrors((prev) => {
+      if (!(node.node_no in prev)) return prev;
+      const next = { ...prev };
+      delete next[node.node_no];
+      return next;
+    });
+  }
+
+  function cancelNodePlanEdit(nodeNo: number) {
+    nodePlanSettleRef.current = true;
+    setNodePlanEditingNo((prev) => (prev === nodeNo ? null : prev));
+    setNodePlanValue('');
+    setNodePlanErrors((prev) => {
+      if (!(nodeNo in prev)) return prev;
+      const next = { ...prev };
+      delete next[nodeNo];
+      return next;
+    });
+  }
+
+  async function saveNodePlan(node: ProjectNode) {
+    if (nodePlanSettleRef.current || nodePlanSaving !== null) return;
+    if (!detail || detail.project.status === '停止' || saving) return;
+    const nodeNo = node.node_no;
+    const built = buildNodePlanPatch(nodePlanValue);
+    if (built.error || !built.patch) {
+      setNodePlanErrors((prev) => ({ ...prev, [nodeNo]: built.error ?? '输入有误，请检查' }));
+      return;
+    }
+    const next = built.patch.plan_start_date ?? null;
+    const previous = toDateInputValue(node.plan_start_date) || null;
+    if (next === previous) {
+      cancelNodePlanEdit(nodeNo);
+      return;
+    }
+    nodePlanSettleRef.current = true;
+    setNodePlanSaving(nodeNo);
+    setNodePlanErrors((prev) => {
+      if (!(nodeNo in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[nodeNo];
+      return copy;
+    });
+    try {
+      const updated = await patchNode(projectId, nodeNo, built.patch);
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.map((item) =>
+                item.node_no === updated.node_no ? updated : item,
+              ),
+            }
+          : prev,
+      );
+      setNodePlanEditingNo(null);
+      setNodePlanValue('');
+      showToast('已保存');
+    } catch (err: unknown) {
+      setNodePlanEditingNo(null);
+      setNodePlanValue('');
+      setNodePlanErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
+    } finally {
+      setNodePlanSaving(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="project-detail view">
         <div className="d-top">
           <button type="button" className="back-btn" onClick={onBack}>
-            ‹ 返回项目总表
+            {backText}
           </button>
         </div>
         <p className="loading-text">加载中…</p>
@@ -555,7 +672,7 @@ export default function ProjectDetailPage({
       <div className="project-detail view">
         <div className="d-top">
           <button type="button" className="back-btn" onClick={onBack}>
-            ‹ 返回项目总表
+            {backText}
           </button>
         </div>
         <div className="state-box err" role="alert">
@@ -583,7 +700,7 @@ export default function ProjectDetailPage({
     <div className="project-detail view">
       <div className="d-top">
         <button type="button" className="back-btn" onClick={onBack}>
-          ‹ 返回项目总表
+          {backText}
         </button>
       </div>
 
@@ -654,6 +771,10 @@ export default function ProjectDetailPage({
               </div>
             </div>
             <div className="fld">
+              <span className="fld-k">{NODE_PLAN_LABEL}</span>
+              <div className="ro">{displayText(project.plan_start_date)}</div>
+            </div>
+            <div className="fld">
               <span className="fld-k">计划完成日</span>
               <div className="ro">{displayText(project.plan_finish_date)}</div>
             </div>
@@ -718,6 +839,18 @@ export default function ProjectDetailPage({
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="fld">
+              <label htmlFor="d-plan-start">{NODE_PLAN_LABEL}</label>
+              <input
+                id="d-plan-start"
+                type="text"
+                inputMode="numeric"
+                placeholder="YYYY-MM-DD"
+                value={currentDraft.plan_start_date}
+                disabled={saving}
+                onChange={(event) => updateDraftField('plan_start_date', event.target.value)}
+              />
             </div>
             <div className="fld">
               <label htmlFor="d-plan">计划完成日</label>
@@ -859,6 +992,7 @@ export default function ProjectDetailPage({
                   <col style={{ width: 110 }} />
                   <col style={{ width: 124 }} />
                   <col style={{ width: 124 }} />
+                  <col style={{ width: 124 }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -866,6 +1000,7 @@ export default function ProjectDetailPage({
                     <th>节点名称</th>
                     <th>节点负责人</th>
                     <th>状态</th>
+                    <th>{NODE_PLAN_LABEL}</th>
                     <th>计划完成日</th>
                     <th>实际完成日</th>
                   </tr>
@@ -873,8 +1008,11 @@ export default function ProjectDetailPage({
                 <tbody>
                   {group.nodes.map((node) => {
                     const isEditingNode = nodeEditingNo === node.node_no;
+                    const isEditingPlan = nodePlanEditingNo === node.node_no;
                     const ownerDisplay = nodeOwnerDisplay(node);
                     const nodeError = nodeErrors[node.node_no];
+                    const nodePlanError = nodePlanErrors[node.node_no];
+                    const planStartDisplay = nodePlanDisplay(node);
                     const overdue = isNodeOverdue(node, today);
                     return (
                       <tr className="node-row" key={node.node_no}>
@@ -930,6 +1068,49 @@ export default function ProjectDetailPage({
                           <span className={`nbadge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
                             {node.status}
                           </span>
+                        </td>
+                        <td className="n-plan-start-cell">
+                          {isEditingPlan ? (
+                            <input
+                              className="n-owner-input"
+                              type="date"
+                              aria-label={nodePlanAriaLabel(node.node_no)}
+                              value={nodePlanValue}
+                              autoFocus
+                              onChange={(event) => setNodePlanValue(event.target.value)}
+                              onBlur={() => void saveNodePlan(node)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  void saveNodePlan(node);
+                                } else if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  cancelNodePlanEdit(node.node_no);
+                                }
+                              }}
+                            />
+                          ) : stopped ? (
+                            <span className={node.plan_start_date ? 'n-date' : 'muted'}>
+                              {planStartDisplay}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="n-owner is-edit"
+                              title={planStartDisplay}
+                              aria-label={nodePlanAriaLabel(node.node_no)}
+                              disabled={nodePlanSaving !== null || nodeSaving !== null}
+                              onClick={() => startNodePlanEdit(node)}
+                            >
+                              <span className="n-owner-v">{planStartDisplay}</span>
+                            </button>
+                          )}
+                          {nodePlanError && (
+                            <span className="node-error" role="alert">
+                              {nodePlanError}
+                            </span>
+                          )}
                         </td>
                         <td>
                           {node.plan_date ? (

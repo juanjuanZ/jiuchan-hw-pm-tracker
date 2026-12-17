@@ -145,6 +145,14 @@ body.has-shell #main {
   margin-left: 200px;
 }
 
+.app-shell.is-sb-collapsed #sidebar {
+  display: none;
+}
+
+body.has-shell .app-shell.is-sb-collapsed #main {
+  margin-left: 0;
+}
+
 .main {
   min-width: 0;
   display: flex;
@@ -264,9 +272,51 @@ body.has-shell #main {
   height: 48px;
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 0 16px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
+}
+
+.sb-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sb-toggle svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.sb-toggle .sb-toggle-chev {
+  transform-origin: 12px 12px;
+  transition: transform 0.16s ease;
+}
+
+.is-sb-collapsed .sb-toggle-chev {
+  transform: rotate(180deg);
+}
+
+.sb-toggle:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  color: var(--brand);
+}
+
+.sb-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
 }
 
 .topbar-title {
