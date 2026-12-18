@@ -29,7 +29,7 @@ def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
 def test_health_reports_version_0_5_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.9.0"
+    assert resp.json()["version"] == "0.10.0"
 
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):

@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ApiError, getProject, listProjects } from '../api/client';
-import type { NodeStatus, ProjectStatus } from '../api/types';
+import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
+import { NodeEditDialog, nodeEditFormFromNode, submitNodeEdit } from './ProjectDetailPage';
+import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
   GT_LW_NARROW,
@@ -11,6 +13,7 @@ import {
   daysInMonth,
   formatNodeProgress,
   ganttDataRange,
+  ganttSelectionVisible,
   gtDate,
   gtDow,
   gtNodeOverdue,
@@ -22,7 +25,10 @@ import {
   initialGanttUi,
   loadGanttUi,
   isRunStatus,
+  nextUnfinishedNode,
   nodeBarClass,
+  nodeIdentity,
+  ownerDisplay,
   planFlag,
   projectBarClass,
   saveGanttUi,
@@ -31,7 +37,14 @@ import {
   visibleGanttGroups,
   visibleGanttProjects,
 } from './gantt/logic';
-import type { GanttProject, GanttScale, GanttView, GtPlacement } from './gantt/logic';
+import type {
+  GanttNode,
+  GanttProject,
+  GanttScale,
+  GanttSelection,
+  GanttView,
+  GtPlacement,
+} from './gantt/logic';
 import './GanttPage.css';
 
 const STATUS_CLASS: Record<ProjectStatus, string> = {
@@ -71,10 +84,12 @@ export function GanttBar({
   placement,
   cls,
   onOpen,
+  selected = false,
 }: {
   placement: GtPlacement | null;
   cls: string;
   onOpen?: () => void;
+  selected?: boolean;
 }) {
   if (!placement) return null;
   const handleClick = (event: { stopPropagation: () => void }) => {
@@ -85,7 +100,8 @@ export function GanttBar({
     return (
       <button
         type="button"
-        className={`gt-bar gt-jump ${cls}`}
+        className={`gt-bar gt-jump ${cls}${selected ? ' is-sel' : ''}`}
+        aria-pressed={selected || undefined}
         style={{ left: placement.left, width: placement.width }}
         onClick={handleClick}
       >
@@ -100,7 +116,8 @@ export function GanttBar({
   return (
     <button
       type="button"
-      className={`gt-mark gt-jump ${cls}`}
+      className={`gt-mark gt-jump ${cls}${selected ? ' is-sel' : ''}`}
+      aria-pressed={selected || undefined}
       style={{ left: placement.left }}
       onClick={handleClick}
     >
@@ -257,7 +274,9 @@ export function GanttRows({
   V,
   leftHidden = false,
   closedGroups = {},
-  onOpenProject,
+  selection = null,
+  onSelectProject,
+  onSelectNode,
   onToggleProject,
   onToggleGroup,
 }: {
@@ -268,7 +287,9 @@ export function GanttRows({
   V: GanttView;
   leftHidden?: boolean;
   closedGroups?: Record<string, boolean>;
-  onOpenProject: (projectId: number) => void;
+  selection?: GanttSelection | null;
+  onSelectProject: (projectId: number) => void;
+  onSelectNode: (projectId: number, seq: number) => void;
   onToggleProject: (projectId: number) => void;
   onToggleGroup?: (key: string) => void;
 }) {
@@ -286,6 +307,7 @@ export function GanttRows({
   const rows: ReactNode[] = [];
   visible.forEach((p, pi) => {
     const isOpen = !!open[p.id];
+    const pSelected = selection?.kind === 'project' && selection.id === p.id;
     const pcls = projectBarClass(p);
     const pAlert = p.lag > 0 && p.status !== '已完成' ? ' is-alert' : '';
     const pPlacement = gtPlacement(
@@ -298,9 +320,10 @@ export function GanttRows({
     rows.push(
       <div
         key={`p-${p.id}`}
-        className={`gt-row gt-prow${pAlert}`}
+        className={`gt-row gt-prow${pAlert}${pSelected ? ' is-sel' : ''}`}
         data-code={p.code}
-        onClick={() => onToggleProject(p.id)}
+        aria-selected={pSelected || undefined}
+        onClick={() => onSelectProject(p.id)}
       >
         <div className="gt-l">
           <span className="gt-c gt-c-arrow">
@@ -324,7 +347,7 @@ export function GanttRows({
               className="gt-name gt-jump"
               onClick={(event) => {
                 event.stopPropagation();
-                onOpenProject(p.id);
+                onSelectProject(p.id);
               }}
             >
               {p.name}
@@ -352,7 +375,12 @@ export function GanttRows({
           )}
         </div>
         <div className="gt-r">
-          <GanttBar placement={pPlacement} cls={pcls} onOpen={() => onOpenProject(p.id)} />
+          <GanttBar
+            placement={pPlacement}
+            cls={pcls}
+            selected={pSelected}
+            onOpen={() => onSelectProject(p.id)}
+          />
         </div>
       </div>,
     );
@@ -390,18 +418,23 @@ export function GanttRows({
         const nFill =
           n.status === '进行中' && n.nodeProgress != null ? n.nodeProgress : null;
         const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V, nFill);
+        const nSelected =
+          selection?.kind === 'node' &&
+          selection.projectId === p.id &&
+          selection.seq === n.seq;
         rows.push(
           <div
             key={`n-${p.id}-${n.seq}`}
-            className="gt-row gt-nrow"
+            className={`gt-row gt-nrow${nSelected ? ' is-sel' : ''}`}
             data-code={p.code}
             data-seq={n.seq}
             tabIndex={0}
-            onClick={() => onOpenProject(p.id)}
+            aria-selected={nSelected || undefined}
+            onClick={() => onSelectNode(p.id, n.seq)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                onOpenProject(p.id);
+                onSelectNode(p.id, n.seq);
               }
             }}
           >
@@ -431,7 +464,12 @@ export function GanttRows({
               )}
             </div>
             <div className="gt-r">
-              <GanttBar placement={nPlacement} cls={ncls} onOpen={() => onOpenProject(p.id)} />
+              <GanttBar
+                placement={nPlacement}
+                cls={ncls}
+                selected={nSelected}
+                onOpen={() => onSelectNode(p.id, n.seq)}
+              />
             </div>
           </div>,
         );
@@ -441,14 +479,280 @@ export function GanttRows({
   return <>{rows}</>;
 }
 
+const NODE_BADGE_CLASS: Record<NodeStatus, string> = {
+  已完成: 'st-done',
+  进行中: 'st-run',
+  未开始: 'st-follow',
+  不适用: 'st-stop',
+};
+
+function findSelected(
+  projects: GanttProject[],
+  selection: GanttSelection | null,
+): { project: GanttProject; node: GanttNode | null } | null {
+  if (!selection) return null;
+  if (selection.kind === 'project') {
+    const project = projects.find((p) => p.id === selection.id);
+    return project ? { project, node: null } : null;
+  }
+  const project = projects.find((p) => p.id === selection.projectId);
+  const node = project?.nodes.find((n) => n.seq === selection.seq) ?? null;
+  return project && node ? { project, node } : null;
+}
+
+function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
+  return {
+    node_no: node.seq,
+    name: node.name,
+    phase: node.phase,
+    owner_role: node.ownerRole,
+    owner_name: node.owner,
+    status: node.status,
+    plan_start_date: node.pstart || null,
+    plan_date: node.plan || null,
+    actual_date: node.actual || null,
+    node_progress: node.nodeProgress,
+  };
+}
+
+export function ganttNodeEditForm(node: GanttNode): NodeEditForm {
+  return nodeEditFormFromNode(ganttNodeToProjectNode(node));
+}
+
+export type GanttNodeEditResult =
+  | { ok: true; project: GanttProject }
+  | { ok: false; error: string };
+
+export async function saveGanttNodeEdit(
+  projectId: number,
+  seq: number,
+  form: NodeEditForm,
+): Promise<GanttNodeEditResult> {
+  const result = await submitNodeEdit(projectId, seq, form);
+  return result.ok
+    ? { ok: true, project: toGanttProject(result.detail.project, result.detail.nodes) }
+    : result;
+}
+
+export function applySavedGanttProject(
+  projects: GanttProject[],
+  updated: GanttProject,
+): GanttProject[] {
+  return projects.map((p) => (p.id === updated.id ? updated : p));
+}
+
+export function bindGanttEscape(
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
+  dialogOpen: boolean,
+  onClear: () => void,
+): () => void {
+  if (dialogOpen) return () => {};
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) onClear();
+  };
+  target.addEventListener('keydown', onKeyDown);
+  return () => target.removeEventListener('keydown', onKeyDown);
+}
+
+export function GanttQuickPanel({
+  projects,
+  selection,
+  onOpenProject,
+  onEditNode,
+  onToggle,
+}: {
+  projects: GanttProject[];
+  selection: GanttSelection | null;
+  onOpenProject: (projectId: number) => void;
+  onEditNode: (projectId: number, seq: number) => void;
+  onToggle: () => void;
+}) {
+  const target = findSelected(projects, selection);
+  const project = target?.project ?? null;
+  const node = target?.node ?? null;
+  const nextNode = project && !node ? nextUnfinishedNode(project.nodes) : null;
+  return (
+    <aside className="gt-panel" aria-label="速览">
+      <div className="gt-panel-hd">
+        <strong>速览</strong>
+        <button
+          type="button"
+          className="gt-panel-collapse"
+          aria-label="收起速览"
+          onClick={onToggle}
+        >
+          收起
+        </button>
+      </div>
+      {!project ? (
+        <div className="gt-panel-bd">
+          <ul className="gt-legend">
+            <li>
+              <i className="gt-sw gt-sw-idle" aria-hidden="true" />
+              未开始
+            </li>
+            <li>
+              <i className="gt-sw gt-sw-run" aria-hidden="true" />
+              进行中
+            </li>
+            <li>
+              <i className="gt-sw gt-sw-done" aria-hidden="true" />
+              已完成
+            </li>
+            <li>
+              <i className="gt-sw gt-sw-overdue" aria-hidden="true" />
+              超期
+            </li>
+            <li>
+              <i className="gt-sw gt-sw-today" aria-hidden="true" />
+              今天线
+            </li>
+          </ul>
+          <p className="gt-panel-hint">点左侧项目行或节点行查看速览</p>
+        </div>
+      ) : node ? (
+        <div className="gt-panel-bd gt-qp">
+          <div className="gt-qp-title">{project.name}</div>
+          <div className="gt-qp-sub">{nodeIdentity(node)}</div>
+          <dl className="gt-qp-list">
+            <div>
+              <dt>状态</dt>
+              <dd>
+                <span className={`badge ${NODE_BADGE_CLASS[node.status] ?? 'st-follow'}`}>
+                  {node.status}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>负责人</dt>
+              <dd>{ownerDisplay(node.owner, node.ownerRole)}</dd>
+            </div>
+            <div>
+              <dt>进度%</dt>
+              <dd>{formatNodeProgress(node)}</dd>
+            </div>
+            <div>
+              <dt>计划开始日</dt>
+              <dd>{node.pstart || '—'}</dd>
+            </div>
+            <div>
+              <dt>计划完成日</dt>
+              <dd>{node.plan || '—'}</dd>
+            </div>
+            <div>
+              <dt>实际完成日</dt>
+              <dd>{node.actual || '—'}</dd>
+            </div>
+          </dl>
+          <div className="gt-qp-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={project.status === '停止'}
+              onClick={() => onEditNode(project.id, node.seq)}
+            >
+              编辑节点
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onOpenProject(project.id)}
+            >
+              查看项目
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="gt-panel-bd gt-qp">
+          <div className="gt-qp-title">{project.name}</div>
+          <div className="gt-qp-sub">
+            {project.code} · {project.model || '—'}
+          </div>
+          <dl className="gt-qp-list">
+            <div>
+              <dt>状态</dt>
+              <dd>
+                <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+                  {project.status}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>当前阶段</dt>
+              <dd>{project.currentStage || '—'}</dd>
+            </div>
+            <div>
+              <dt>负责人</dt>
+              <dd>{ownerDisplay(project.owner, project.ownerRole)}</dd>
+            </div>
+            <div>
+              <dt>进度%</dt>
+              <dd>{project.progress}</dd>
+            </div>
+            <div>
+              <dt>滞后节点数</dt>
+              <dd>{project.lag}</dd>
+            </div>
+            <div>
+              <dt>计划开始日</dt>
+              <dd>{project.planStart || '—'}</dd>
+            </div>
+            <div>
+              <dt>计划完成日</dt>
+              <dd>{project.planEnd || '—'}</dd>
+            </div>
+            <div>
+              <dt>实际完成日</dt>
+              <dd>{project.actual || '—'}</dd>
+            </div>
+            {project.riskNote && (
+              <div>
+                <dt>风险备注</dt>
+                <dd>{project.riskNote}</dd>
+              </div>
+            )}
+            <div>
+              <dt>下一个未完成节点</dt>
+              <dd>
+                {nextNode
+                  ? `#${nextNode.seq} ${nextNode.name} · ${nextNode.plan || '—'}`
+                  : '全部完成'}
+              </dd>
+            </div>
+          </dl>
+          <div className="gt-qp-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onOpenProject(project.id)}
+            >
+              查看详情
+            </button>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+type NodeEditState = {
+  projectId: number;
+  node: GanttNode;
+  form: NodeEditForm;
+  error: string | null;
+  saving: boolean;
+};
+
 export function GanttBoard({
   projects,
   today,
   onOpenProject,
+  onProjectSaved,
 }: {
   projects: GanttProject[];
   today: string;
   onOpenProject: (projectId: number) => void;
+  onProjectSaved?: (project: GanttProject) => void;
 }) {
   const [ui, dispatch] = useReducer(ganttUiReducer, today, (t) =>
     initialGanttUi(t, loadGanttUi()),
@@ -456,11 +760,18 @@ export function GanttBoard({
   useEffect(() => {
     saveGanttUi(ui);
   }, [ui]);
-  const { scale, anchor, open, closedGroups, leftHidden, hideDone } = ui;
+  const { scale, anchor, open, closedGroups, leftHidden, hideDone, panelOpen, selection } = ui;
   const [scrollWidth, setScrollWidth] = useState(0);
+  const [edit, setEdit] = useState<NodeEditState | null>(null);
+  const editOpen = edit !== null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
   const toggleGroup = (key: string) => dispatch({ type: 'group', key });
+  const selectProject = (id: number) => dispatch({ type: 'selectProject', id });
+  const selectNode = (projectId: number, seq: number) =>
+    dispatch({ type: 'selectNode', projectId, seq });
+  const visibleSelection =
+    selection && ganttSelectionVisible(projects, ui, selection) ? selection : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -472,6 +783,42 @@ export function GanttBoard({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (selection && !ganttSelectionVisible(projects, ui, selection)) {
+      dispatch({ type: 'clearSelection' });
+    }
+  }, [projects, ui, selection]);
+
+  useEffect(
+    () => bindGanttEscape(window, editOpen, () => dispatch({ type: 'clearSelection' })),
+    [editOpen],
+  );
+
+  const openEditNode = (projectId: number, seq: number) => {
+    const target = findSelected(projects, { kind: 'node', projectId, seq });
+    if (!target || !target.node || target.project.status === '停止') return;
+    setEdit({
+      projectId,
+      node: target.node,
+      form: ganttNodeEditForm(target.node),
+      error: null,
+      saving: false,
+    });
+  };
+
+  const saveEdit = async () => {
+    if (!edit || edit.saving) return;
+    const current = edit;
+    setEdit({ ...current, saving: true, error: null });
+    const result = await saveGanttNodeEdit(current.projectId, current.node.seq, current.form);
+    if (result.ok) {
+      onProjectSaved?.(result.project);
+      setEdit(null);
+    } else {
+      setEdit((cur) => (cur ? { ...cur, saving: false, error: result.error } : cur));
+    }
+  };
 
   const dataRange = ganttDataRange(projects, hideDone);
   const baseV = gtView(scale, anchor ?? dataRange.first ?? today, dataRange.last);
@@ -600,7 +947,8 @@ export function GanttBoard({
           </span>
         </div>
       </div>
-      <div id="gt-scroll" className="gt-scroll" ref={scrollRef}>
+      <div className="gt-body">
+        <div id="gt-scroll" className="gt-scroll" ref={scrollRef}>
         <div
           id="gt-grid"
           className={`gt-grid${leftHidden ? ' is-lhide' : ''}`}
@@ -640,13 +988,52 @@ export function GanttBoard({
               V={V}
               leftHidden={leftHidden}
               closedGroups={closedGroups}
-              onOpenProject={onOpenProject}
+              selection={visibleSelection}
+              onSelectProject={selectProject}
+              onSelectNode={selectNode}
               onToggleProject={toggleProject}
               onToggleGroup={toggleGroup}
             />
           </div>
         </div>
       </div>
+      {panelOpen ? (
+        <GanttQuickPanel
+          projects={projects}
+          selection={visibleSelection}
+          onOpenProject={onOpenProject}
+          onEditNode={openEditNode}
+          onToggle={() => dispatch({ type: 'panel' })}
+        />
+      ) : (
+        <button
+          type="button"
+          className="gt-panel-open"
+          aria-label="展开速览"
+          onClick={() => dispatch({ type: 'panel' })}
+        >
+          速览
+        </button>
+      )}
+      </div>
+      {edit && (
+        <NodeEditDialog
+          node={{
+            node_no: edit.node.seq,
+            name: edit.node.name,
+            phase: edit.node.phase,
+            owner_role: edit.node.ownerRole,
+          }}
+          form={edit.form}
+          error={edit.error}
+          saving={edit.saving}
+          onChange={(form) =>
+            setEdit((cur) => (cur ? { ...cur, form, error: null } : cur))
+          }
+          onCancel={() => setEdit((cur) => (cur && !cur.saving ? null : cur))}
+          onSave={() => void saveEdit()}
+        />
+      )}
     </div>
   );
 }
@@ -716,7 +1103,14 @@ export default function GanttPage({
           <p className="state-sub">导入项目总览后，这里会显示计划时间轴。</p>
         </div>
       ) : (
-        <GanttBoard projects={projects} today={today} onOpenProject={onOpenProject} />
+        <GanttBoard
+          projects={projects}
+          today={today}
+          onOpenProject={onOpenProject}
+          onProjectSaved={(updated) =>
+            setProjects((prev) => applySavedGanttProject(prev, updated))
+          }
+        />
       )}
     </div>
   );

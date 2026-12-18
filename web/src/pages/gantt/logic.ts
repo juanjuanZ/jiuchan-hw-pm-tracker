@@ -1,4 +1,11 @@
-import type { NodeStatus, ProjectNode, ProjectRow, ProjectStatus } from '../../api/types';
+import type {
+  CurrentStage,
+  NodeStatus,
+  Phase,
+  ProjectNode,
+  ProjectRow,
+  ProjectStatus,
+} from '../../api/types';
 
 export type GanttScale = 'month' | 'quarter' | 'year';
 
@@ -6,6 +13,7 @@ export const DUE_SOON_DAYS = 7;
 export const GT_LW = 480;
 export const GT_LW_NARROW = 220;
 export const GT_DW = 30;
+export const GT_PANEL_W = 280;
 export const GT_WD = ['日', '一', '二', '三', '四', '五', '六'];
 
 export const GANTT_STAGES = [
@@ -19,7 +27,9 @@ export type GanttStage = (typeof GANTT_STAGES)[number];
 export type GanttNode = {
   seq: number;
   name: string;
+  phase: Phase;
   owner: string;
+  ownerRole: string;
   status: NodeStatus;
   plan: string;
   actual: string;
@@ -31,7 +41,12 @@ export type GanttProject = {
   id: number;
   code: string;
   name: string;
+  model: string;
   status: ProjectStatus;
+  owner: string;
+  ownerRole: string;
+  currentStage: CurrentStage;
+  riskNote: string;
   planStart: string;
   planEnd: string;
   actual: string;
@@ -77,7 +92,9 @@ export function toGanttNode(node: ProjectNode): GanttNode {
   return {
     seq: node.node_no,
     name: node.name,
+    phase: node.phase,
     owner: (node.owner_name ?? '').trim(),
+    ownerRole: node.owner_role,
     status: node.status,
     plan: node.plan_date ?? '',
     actual: node.actual_date ?? '',
@@ -91,7 +108,12 @@ export function toGanttProject(row: ProjectRow, nodes: ProjectNode[]): GanttProj
     id: row.id,
     code: row.project_no,
     name: row.name,
+    model: row.model ?? '',
     status: row.status,
+    owner: (row.owner ?? '').trim(),
+    ownerRole: row.owner_role ?? '',
+    currentStage: row.current_stage,
+    riskNote: (row.risk_note ?? '').trim(),
     planStart: row.plan_start_date ?? '',
     planEnd: row.plan_finish_date ?? '',
     actual: row.actual_finish_date ?? '',
@@ -100,6 +122,24 @@ export function toGanttProject(row: ProjectRow, nodes: ProjectNode[]): GanttProj
     lag: row.lagging_nodes,
     nodes: nodes.map(toGanttNode).sort((a, b) => a.seq - b.seq),
   };
+}
+
+export function ownerDisplay(owner: string, role: string): string {
+  const name = (owner ?? '').trim();
+  if (!name || name === '—') return '—';
+  return `${name} · ${role || '产品经理'}`;
+}
+
+export function nodeIdentity(node: Pick<GanttNode, 'seq' | 'name' | 'phase' | 'ownerRole'>): string {
+  return `#${node.seq} ${node.name} · ${node.phase} · ${node.ownerRole || '产品经理'}`;
+}
+
+export function nextUnfinishedNode(nodes: GanttNode[]): GanttNode | null {
+  return (
+    [...nodes]
+      .sort((a, b) => a.seq - b.seq)
+      .find((n) => n.status !== '已完成' && n.status !== '不适用') ?? null
+  );
 }
 
 export function formatNodeProgress(
@@ -194,6 +234,10 @@ export function ganttDataRange(projects: GanttProject[], hideDone: boolean): Gan
   return { first, last };
 }
 
+export type GanttSelection =
+  | { kind: 'project'; id: number }
+  | { kind: 'node'; projectId: number; seq: number };
+
 export type GanttUiState = {
   scale: GanttScale;
   anchor: string | null;
@@ -201,6 +245,8 @@ export type GanttUiState = {
   closedGroups: Record<string, boolean>;
   leftHidden: boolean;
   hideDone: boolean;
+  panelOpen: boolean;
+  selection: GanttSelection | null;
 };
 
 export type GanttUiAction =
@@ -210,9 +256,24 @@ export type GanttUiAction =
   | { type: 'left' }
   | { type: 'hideDone'; checked: boolean }
   | { type: 'project'; id: number }
-  | { type: 'group'; key: string };
+  | { type: 'group'; key: string }
+  | { type: 'panel' }
+  | { type: 'selectProject'; id: number }
+  | { type: 'selectNode'; projectId: number; seq: number }
+  | { type: 'clearSelection' };
 
-export function initGanttUi(today: string): GanttUiState {
+export function defaultPanelOpen(windowWidth: number): boolean {
+  return windowWidth >= 1200;
+}
+
+function windowWidth(): number {
+  return typeof window === 'undefined' ? 1200 : window.innerWidth;
+}
+
+export function initGanttUi(
+  today: string,
+  panelOpen: boolean = defaultPanelOpen(windowWidth()),
+): GanttUiState {
   return {
     scale: 'month',
     anchor: null,
@@ -220,16 +281,26 @@ export function initGanttUi(today: string): GanttUiState {
     closedGroups: {},
     leftHidden: false,
     hideDone: false,
+    panelOpen,
+    selection: null,
   };
 }
 
 let savedGanttUi: GanttUiState | null = null;
+
+function cloneSelection(selection: GanttSelection | null): GanttSelection | null {
+  if (!selection) return null;
+  return selection.kind === 'project'
+    ? { kind: 'project', id: selection.id }
+    : { kind: 'node', projectId: selection.projectId, seq: selection.seq };
+}
 
 export function saveGanttUi(state: GanttUiState): void {
   savedGanttUi = {
     ...state,
     open: { ...state.open },
     closedGroups: { ...state.closedGroups },
+    selection: cloneSelection(state.selection),
   };
 }
 
@@ -239,6 +310,7 @@ export function loadGanttUi(): GanttUiState | null {
         ...savedGanttUi,
         open: { ...savedGanttUi.open },
         closedGroups: { ...savedGanttUi.closedGroups },
+        selection: cloneSelection(savedGanttUi.selection),
       }
     : null;
 }
@@ -259,16 +331,36 @@ function isIsoDate(value: unknown): value is string {
   );
 }
 
+function isGanttSelection(value: unknown): value is GanttSelection | null {
+  if (value === null) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  if (v.kind === 'project') return typeof v.id === 'number' && Number.isFinite(v.id);
+  if (v.kind === 'node') {
+    return (
+      typeof v.projectId === 'number' &&
+      Number.isFinite(v.projectId) &&
+      typeof v.seq === 'number' &&
+      Number.isFinite(v.seq)
+    );
+  }
+  return false;
+}
+
 export function initialGanttUi(today: string, saved: unknown): GanttUiState {
   if (!saved || typeof saved !== 'object') return initGanttUi(today);
   const s = saved as Record<string, unknown>;
   const { scale, anchor, open, closedGroups, leftHidden, hideDone } = s;
   const groups = closedGroups === undefined ? {} : closedGroups;
+  const panelOpen = s.panelOpen === undefined ? defaultPanelOpen(windowWidth()) : s.panelOpen;
+  const selection = s.selection === undefined ? null : s.selection;
   if (
     !isGanttScale(scale) ||
     (anchor !== null && !isIsoDate(anchor)) ||
     typeof leftHidden !== 'boolean' ||
     typeof hideDone !== 'boolean' ||
+    typeof panelOpen !== 'boolean' ||
+    !isGanttSelection(selection) ||
     !open ||
     typeof open !== 'object' ||
     Array.isArray(open) ||
@@ -287,6 +379,8 @@ export function initialGanttUi(today: string, saved: unknown): GanttUiState {
     closedGroups: { ...(groups as Record<string, boolean>) },
     leftHidden,
     hideDone,
+    panelOpen,
+    selection: cloneSelection(selection),
   };
 }
 
@@ -312,7 +406,48 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
           [action.key]: !state.closedGroups[action.key],
         },
       };
+    case 'panel':
+      return { ...state, panelOpen: !state.panelOpen };
+    case 'selectProject':
+      return {
+        ...state,
+        selection:
+          state.selection?.kind === 'project' && state.selection.id === action.id
+            ? null
+            : { kind: 'project', id: action.id },
+      };
+    case 'selectNode':
+      return {
+        ...state,
+        selection:
+          state.selection?.kind === 'node' &&
+          state.selection.projectId === action.projectId &&
+          state.selection.seq === action.seq
+            ? null
+            : { kind: 'node', projectId: action.projectId, seq: action.seq },
+      };
+    case 'clearSelection':
+      return state.selection === null ? state : { ...state, selection: null };
   }
+}
+
+export function ganttSelectionVisible(
+  projects: GanttProject[],
+  ui: Pick<GanttUiState, 'open' | 'closedGroups' | 'hideDone'>,
+  selection: GanttSelection | null,
+): boolean {
+  if (!selection) return false;
+  const visible = visibleGanttProjects(projects, ui.hideDone);
+  if (selection.kind === 'project') {
+    return visible.some((p) => p.id === selection.id);
+  }
+  const project = visible.find((p) => p.id === selection.projectId);
+  if (!project || !ui.open[project.id]) return false;
+  return visibleGanttGroups(project.nodes, ui.hideDone).some(
+    ({ stage, nodes }) =>
+      !ui.closedGroups[`${project.id}:${stage.key}`] &&
+      nodes.some((n) => n.seq === selection.seq),
+  );
 }
 
 export type GanttView = {
@@ -380,7 +515,7 @@ export function ganttViewForWidth(
   scrollWidth: number,
 ): GanttView {
   const avail = scrollWidth - (leftHidden ? GT_LW_NARROW : GT_LW);
-  return leftHidden && avail > baseV.gw
+  return scrollWidth > 0 && avail > baseV.gw
     ? { ...baseV, px: avail / baseV.span, gw: avail }
     : baseV;
 }

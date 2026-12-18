@@ -1,17 +1,27 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectNode, ProjectRow } from '../api/types';
 import GanttPage, {
   GanttBar,
   GanttBoard,
   GanttDateCell,
+  GanttQuickPanel,
   GanttRows,
+  bindGanttEscape,
   ganttErrorMessage,
 } from './GanttPage';
+import { NodeEditDialog } from './ProjectDetailPage';
+import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
   GT_LW_NARROW,
+  GT_PANEL_W,
+  defaultPanelOpen,
+  ganttSelectionVisible,
+  nextUnfinishedNode,
+  nodeIdentity,
+  ownerDisplay,
   GANTT_STAGES,
   clearGanttUi,
   ganttDataRange,
@@ -44,7 +54,12 @@ function makeProject(overrides: Partial<GanttProject> = {}): GanttProject {
     id: 1,
     code: 'P-001',
     name: '项目A',
+    model: 'M-1',
     status: '进行中',
+    owner: '张三',
+    ownerRole: '产品经理',
+    currentStage: 'EVT',
+    riskNote: '',
     planStart: '2026-12-05',
     planEnd: '2026-12-20',
     actual: '',
@@ -60,7 +75,9 @@ function makeNode(overrides: Partial<GanttNode> = {}): GanttNode {
   return {
     seq: 1,
     name: '节点',
+    phase: '立项',
     owner: '',
+    ownerRole: '产品经理',
     status: '未开始',
     plan: '',
     actual: '',
@@ -595,7 +612,8 @@ describe('隐藏已完成开关', () => {
         hideDone={false}
         today={today}
         V={gtView('month', '2026-12-01')}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -617,7 +635,8 @@ describe('隐藏已完成开关', () => {
         hideDone
         today={today}
         V={V}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -645,7 +664,8 @@ describe('隐藏已完成开关', () => {
         hideDone={false}
         today={today}
         V={V}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -717,7 +737,8 @@ describe('隐藏已完成开关', () => {
         hideDone
         today={today}
         V={gtView('month', '2026-12-01')}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -788,7 +809,8 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
         hideDone={false}
         today={today}
         V={V}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -824,7 +846,8 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
         hideDone={false}
         today={today}
         V={V}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -853,7 +876,8 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
           hideDone={false}
           today={today}
           V={V}
-          onOpenProject={() => undefined}
+          onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
           onToggleProject={() => undefined}
         />,
       );
@@ -1155,6 +1179,8 @@ describe('甘特返回保留状态', () => {
     closedGroups: { '1:dvt': true },
     leftHidden: true,
     hideDone: true,
+    panelOpen: false,
+    selection: { kind: 'project' as const, id: 1 },
   };
 
   it('无快照时等同初次进入默认', () => {
@@ -1198,6 +1224,14 @@ describe('甘特返回保留状态', () => {
     expect(initialGanttUi(today, { ...saved, closedGroups: { '1:evt': 'yes' } })).toEqual(
       fallback,
     );
+    expect(initialGanttUi(today, { ...saved, panelOpen: 'yes' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, selection: { kind: 'node', id: 1 } })).toEqual(
+      fallback,
+    );
+    expect(initialGanttUi(today, { ...saved, selection: { kind: 'project', id: '1' } })).toEqual(
+      fallback,
+    );
+    expect(initialGanttUi(today, { ...saved, selection: [] })).toEqual(fallback);
     const oldShape = {
       scale: 'quarter',
       ganttMonth: '2027-03',
@@ -1217,6 +1251,8 @@ describe('甘特返回保留状态', () => {
     loaded!.closedGroups['1:dvt'] = false;
     expect(loadGanttUi()!.open[1]).toBe(true);
     expect(loadGanttUi()!.closedGroups['1:dvt']).toBe(true);
+    expect(loaded!.panelOpen).toBe(false);
+    expect(loaded!.selection).toEqual({ kind: 'project', id: 1 });
     clearGanttUi();
     expect(loadGanttUi()).toBeNull();
   });
@@ -1237,6 +1273,8 @@ describe('甘特返回保留状态', () => {
     expect(html).not.toContain('data-code="P-002"');
     expect(html).toContain('aria-label="收起 项目A 节点"');
     expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-label="展开速览"');
+    expect(html).not.toContain('class="gt-panel"');
   });
 
   it('清空快照后（新会话）保持初次进入默认', () => {
@@ -1325,15 +1363,38 @@ describe('左表收起窄左表', () => {
     expect((narrowW - GT_LW_NARROW) / narrowW).toBeGreaterThan((fullW - GT_LW) / fullW);
   });
 
-  it('ganttViewForWidth：时间轴可视宽＝容器宽−左表宽，宽容器拉满、窄容器保持滚动', () => {
+  it('ganttViewForWidth：时间轴可用宽＝滚动容器宽−左表宽，宽则拉伸铺满、窄则保持最小列宽并横向滚动', () => {
     const baseV = gtView('month', '2026-12-01');
     expect(baseV.gw).toBe(930);
-    const wide = ganttViewForWidth(baseV, true, 1440);
-    expect(wide.gw).toBe(1440 - GT_LW_NARROW);
-    expect(wide.px).toBeCloseTo((1440 - GT_LW_NARROW) / baseV.span);
-    expect(GT_LW_NARROW + wide.gw).toBe(1440);
-    expect(ganttViewForWidth(baseV, true, 880)).toEqual(baseV);
-    expect(ganttViewForWidth(baseV, false, 1440)).toEqual(baseV);
+    expect(baseV.px).toBe(30);
+    for (const leftHidden of [false, true]) {
+      for (const panelOpen of [false, true]) {
+        const scrollW = 1440 - (panelOpen ? GT_PANEL_W + 8 : 0);
+        const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
+        const V = ganttViewForWidth(baseV, leftHidden, scrollW);
+        const avail = scrollW - leftW;
+        expect(V.gw).toBeGreaterThanOrEqual(baseV.gw);
+        expect(leftW + V.gw).toBeGreaterThanOrEqual(scrollW);
+        if (avail > baseV.gw) {
+          expect(V.gw).toBe(avail);
+          expect(V.px).toBeCloseTo(avail / baseV.span);
+          expect(leftW + V.gw).toBe(scrollW);
+        } else {
+          expect(V).toEqual(baseV);
+          expect(leftW + V.gw).toBeGreaterThan(scrollW);
+        }
+      }
+    }
+    for (const leftHidden of [false, true]) {
+      for (const panelOpen of [false, true]) {
+        const scrollW = 880 - (panelOpen ? GT_PANEL_W + 8 : 0);
+        const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
+        const V = ganttViewForWidth(baseV, leftHidden, scrollW);
+        expect(V).toEqual(baseV);
+        expect(V.px).toBe(30);
+        expect(leftW + V.gw).toBeGreaterThan(scrollW);
+      }
+    }
   });
 
   it('窄态表头、项目行、节点行列序一致：箭头→序号→名称', () => {
@@ -1345,7 +1406,8 @@ describe('左表收起窄左表', () => {
         today={today}
         V={V12}
         leftHidden
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
       />,
     );
@@ -1435,7 +1497,8 @@ describe('甘特分组标题收起/展开（G13）', () => {
         today={today}
         V={V}
         closedGroups={closedGroups}
-        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
         onToggleProject={() => undefined}
         onToggleGroup={() => undefined}
       />,
@@ -1549,7 +1612,12 @@ describe('甘特分组标题收起/展开（G13）', () => {
       hideDone: false,
     };
     const restored = initialGanttUi(today, legacy);
-    expect(restored).toEqual({ ...legacy, closedGroups: {} });
+    expect(restored).toEqual({
+      ...legacy,
+      closedGroups: {},
+      panelOpen: true,
+      selection: null,
+    });
     saveGanttUi(restored);
     const html = renderToStaticMarkup(
       <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
@@ -1592,5 +1660,649 @@ describe('甘特分组标题收起/展开（G13）', () => {
     }
     expect(closed).toContain('<span class="gt-c gt-c-pg num">50%</span>');
     expect(closed).toContain('<span class="gt-c gt-c-pg num">80%</span>');
+  });
+});
+
+type GanttEl = { type?: unknown; props?: Record<string, any> };
+
+function collectGantt(node: unknown, out: GanttEl[] = []): GanttEl[] {
+  if (Array.isArray(node)) {
+    node.forEach((child) => collectGantt(child, out));
+    return out;
+  }
+  if (node && typeof node === 'object' && 'props' in (node as GanttEl)) {
+    const el = node as GanttEl;
+    out.push(el);
+    collectGantt(el.props?.children, out);
+  }
+  return out;
+}
+
+function ganttText(node: unknown): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(ganttText).join('');
+  if (typeof node === 'object' && 'props' in (node as GanttEl)) {
+    return ganttText((node as GanttEl).props?.children);
+  }
+  return '';
+}
+
+function findButton(els: GanttEl[], label: string): GanttEl {
+  const found = els.find(
+    (el) => el.type === 'button' && ganttText(el.props?.children).trim() === label,
+  );
+  expect(found, `button ${label}`).toBeTruthy();
+  return found!;
+}
+
+function panelFixture(): GanttProject[] {
+  return [
+    makeProject({
+      id: 1,
+      code: 'DEMO-001',
+      name: '示例项目',
+      model: 'M-9',
+      status: '进行中',
+      owner: '王工',
+      ownerRole: '结构工程师',
+      currentStage: 'EVT',
+      riskNote: '模具延期',
+      planStart: '2026-12-05',
+      planEnd: '2026-12-20',
+      actual: '2026-12-15',
+      progress: '40%',
+      progressPct: 40,
+      lag: 2,
+      nodes: [
+        makeNode({ seq: 1, name: '立项完成', phase: '立项', status: '已完成', plan: '2026-12-03' }),
+        makeNode({
+          seq: 4,
+          name: '结构设计',
+          phase: 'EVT',
+          owner: '李工',
+          ownerRole: '结构工程师',
+          status: '进行中',
+          nodeProgress: 35,
+          pstart: '2026-12-01',
+          plan: '2026-12-22',
+        }),
+      ],
+    }),
+  ];
+}
+
+describe('速览面板：未选中与项目/节点选中', () => {
+  afterEach(() => {
+    clearGanttUi();
+    vi.unstubAllGlobals();
+  });
+
+  it('ownerDisplay / nodeIdentity / nextUnfinishedNode 口径', () => {
+    expect(ownerDisplay('王工', '结构工程师')).toBe('王工 · 结构工程师');
+    expect(ownerDisplay('', '结构工程师')).toBe('—');
+    expect(ownerDisplay('—', '结构工程师')).toBe('—');
+    expect(ownerDisplay('  ', '结构工程师')).toBe('—');
+    expect(nodeIdentity(makeNode({ seq: 4, name: '结构设计', phase: 'EVT', ownerRole: '结构工程师' }))).toBe(
+      '#4 结构设计 · EVT · 结构工程师',
+    );
+    const nodes = [
+      makeNode({ seq: 4, name: '首未完成', status: '进行中', plan: '2026-12-22' }),
+      makeNode({ seq: 1, name: '已完成', status: '已完成' }),
+      makeNode({ seq: 2, name: '不适用', status: '不适用' }),
+      makeNode({ seq: 3, name: '待开始', status: '未开始' }),
+    ];
+    expect(nextUnfinishedNode(nodes)?.name).toBe('待开始');
+    expect(nextUnfinishedNode([makeNode({ status: '已完成' }), makeNode({ status: '不适用' })])).toBeNull();
+  });
+
+  it('未选中：标题、收起按钮、图例五类与提示', () => {
+    const tree = GanttQuickPanel({
+      projects: panelFixture(),
+      selection: null,
+      onOpenProject: () => undefined,
+      onEditNode: () => undefined,
+      onToggle: () => undefined,
+    });
+    const els = collectGantt(tree);
+    expect(els.find((e) => e.type === 'aside')?.props?.className).toBe('gt-panel');
+    expect(ganttText(tree)).toContain('速览');
+    const labels = els
+      .filter((e) => e.type === 'li' && ganttText(e).trim() !== '')
+      .map((e) => ganttText(e).trim());
+    expect(labels).toEqual(['未开始', '进行中', '已完成', '超期', '今天线']);
+    const sw = els.filter((e) => e.type === 'i').map((e) => e.props?.className);
+    expect(sw).toEqual([
+      'gt-sw gt-sw-idle',
+      'gt-sw gt-sw-run',
+      'gt-sw gt-sw-done',
+      'gt-sw gt-sw-overdue',
+      'gt-sw gt-sw-today',
+    ]);
+    expect(ganttText(tree)).toContain('点左侧项目行或节点行查看速览');
+    expect(els.some((e) => e.props?.['aria-label'] === '收起速览')).toBe(true);
+    expect(ganttText(tree)).not.toContain('查看详情');
+  });
+
+  it('选中项目：名称/编号型号/状态/阶段/负责人/进度/滞后/三日期/风险备注/下一未完成节点/查看详情', () => {
+    const onOpenProject = vi.fn();
+    const tree = GanttQuickPanel({
+      projects: panelFixture(),
+      selection: { kind: 'project', id: 1 },
+      onOpenProject,
+      onEditNode: () => undefined,
+      onToggle: () => undefined,
+    });
+    const els = collectGantt(tree);
+    expect(ganttText(els.find((e) => e.props?.className === 'gt-qp-title'))).toBe('示例项目');
+    expect(ganttText(els.find((e) => e.props?.className === 'gt-qp-sub'))).toBe('DEMO-001 · M-9');
+    const dts = els.filter((e) => e.type === 'dt').map((e) => ganttText(e));
+    const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
+    expect(dts).toEqual([
+      '状态',
+      '当前阶段',
+      '负责人',
+      '进度%',
+      '滞后节点数',
+      '计划开始日',
+      '计划完成日',
+      '实际完成日',
+      '风险备注',
+      '下一个未完成节点',
+    ]);
+    expect(dds).toEqual([
+      '进行中',
+      'EVT',
+      '王工 · 结构工程师',
+      '40%',
+      '2',
+      '2026-12-05',
+      '2026-12-20',
+      '2026-12-15',
+      '模具延期',
+      '#4 结构设计 · 2026-12-22',
+    ]);
+    const detail = findButton(els, '查看详情');
+    detail.props?.onClick();
+    expect(onOpenProject).toHaveBeenCalledWith(1);
+  });
+
+  it('选中项目：无风险备注不显示该项、空实际完成日与空负责人显示 —、全完成显示全部完成', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        model: '',
+        owner: '',
+        ownerRole: '结构工程师',
+        riskNote: '',
+        actual: '',
+        planStart: '',
+        planEnd: '',
+        progress: '—',
+        progressPct: null,
+        lag: 0,
+        nodes: [
+          makeNode({ seq: 1, status: '已完成' }),
+          makeNode({ seq: 2, status: '不适用' }),
+        ],
+      }),
+    ];
+    const tree = GanttQuickPanel({
+      projects,
+      selection: { kind: 'project', id: 1 },
+      onOpenProject: () => undefined,
+      onEditNode: () => undefined,
+      onToggle: () => undefined,
+    });
+    const els = collectGantt(tree);
+    expect(ganttText(els.find((e) => e.props?.className === 'gt-qp-sub'))).toBe('P-001 · —');
+    const dts = els.filter((e) => e.type === 'dt').map((e) => ganttText(e));
+    const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
+    expect(dts).not.toContain('风险备注');
+    expect(dts).toContain('下一个未完成节点');
+    const ownerIdx = dts.indexOf('负责人');
+    expect(dds[ownerIdx]).toBe('—');
+    expect(dds.join('|')).not.toContain('— ·');
+    expect(dds[dts.indexOf('实际完成日')]).toBe('—');
+    expect(dds[dts.indexOf('下一个未完成节点')]).toBe('全部完成');
+  });
+
+  it('选中节点：项目名、节点身份（含当前岗位）、状态、负责人、进度%、三日期与操作按钮', () => {
+    const onOpenProject = vi.fn();
+    const onEditNode = vi.fn();
+    const tree = GanttQuickPanel({
+      projects: panelFixture(),
+      selection: { kind: 'node', projectId: 1, seq: 4 },
+      onOpenProject,
+      onEditNode,
+      onToggle: () => undefined,
+    });
+    const els = collectGantt(tree);
+    expect(ganttText(els.find((e) => e.props?.className === 'gt-qp-title'))).toBe('示例项目');
+    expect(ganttText(els.find((e) => e.props?.className === 'gt-qp-sub'))).toBe(
+      '#4 结构设计 · EVT · 结构工程师',
+    );
+    const dts = els.filter((e) => e.type === 'dt').map((e) => ganttText(e));
+    const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
+    expect(dts).toEqual(['状态', '负责人', '进度%', '计划开始日', '计划完成日', '实际完成日']);
+    expect(dds).toEqual(['进行中', '李工 · 结构工程师', '35%', '2026-12-01', '2026-12-22', '—']);
+    const edit = findButton(els, '编辑节点');
+    expect(edit.props?.disabled).toBe(false);
+    edit.props?.onClick();
+    expect(onEditNode).toHaveBeenCalledWith(1, 4);
+    const view = findButton(els, '查看项目');
+    view.props?.onClick();
+    expect(onOpenProject).toHaveBeenCalledWith(1);
+  });
+
+  it('选中节点：空负责人/空进度/空日期显示 —，停止项目编辑节点只读禁用', () => {
+    const projects = [
+      makeProject({
+        id: 2,
+        name: '停止项目',
+        status: '停止',
+        nodes: [
+          makeNode({
+            seq: 21,
+            name: 'DVT节点',
+            phase: 'DVT',
+            owner: '',
+            ownerRole: '测试工程师',
+            status: '未开始',
+            nodeProgress: null,
+            pstart: '',
+            plan: '',
+            actual: '',
+          }),
+        ],
+      }),
+    ];
+    const onEditNode = vi.fn();
+    const tree = GanttQuickPanel({
+      projects,
+      selection: { kind: 'node', projectId: 2, seq: 21 },
+      onOpenProject: () => undefined,
+      onEditNode,
+      onToggle: () => undefined,
+    });
+    const els = collectGantt(tree);
+    const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
+    expect(dds).toEqual(['未开始', '—', '—', '—', '—', '—']);
+    expect(dds.join('|')).not.toContain('— ·');
+    const edit = findButton(els, '编辑节点');
+    expect(edit.props?.disabled).toBe(true);
+    const html = renderToStaticMarkup(
+      <GanttQuickPanel
+        projects={projects}
+        selection={{ kind: 'node', projectId: 2, seq: 21 }}
+        onOpenProject={() => undefined}
+        onEditNode={onEditNode}
+        onToggle={() => undefined}
+      />,
+    );
+    expect(html).toContain('disabled=""');
+  });
+});
+
+describe('速览选中状态、面板按钮与 Esc', () => {
+  afterEach(() => {
+    clearGanttUi();
+    vi.unstubAllGlobals();
+  });
+
+  it('reducer：单选、再点取消、清空，并在尺度/翻页/今天/左表/隐藏已完成/项目/分组/面板动作中保留', () => {
+    let st = initGanttUi('2026-12-18', true);
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    expect(st.selection).toEqual({ kind: 'project', id: 1 });
+    st = ganttUiReducer(st, { type: 'selectNode', projectId: 1, seq: 4 });
+    expect(st.selection).toEqual({ kind: 'node', projectId: 1, seq: 4 });
+    for (const action of [
+      { type: 'scale' as const, value: 'quarter' as const },
+      { type: 'shift' as const, delta: 1, from: '2026-12-01' },
+      { type: 'today' as const, today: '2026-12-18' },
+      { type: 'left' as const },
+      { type: 'hideDone' as const, checked: true },
+      { type: 'project' as const, id: 1 },
+      { type: 'group' as const, key: '1:evt' },
+      { type: 'panel' as const },
+    ]) {
+      st = ganttUiReducer(st, action);
+      expect(st.selection).toEqual({ kind: 'node', projectId: 1, seq: 4 });
+    }
+    expect(st.panelOpen).toBe(false);
+    st = ganttUiReducer(st, { type: 'selectNode', projectId: 1, seq: 4 });
+    expect(st.selection).toBeNull();
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    expect(st.selection).toBeNull();
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    const same = ganttUiReducer(st, { type: 'clearSelection' });
+    expect(same.selection).toBeNull();
+    expect(ganttUiReducer(same, { type: 'clearSelection' })).toBe(same);
+  });
+
+  it('defaultPanelOpen 与窗口宽度默认：<1200 默认收起，≥1200 默认展开', () => {
+    expect(defaultPanelOpen(1199)).toBe(false);
+    expect(defaultPanelOpen(1200)).toBe(true);
+    vi.stubGlobal('window', { innerWidth: 1000 });
+    expect(initGanttUi('2026-12-18').panelOpen).toBe(false);
+    expect(initialGanttUi('2026-12-18', { scale: 'month', anchor: null, open: {}, leftHidden: false, hideDone: false })).toMatchObject({
+      panelOpen: false,
+      selection: null,
+      closedGroups: {},
+    });
+    vi.stubGlobal('window', { innerWidth: 1440 });
+    expect(initGanttUi('2026-12-18').panelOpen).toBe(true);
+    expect(initialGanttUi('2026-12-18', { scale: 'month', anchor: null, open: {}, leftHidden: false, hideDone: false })).toMatchObject({
+      panelOpen: true,
+      selection: null,
+    });
+  });
+
+  it('快照恢复节点选中与面板展开，且读取副本不改原对象', () => {
+    const saved = {
+      ...initGanttUi('2026-12-18', true),
+      open: { 1: true },
+      selection: { kind: 'node' as const, projectId: 1, seq: 4 },
+    };
+    saveGanttUi(saved);
+    const loaded = loadGanttUi()!;
+    expect(loaded).toEqual(saved);
+    expect(loaded.selection).toEqual({ kind: 'node', projectId: 1, seq: 4 });
+    (loaded.selection as { seq: number }).seq = 99;
+    expect(loadGanttUi()!.selection).toEqual({ kind: 'node', projectId: 1, seq: 4 });
+  });
+
+  it('bindGanttEscape：Esc 清空，其他键忽略，清理移除监听，弹窗打开时不接管', () => {
+    const add = vi.fn();
+    const remove = vi.fn();
+    const target = { addEventListener: add, removeEventListener: remove } as unknown as Pick<
+      Window,
+      'addEventListener' | 'removeEventListener'
+    >;
+    const onClear = vi.fn();
+    const cleanup = bindGanttEscape(target, false, onClear);
+    expect(add).toHaveBeenCalledWith('keydown', expect.any(Function));
+    const handler = add.mock.calls[0][1] as (event: KeyboardEvent) => void;
+    handler({ key: 'Escape' } as KeyboardEvent);
+    handler({ key: 'Enter' } as KeyboardEvent);
+    expect(onClear).toHaveBeenCalledTimes(1);
+    cleanup();
+    expect(remove).toHaveBeenCalledWith('keydown', handler);
+
+    const add2 = vi.fn();
+    const cleanup2 = bindGanttEscape(
+      { addEventListener: add2, removeEventListener: vi.fn() } as unknown as Pick<
+        Window,
+        'addEventListener' | 'removeEventListener'
+      >,
+      true,
+      onClear,
+    );
+    expect(add2).not.toHaveBeenCalled();
+    expect(() => cleanup2()).not.toThrow();
+  });
+
+  it('编辑弹窗内按 Esc 只关弹窗，不连带清空甘特选中；关闭后下一次 Esc 仍清空', () => {
+    const listeners: ((event: KeyboardEvent) => void)[] = [];
+    const target = {
+      addEventListener: (_type: string, fn: (event: KeyboardEvent) => void) => {
+        listeners.push(fn);
+      },
+      removeEventListener: (_type: string, fn: (event: KeyboardEvent) => void) => {
+        const i = listeners.indexOf(fn);
+        if (i >= 0) listeners.splice(i, 1);
+      },
+    } as unknown as Pick<Window, 'addEventListener' | 'removeEventListener'>;
+    const onClear = vi.fn();
+    let cleanup = bindGanttEscape(target, true, onClear);
+    const onCancel = vi.fn(() => {
+      cleanup();
+      cleanup = bindGanttEscape(target, false, onClear);
+    });
+    const form: NodeEditForm = {
+      status: '进行中',
+      owner_name: '',
+      owner_role: '结构工程师',
+      node_progress: '',
+      plan_start_date: '',
+      plan_date: '',
+      actual_date: '',
+    };
+    const overlay = NodeEditDialog({
+      node: { node_no: 4, name: '结构设计', phase: 'EVT', owner_role: '结构工程师' },
+      form,
+      error: null,
+      saving: false,
+      onChange: () => undefined,
+      onCancel,
+      onSave: () => undefined,
+    }) as unknown as { props: { onKeyDown: (event: KeyboardEvent) => void } };
+    const escEvent = {
+      key: 'Escape',
+      defaultPrevented: false,
+      preventDefault(this: { defaultPrevented: boolean }) {
+        this.defaultPrevented = true;
+      },
+    } as unknown as KeyboardEvent;
+    overlay.props.onKeyDown(escEvent);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(escEvent.defaultPrevented).toBe(true);
+    listeners.slice().forEach((fn) => fn(escEvent));
+    expect(onClear).not.toHaveBeenCalled();
+
+    listeners.slice().forEach((fn) => fn({ key: 'Escape' } as KeyboardEvent));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it('ganttSelectionVisible：项目/节点可见性随隐藏已完成、项目收起、分组收起变化', () => {
+    const projects = [
+      ...hideFixture().map((p) =>
+        p.id === 1
+          ? {
+              ...p,
+              nodes: [
+                ...p.nodes,
+                makeNode({ seq: 5, name: 'EVT进行中', phase: 'EVT', status: '进行中', plan: '2026-12-25' }),
+              ],
+            }
+          : p,
+      ),
+    ];
+    const base = initGanttUi('2026-12-18', true);
+    expect(ganttSelectionVisible(projects, base, null)).toBe(false);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'project', id: 1 })).toBe(true);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'project', id: 2 })).toBe(true);
+    expect(
+      ganttSelectionVisible(projects, { ...base, open: { 1: true }, hideDone: true }, { kind: 'project', id: 2 }),
+    ).toBe(false);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: false } }, { kind: 'node', projectId: 1, seq: 5 })).toBe(false);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'node', projectId: 1, seq: 5 })).toBe(true);
+    expect(
+      ganttSelectionVisible(
+        projects,
+        { ...base, open: { 1: true }, closedGroups: { '1:evt': true } },
+        { kind: 'node', projectId: 1, seq: 5 },
+      ),
+    ).toBe(false);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'node', projectId: 1, seq: 1 })).toBe(true);
+    expect(
+      ganttSelectionVisible(
+        projects,
+        { ...base, open: { 1: true }, hideDone: true },
+        { kind: 'node', projectId: 1, seq: 1 },
+      ),
+    ).toBe(false);
+    expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'node', projectId: 1, seq: 99 })).toBe(false);
+  });
+
+  it('GanttBoard 窗口 <1200 默认收起展示右缘速览按钮；≥1200 默认展开', () => {
+    vi.stubGlobal('window', { innerWidth: 1000 });
+    const narrow = renderToStaticMarkup(
+      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(narrow).not.toContain('class="gt-panel"');
+    expect(narrow).toContain('aria-label="展开速览"');
+    expect(narrow).toContain('gt-panel-open');
+    expect(narrow).toContain('>速览</button>');
+
+    vi.stubGlobal('window', { innerWidth: 1200 });
+    const wide = renderToStaticMarkup(
+      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(wide).toContain('class="gt-panel"');
+    expect(wide).toContain('aria-label="收起速览"');
+    expect(wide).toContain('gt-panel-hint');
+    expect(wide).not.toContain('aria-label="展开速览"');
+  });
+
+  it('GanttBoard 恢复面板展开与项目选中；选中行/条带选中态，面板展示项目速览', () => {
+    saveGanttUi({
+      ...initGanttUi('2026-12-18', true),
+      open: { 1: true },
+      selection: { kind: 'project', id: 1 },
+    });
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('class="gt-panel"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('class="gt-row gt-prow is-sel"');
+    expect(html).toContain('查看详情');
+    expect(html).toContain('gt-qp-title');
+    expect(html).not.toContain('gt-panel-hint');
+  });
+
+  it('GanttBoard 选中项因隐藏已完成或分组收起不可见时回退图例且不渲染选中态', () => {
+    saveGanttUi({
+      ...initGanttUi('2026-12-18', true),
+      hideDone: true,
+      selection: { kind: 'project', id: 2 },
+    });
+    const hiddenDone = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(hiddenDone).toContain('gt-panel-hint');
+    expect(hiddenDone).not.toContain('aria-selected');
+    expect(hiddenDone).not.toContain('查看详情');
+
+    clearGanttUi();
+    saveGanttUi({
+      ...initGanttUi('2026-12-18', true),
+      open: { 1: true },
+      closedGroups: { '1:evt': true },
+      selection: { kind: 'node', projectId: 1, seq: 5 },
+    });
+    const hiddenGroup = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(hiddenGroup).toContain('gt-panel-hint');
+    expect(hiddenGroup).not.toContain('aria-selected');
+    expect(hiddenGroup).not.toContain('data-seq="5"');
+    expect(hiddenGroup).not.toContain('编辑节点');
+  });
+
+  it('GanttRows：点项目行/名称/项目条选中项目；箭头仅展开收起；点节点行/节点条选中节点；不触发详情跳转', () => {
+    const projects = panelFixture();
+    const V = gtView('month', '2026-12-01');
+    const onSelectProject = vi.fn();
+    const onSelectNode = vi.fn();
+    const onToggleProject = vi.fn();
+    const onToggleGroup = vi.fn();
+    const tree = GanttRows({
+      projects,
+      open: { 1: true },
+      hideDone: false,
+      today: '2026-12-18',
+      V,
+      closedGroups: {},
+      selection: null,
+      onSelectProject,
+      onSelectNode,
+      onToggleProject,
+      onToggleGroup,
+    });
+    const els = collectGantt(tree);
+    expect(els.every((e) => !('onOpenProject' in (e.props ?? {})))).toBe(true);
+
+    const prow = els.find((e) => typeof e.props?.className === 'string' && e.props.className.includes('gt-prow'))!;
+    prow.props?.onClick();
+    expect(onSelectProject).toHaveBeenLastCalledWith(1);
+    expect(onToggleProject).not.toHaveBeenCalled();
+
+    const nameBtn = els.find((e) => e.props?.className === 'gt-name gt-jump')!;
+    const stopName = vi.fn();
+    nameBtn.props?.onClick({ stopPropagation: stopName });
+    expect(stopName).toHaveBeenCalledTimes(1);
+    expect(onSelectProject).toHaveBeenCalledTimes(2);
+    expect(onToggleProject).not.toHaveBeenCalled();
+
+    const arrow = els.find((e) => e.props?.className === 'gt-exp')!;
+    const stopArrow = vi.fn();
+    arrow.props?.onClick({ stopPropagation: stopArrow });
+    expect(stopArrow).toHaveBeenCalledTimes(1);
+    expect(onToggleProject).toHaveBeenCalledWith(1);
+    expect(onSelectProject).toHaveBeenCalledTimes(2);
+
+    const nrow = els.find(
+      (e) =>
+        typeof e.props?.className === 'string' &&
+        e.props.className.includes('gt-nrow') &&
+        e.props['data-seq'] === 4,
+    )!;
+    nrow.props?.onClick();
+    expect(onSelectNode).toHaveBeenLastCalledWith(1, 4);
+
+    const bars = els.filter((e) => e.type === GanttBar);
+    const pbar = bars.find((e) => String(e.props?.cls).includes('gt-pbar'))!;
+    pbar.props?.onOpen();
+    expect(onSelectProject).toHaveBeenLastCalledWith(1);
+    const nbar = bars.filter((e) => String(e.props?.cls).includes('gt-nbar')).at(-1)!;
+    nbar.props?.onOpen();
+    expect(onSelectNode).toHaveBeenLastCalledWith(1, 4);
+
+    const groupBtn = els.find((e) => e.props?.className === 'gt-glabel')!;
+    const stopGroup = vi.fn();
+    groupBtn.props?.onClick({ stopPropagation: stopGroup });
+    expect(stopGroup).toHaveBeenCalledTimes(1);
+    expect(onToggleGroup).toHaveBeenCalledWith('1:lx');
+  });
+
+  it('GanttRows 选中态：项目行/条与节点行/条带 is-sel 与 aria，未选中无选中态', () => {
+    const projects = panelFixture();
+    const V = gtView('month', '2026-12-01');
+    const base = {
+      projects,
+      open: { 1: true },
+      hideDone: false,
+      today: '2026-12-18',
+      V,
+      closedGroups: {},
+      onSelectProject: () => undefined,
+      onSelectNode: () => undefined,
+      onToggleProject: () => undefined,
+    };
+    const projectHtml = renderToStaticMarkup(
+      <GanttRows {...base} selection={{ kind: 'project', id: 1 }} />,
+    );
+    expect(projectHtml).toContain('class="gt-row gt-prow is-alert is-sel"');
+    expect(projectHtml).toContain('aria-selected="true"');
+    expect(projectHtml).toContain('gt-pbar is-run is-alert is-sel');
+    expect(projectHtml).toContain('aria-pressed="true"');
+    expect(projectHtml).not.toContain('gt-nrow is-sel');
+
+    const nodeHtml = renderToStaticMarkup(
+      <GanttRows {...base} selection={{ kind: 'node', projectId: 1, seq: 4 }} />,
+    );
+    expect(nodeHtml).toContain('class="gt-row gt-nrow is-sel"');
+    expect(nodeHtml).toContain('aria-selected="true"');
+    expect(nodeHtml).toContain('gt-nbar is-run is-sel');
+    expect(nodeHtml).not.toContain('gt-prow is-sel');
+
+    const plain = renderToStaticMarkup(<GanttRows {...base} selection={null} />);
+    expect(plain).not.toContain('is-sel');
+    expect(plain).not.toContain('aria-selected');
+    expect(plain).not.toContain('aria-pressed');
   });
 });
