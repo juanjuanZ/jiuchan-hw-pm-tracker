@@ -24,6 +24,7 @@ ROW_KEYS = {
     "current_stage",
     "progress_pct",
     "lagging_nodes",
+    "node_count",
     "phase_progress",
     "is_lagging",
     "is_overdue",
