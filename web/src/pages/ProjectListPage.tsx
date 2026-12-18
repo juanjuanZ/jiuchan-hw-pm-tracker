@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ApiError, listProjects } from '../api/client';
-import type { FilterParam, Phase, ProjectFilters, ProjectRow, ProjectStatus } from '../api/types';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { ApiError, batchDeleteProjects, deleteProject, listProjects } from '../api/client';
+import type {
+  DeleteResult,
+  FilterParam,
+  Phase,
+  ProjectFilters,
+  ProjectRow,
+  ProjectStatus,
+} from '../api/types';
+import { TOAST_MS } from './ProjectDetailPage';
 import './ProjectListPage.css';
 
 export const FILTER_STORAGE_KEY = 'tracker.list.filters';
@@ -24,7 +32,7 @@ export const STATUS_BADGE_CLASS: Record<ProjectStatus, string> = {
   停止: 'st-stop',
 };
 
-const COLUMN_WIDTHS = [100, 174, 56, 90, 100, 78, 92, 92, 56, 78, 140, 104];
+const COLUMN_WIDTHS = [34, 92, 140, 64, 84, 84, 82, 88, 88, 56, 78, 110, 88, 88];
 
 const TABLE_HEADERS = [
   '项目编号',
@@ -39,6 +47,7 @@ const TABLE_HEADERS = [
   '滞后节点数',
   '风险备注',
   '下次跟进',
+  '操作',
 ];
 
 const FILTER_VALUES = FILTER_OPTIONS.map((option) => option.value);
@@ -163,6 +172,90 @@ export function resolveLedgerState(input: {
   return 'table';
 }
 
+export function toggleSelectedId(selected: ReadonlySet<number>, id: number): Set<number> {
+  const next = new Set(selected);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+export function toggleSelectedAll(
+  selected: ReadonlySet<number>,
+  rows: ProjectRow[],
+): Set<number> {
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  return allSelected ? new Set() : new Set(rows.map((row) => row.id));
+}
+
+export function pruneSelected(
+  selected: ReadonlySet<number>,
+  rows: ProjectRow[],
+): Set<number> {
+  const ids = new Set(rows.map((row) => row.id));
+  const next = new Set<number>();
+  for (const id of selected) {
+    if (ids.has(id)) next.add(id);
+  }
+  return next;
+}
+
+export type PendingDelete =
+  | { kind: 'single'; id: number; nodes: number }
+  | { kind: 'batch'; ids: number[]; projects: number; nodes: number };
+
+export function pendingSingleDelete(row: ProjectRow): PendingDelete {
+  return { kind: 'single', id: row.id, nodes: row.node_count ?? 0 };
+}
+
+export function pendingBatchDelete(
+  rows: ProjectRow[],
+  selected: ReadonlySet<number>,
+): PendingDelete | null {
+  const picked = rows.filter((row) => selected.has(row.id));
+  if (picked.length === 0) return null;
+  return {
+    kind: 'batch',
+    ids: picked.map((row) => row.id),
+    projects: picked.length,
+    nodes: picked.reduce((sum, row) => sum + (row.node_count ?? 0), 0),
+  };
+}
+
+export function deleteConfirmText(pending: PendingDelete): string {
+  const projects = pending.kind === 'single' ? 1 : pending.projects;
+  return `将删除 ${projects} 个项目、${pending.nodes} 个节点，删除后不可恢复。`;
+}
+
+export function deleteOutcomeToast(count: number): string {
+  return `已删除 ${count} 个项目`;
+}
+
+export type DeleteOutcome =
+  | { kind: 'ok'; deleted: number }
+  | { kind: 'not-found' }
+  | { kind: 'error'; message: string };
+
+export type DeleteClient = {
+  deleteProject: (id: number) => Promise<DeleteResult>;
+  batchDeleteProjects: (ids: number[]) => Promise<DeleteResult>;
+};
+
+export async function runDelete(
+  pending: PendingDelete,
+  client: DeleteClient = { deleteProject, batchDeleteProjects },
+): Promise<DeleteOutcome> {
+  try {
+    const result =
+      pending.kind === 'single'
+        ? await client.deleteProject(pending.id)
+        : await client.batchDeleteProjects(pending.ids);
+    return { kind: 'ok', deleted: result.deleted_projects };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return { kind: 'not-found' };
+    return { kind: 'error', message: '删除失败，请重试' };
+  }
+}
+
 function titleOf(value: string | number | null | undefined): string | undefined {
   const text = displayValue(value);
   return text === '—' ? undefined : text;
@@ -178,9 +271,15 @@ function DateCell({ value, flag }: { value: string | null | undefined; flag?: st
 export function ProjectRowView({
   row,
   onOpenProject,
+  selected = false,
+  onToggleSelect,
+  onDelete,
 }: {
   row: ProjectRow;
   onOpenProject?: (projectId: number) => void;
+  selected?: boolean;
+  onToggleSelect?: (projectId: number) => void;
+  onDelete?: (row: ProjectRow) => void;
 }) {
   const interactive = Boolean(onOpenProject);
   const open = () => onOpenProject?.(row.id);
@@ -193,39 +292,35 @@ export function ProjectRowView({
   const risk = displayValue(row.risk_note);
   const follow = displayValue(row.next_follow_up);
   const planFlag = planDateClass(row);
+  const rowClass = interactive ? `row${selected ? ' is-sel' : ''}` : undefined;
 
   return (
     <tr
-      className={interactive ? 'row' : undefined}
+      className={rowClass}
       tabIndex={interactive ? 0 : undefined}
       aria-label={interactive ? `${displayValue(row.project_no)} ${displayValue(row.name)}` : undefined}
+      aria-selected={selected || undefined}
       onClick={interactive ? open : undefined}
       onKeyDown={interactive ? handleKeyDown : undefined}
     >
+      <td className="c-check">
+        <input
+          type="checkbox"
+          aria-label={`选择 ${row.project_no} ${row.name}`}
+          checked={selected}
+          onClick={(event) => event.stopPropagation()}
+          onChange={() => onToggleSelect?.(row.id)}
+        />
+      </td>
       <td>
         <span className="code" title={titleOf(row.project_no)}>
           {displayValue(row.project_no)}
         </span>
       </td>
       <td>
-        <div className="name-cell">
-          <span className="pname" title={titleOf(row.name)}>
-            {displayValue(row.name)}
-          </span>
-          {interactive && (
-            <button
-              type="button"
-              className="detail-link"
-              aria-label={`查看 ${row.project_no} 详情`}
-              onClick={(event) => {
-                event.stopPropagation();
-                open();
-              }}
-            >
-              详情
-            </button>
-          )}
-        </div>
+        <span className="pname" title={titleOf(row.name)}>
+          {displayValue(row.name)}
+        </span>
       </td>
       <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
       <td>
@@ -265,6 +360,36 @@ export function ProjectRowView({
       <td title={titleOf(row.next_follow_up)}>
         {follow === '—' ? <span className="muted">—</span> : follow}
       </td>
+      <td className="c-ops">
+        {interactive && (
+          <div className="row-ops">
+            <button
+              type="button"
+              className="linkbtn"
+              aria-label={`查看 ${row.project_no} 详情`}
+              onClick={(event) => {
+                event.stopPropagation();
+                open();
+              }}
+            >
+              详情
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                className="linkbtn row-del"
+                aria-label={`删除 ${row.project_no}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDelete(row);
+                }}
+              >
+                删除
+              </button>
+            )}
+          </div>
+        )}
+      </td>
     </tr>
   );
 }
@@ -273,15 +398,26 @@ export function ProjectTable({
   rows,
   ariaLabel,
   onOpenProject,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
+  onDelete,
   id,
   wrapId,
 }: {
   rows: ProjectRow[];
   ariaLabel: string;
   onOpenProject?: (projectId: number) => void;
+  selectedIds?: ReadonlySet<number>;
+  onToggleSelect?: (projectId: number) => void;
+  onToggleSelectAll?: () => void;
+  onDelete?: (row: ProjectRow) => void;
   id?: string;
   wrapId?: string;
 }) {
+  const selected = selectedIds ?? new Set<number>();
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const someSelected = rows.some((row) => selected.has(row.id));
   return (
     <div id={wrapId} className="table-wrap">
       <table id={id} className="data-table" aria-label={ariaLabel}>
@@ -292,6 +428,17 @@ export function ProjectTable({
         </colgroup>
         <thead>
           <tr>
+            <th scope="col" className="c-check">
+              <input
+                type="checkbox"
+                aria-label="全选当前筛选结果"
+                checked={allSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allSelected && someSelected;
+                }}
+                onChange={() => onToggleSelectAll?.()}
+              />
+            </th>
             {TABLE_HEADERS.map((header, index) => (
               <th
                 key={header}
@@ -305,10 +452,120 @@ export function ProjectTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <ProjectRowView key={row.id} row={row} onOpenProject={onOpenProject} />
+            <ProjectRowView
+              key={row.id}
+              row={row}
+              onOpenProject={onOpenProject}
+              selected={selected.has(row.id)}
+              onToggleSelect={onToggleSelect}
+              onDelete={onDelete}
+            />
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+export function LedgerHeadActions({
+  selectedCount,
+  deleting = false,
+  onCreate,
+  onBatchDelete,
+}: {
+  selectedCount: number;
+  deleting?: boolean;
+  onCreate?: () => void;
+  onBatchDelete: () => void;
+}) {
+  return (
+    <>
+      {selectedCount > 0 && (
+        <div className="sel-bar" role="status">
+          <span className="sel-count">已选 {selectedCount} 个</span>
+          <button
+            type="button"
+            className="btn btn-danger-soft"
+            disabled={deleting}
+            onClick={onBatchDelete}
+          >
+            批量删除
+          </button>
+        </div>
+      )}
+      <button type="button" className="btn btn-primary" onClick={() => onCreate?.()}>
+        创建项目
+      </button>
+    </>
+  );
+}
+
+export function DeleteConfirmDialog({
+  message,
+  deleting = false,
+  error,
+  cancelRef,
+  onCancel,
+  onConfirm,
+}: {
+  message: string;
+  deleting?: boolean;
+  error: string | null;
+  cancelRef?: RefObject<HTMLButtonElement>;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-dialog-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !deleting) onCancel();
+      }}
+    >
+      <div className="dialog dialog-sm">
+        <div className="dlg-hd">
+          <h2 id="delete-dialog-title">删除项目</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="关闭删除弹层"
+            disabled={deleting}
+            onClick={onCancel}
+          >
+            ×
+          </button>
+        </div>
+        <div className="dlg-bd">
+          <p className="del-desc">{message}</p>
+          {error && (
+            <p className="form-err" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="dlg-ft">
+          <button
+            type="button"
+            className="btn"
+            ref={cancelRef}
+            disabled={deleting}
+            onClick={onCancel}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={deleting}
+            onClick={onConfirm}
+          >
+            确认删除
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -405,12 +662,12 @@ export function FilterRow({
 export function LedgerEmpty({
   active,
   onClear,
-  onOpenImport,
+  onOpenCreateImport,
   id,
 }: {
   active: boolean;
   onClear: () => void;
-  onOpenImport?: () => void;
+  onOpenCreateImport?: () => void;
   id?: string;
 }) {
   if (active) {
@@ -426,8 +683,8 @@ export function LedgerEmpty({
   return (
     <div id={id} className="state-box">
       <p className="state-title">还没有项目</p>
-      {onOpenImport && (
-        <button type="button" className="btn btn-primary" onClick={onOpenImport}>
+      {onOpenCreateImport && (
+        <button type="button" className="btn btn-primary" onClick={onOpenCreateImport}>
           导入项目总览
         </button>
       )}
@@ -453,11 +710,15 @@ export async function loadLedger(
 
 export default function ProjectListPage({
   onOpenProject,
-  onOpenImport,
+  onCreateProject,
+  onOpenCreateImport,
+  onChanged,
   refreshKey = 0,
 }: {
   onOpenProject: (projectId: number) => void;
-  onOpenImport?: () => void;
+  onCreateProject?: () => void;
+  onOpenCreateImport?: () => void;
+  onChanged?: () => void;
   refreshKey?: number;
 }) {
   const [filters, setFilters] = useState<ProjectFilters>(() => loadStoredFilters());
@@ -466,7 +727,23 @@ export default function ProjectListPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const requestId = useRef(0);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const toastTimer = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     saveStoredFilters(filters);
@@ -483,6 +760,7 @@ export default function ProjectListPage({
         if (!active || currentId !== requestId.current) return;
         setRows(nextRows);
         setTotal(nextTotal);
+        setSelectedIds((prev) => pruneSelected(prev, nextRows));
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -495,8 +773,86 @@ export default function ProjectListPage({
     };
   }, [filters, reloadToken, refreshKey]);
 
+  useEffect(() => {
+    if (!pendingDelete) return;
+    cancelDeleteRef.current?.focus();
+  }, [pendingDelete]);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (!deleting) cancelDelete();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDelete, deleting]);
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  function cancelDelete() {
+    if (deleting) return;
+    setPendingDelete(null);
+    setDeleteError(null);
+  }
+
+  function askDeleteRow(row: ProjectRow) {
+    if (deleting) return;
+    setDeleteError(null);
+    setPendingDelete(pendingSingleDelete(row));
+  }
+
+  function askBatchDelete() {
+    if (deleting) return;
+    const pending = pendingBatchDelete(rows, selectedIds);
+    if (!pending) return;
+    setDeleteError(null);
+    setPendingDelete(pending);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const pending = pendingDelete;
+    const outcome = await runDelete(pending);
+    if (!mountedRef.current) return;
+    if (outcome.kind === 'ok') {
+      setPendingDelete(null);
+      setDeleting(false);
+      if (pending.kind === 'batch') {
+        setSelectedIds(new Set());
+      } else {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(pending.id);
+          return next;
+        });
+      }
+      setReloadToken((n) => n + 1);
+      onChanged?.();
+      showToast(deleteOutcomeToast(outcome.deleted));
+    } else if (outcome.kind === 'not-found') {
+      setPendingDelete(null);
+      setDeleting(false);
+      setReloadToken((n) => n + 1);
+      onChanged?.();
+      showToast('项目不存在，已刷新');
+    } else {
+      setDeleteError(outcome.message);
+      setDeleting(false);
+    }
+  }
+
   const active = hasActiveFilters(filters);
   const viewState = resolveLedgerState({ loading, error, rowCount: rows.length, active });
+  const selectedCount = rows.filter((row) => selectedIds.has(row.id)).length;
 
   return (
     <section id="v-ledger" className="view" aria-label="项目总表">
@@ -508,6 +864,14 @@ export default function ProjectListPage({
               {ledgerCountText(total, rows.length, active)}
             </span>
           )}
+        </div>
+        <div className="ph-right">
+          <LedgerHeadActions
+            selectedCount={selectedCount}
+            deleting={deleting}
+            onCreate={onCreateProject}
+            onBatchDelete={askBatchDelete}
+          />
         </div>
       </div>
       <FilterRow
@@ -540,14 +904,33 @@ export default function ProjectListPage({
           rows={rows}
           ariaLabel="项目总表"
           onOpenProject={onOpenProject}
+          selectedIds={selectedIds}
+          onToggleSelect={(id) => setSelectedIds((prev) => toggleSelectedId(prev, id))}
+          onToggleSelectAll={() => setSelectedIds((prev) => toggleSelectedAll(prev, rows))}
+          onDelete={askDeleteRow}
         />
       ) : (
         <LedgerEmpty
           id="ledger-empty"
           active={active}
           onClear={() => setFilters({})}
-          onOpenImport={onOpenImport}
+          onOpenCreateImport={onOpenCreateImport}
         />
+      )}
+      {pendingDelete && (
+        <DeleteConfirmDialog
+          message={deleteConfirmText(pendingDelete)}
+          deleting={deleting}
+          error={deleteError}
+          cancelRef={cancelDeleteRef}
+          onCancel={cancelDelete}
+          onConfirm={confirmDelete}
+        />
+      )}
+      {toast && (
+        <div id="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
       )}
     </section>
   );

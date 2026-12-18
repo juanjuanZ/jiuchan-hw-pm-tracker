@@ -236,6 +236,14 @@ body.has-shell .app-shell.is-sb-collapsed #main {
   flex: none;
 }
 
+.sb-version {
+  font-size: 11px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+
 .sb-logout {
   display: inline-flex;
   align-items: center;

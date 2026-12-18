@@ -100,6 +100,7 @@ function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     current_stage: '立项',
     progress_pct: 40,
     lagging_nodes: 0,
+    node_count: 0,
     phase_progress: {
       立项: { completed: 1, applicable: 2 },
       EVT: { completed: 0, applicable: 0 },

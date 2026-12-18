@@ -3,11 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectFilters, ProjectRow, ProjectStatus } from '../api/types';
 import ProjectListPage, {
+  DeleteConfirmDialog,
   FILTER_STORAGE_KEY,
   FilterRow,
   LedgerEmpty,
+  LedgerHeadActions,
   ProjectRowView,
   ProjectTable,
+  deleteConfirmText,
+  deleteOutcomeToast,
   displayValue,
   errorMessage,
   formatProgress,
@@ -15,13 +19,19 @@ import ProjectListPage, {
   ledgerCountText,
   loadLedger,
   loadStoredFilters,
+  pendingBatchDelete,
+  pendingSingleDelete,
   planDateClass,
+  pruneSelected,
   resolveLedgerState,
   rowStateClass,
+  runDelete,
   sanitizeFilters,
   saveStoredFilters,
   statusBadgeClass,
   toggleFilterParam,
+  toggleSelectedAll,
+  toggleSelectedId,
 } from './ProjectListPage';
 
 const baseRow: ProjectRow = {
@@ -47,6 +57,7 @@ const baseRow: ProjectRow = {
   is_lagging: false,
   is_overdue: false,
   is_due_soon: false,
+  node_count: 28,
   created_at: '2026-12-01T08:00:00',
   updated_at: '2026-12-02T09:30:00',
 };
@@ -253,12 +264,19 @@ describe('cell helpers', () => {
     expect(soon).toContain('class="lag-zero">0<');
   });
 
-  it('renders 12 columns without 操作 and puts detail link in name cell', () => {
+  it('renders 14 columns with selection checkbox and ops column for detail/delete', () => {
+    const onDelete = vi.fn();
     const html = renderToStaticMarkup(
-      <ProjectTable rows={[baseRow]} ariaLabel="项目总表" onOpenProject={() => undefined} />,
+      <ProjectTable
+        rows={[baseRow]}
+        ariaLabel="项目总表"
+        onOpenProject={() => undefined}
+        onDelete={onDelete}
+      />,
     );
-    expect((html.match(/<th\b/g) ?? []).length).toBe(12);
-    expect(html).not.toContain('>操作<');
+    expect((html.match(/<th\b/g) ?? []).length).toBe(14);
+    expect((html.match(/<col\b/g) ?? []).length).toBe(14);
+    expect(html).toContain('>操作</th>');
     for (const header of [
       '项目编号',
       '项目名称',
@@ -275,22 +293,56 @@ describe('cell helpers', () => {
     ]) {
       expect(html).toContain(`>${header}</th>`);
     }
-    expect(html).toContain('class="name-cell"');
+    expect(html).toContain('aria-label="全选当前筛选结果"');
+    expect(html).toContain('aria-label="选择 DEMO-001 示例项目"');
+    expect(html).toContain('class="pname"');
+    expect(html).not.toContain('name-cell');
     expect(html).toContain('aria-label="查看 DEMO-001 详情"');
+    expect(html).toContain('aria-label="删除 DEMO-001"');
     expect(html).toContain('>详情<');
-    expect(html.indexOf('class="name-cell"')).toBeLessThan(html.indexOf('class="detail-link"'));
+    expect(html).toContain('>删除<');
+    expect(html.indexOf('class="c-ops"')).toBeLessThan(html.indexOf('aria-label="查看 DEMO-001 详情"'));
   });
 
-  it('opens project once from detail link and from row click/keyboard', () => {
+  it('opens project from detail, delete, checkbox and row click/keyboard with propagation stopped', () => {
     const onOpen = vi.fn();
-    const tree = ProjectRowView({ row: baseRow, onOpenProject: onOpen });
+    const onToggleSelect = vi.fn();
+    const onDelete = vi.fn();
+    const tree = ProjectRowView({
+      row: baseRow,
+      onOpenProject: onOpen,
+      onToggleSelect,
+      onDelete,
+    });
     const tr = collect(tree).find((el) => el.type === 'tr')!;
-    const detail = collect(tree).find((el) => el.props?.className === 'detail-link')!;
-    const stopPropagation = vi.fn();
-    detail.props!.onClick({ stopPropagation });
-    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    const detail = collect(tree).find(
+      (el) => el.type === 'button' && el.props?.['aria-label'] === '查看 DEMO-001 详情',
+    )!;
+    const del = collect(tree).find(
+      (el) => el.type === 'button' && el.props?.['aria-label'] === '删除 DEMO-001',
+    )!;
+    const checkbox = collect(tree).find(
+      (el) => el.type === 'input' && el.props?.type === 'checkbox',
+    )!;
+
+    const stopDetail = vi.fn();
+    detail.props!.onClick({ stopPropagation: stopDetail });
+    expect(stopDetail).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith(baseRow.id);
+
+    const stopDelete = vi.fn();
+    del.props!.onClick({ stopPropagation: stopDelete });
+    expect(stopDelete).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledWith(baseRow);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    const stopCheck = vi.fn();
+    checkbox.props!.onClick({ stopPropagation: stopCheck });
+    expect(stopCheck).toHaveBeenCalledTimes(1);
+    checkbox.props!.onChange();
+    expect(onToggleSelect).toHaveBeenCalledWith(baseRow.id);
+    expect(onOpen).toHaveBeenCalledTimes(1);
 
     tr.props!.onClick();
     expect(onOpen).toHaveBeenCalledTimes(2);
@@ -314,11 +366,58 @@ describe('cell helpers', () => {
     expect(onOpen).toHaveBeenCalledTimes(4);
   });
 
-  it('renders read-only rows without detail link or row interaction', () => {
+  it('renders read-only rows without ops or row interaction', () => {
     const html = renderToStaticMarkup(<ProjectTable rows={[baseRow]} ariaLabel="汇报清单" />);
-    expect(html).not.toContain('detail-link');
+    expect(html).not.toContain('查看');
+    expect(html).not.toContain('删除');
     expect(html).not.toContain('tabindex');
     expect(html).not.toContain('class="row"');
+    expect(html).not.toContain('is-sel');
+  });
+
+  it('marks selected rows and reflects header checkbox state including indeterminate', () => {
+    const row2 = makeRow({ id: 2, project_no: 'DEMO-002', name: '第二项目' });
+    const partial = renderToStaticMarkup(
+      <ProjectTable
+        rows={[baseRow, row2]}
+        ariaLabel="项目总表"
+        selectedIds={new Set([1])}
+        onOpenProject={() => undefined}
+      />,
+    );
+    expect(partial).toContain('class="row is-sel"');
+    expect(partial).toContain('aria-selected="true"');
+
+    const tree = ProjectTable({
+      rows: [baseRow, row2],
+      ariaLabel: '项目总表',
+      selectedIds: new Set([1]),
+      onToggleSelect: vi.fn(),
+      onToggleSelectAll: vi.fn(),
+      onOpenProject: () => undefined,
+    });
+    const header = collect(tree).find(
+      (el) => el.type === 'input' && el.props?.['aria-label'] === '全选当前筛选结果',
+    )!;
+    const fakeInput = { indeterminate: false };
+    (header as unknown as { ref: (el: unknown) => void }).ref(fakeInput);
+    expect(fakeInput.indeterminate).toBe(true);
+    expect(header.props!.checked).toBe(false);
+
+    const allTree = ProjectTable({
+      rows: [baseRow, row2],
+      ariaLabel: '项目总表',
+      selectedIds: new Set([1, 2]),
+      onToggleSelectAll: vi.fn(),
+      onOpenProject: () => undefined,
+    });
+    const allHeader = collect(allTree).find(
+      (el) => el.type === 'input' && el.props?.['aria-label'] === '全选当前筛选结果',
+    )!;
+    fakeInput.indeterminate = false;
+    (allHeader as unknown as { ref: (el: unknown) => void }).ref(fakeInput);
+    expect(fakeInput.indeterminate).toBe(false);
+    expect(allHeader.props!.checked).toBe(true);
   });
 });
 
@@ -386,19 +485,27 @@ describe('filters and counts', () => {
 });
 
 describe('BUG-01 empty states', () => {
-  it('guides unfiltered empty ledger to import', () => {
-    const onOpenImport = vi.fn();
+  it('guides unfiltered empty ledger to the import tab', () => {
+    const onOpenCreateImport = vi.fn();
     const html = renderToStaticMarkup(
-      <LedgerEmpty active={false} onClear={() => undefined} onOpenImport={onOpenImport} />,
+      <LedgerEmpty
+        active={false}
+        onClear={() => undefined}
+        onOpenCreateImport={onOpenCreateImport}
+      />,
     );
     expect(html).toContain('还没有项目');
     expect(html).toContain('导入项目总览');
     expect(html).not.toContain('左侧「导入」');
     expect(html).not.toContain('暂无项目');
 
-    const tree = LedgerEmpty({ active: false, onClear: () => undefined, onOpenImport });
+    const tree = LedgerEmpty({
+      active: false,
+      onClear: () => undefined,
+      onOpenCreateImport,
+    });
     findByText(tree, 'button', '导入项目总览').props!.onClick();
-    expect(onOpenImport).toHaveBeenCalledTimes(1);
+    expect(onOpenCreateImport).toHaveBeenCalledTimes(1);
 
     const noCallback = renderToStaticMarkup(
       <LedgerEmpty active={false} onClear={() => undefined} />,
@@ -425,6 +532,10 @@ describe('BUG-01 empty states', () => {
     expect(html).toContain('加载中…');
     expect((html.match(/class="skel-row"/g) ?? []).length).toBe(3);
     expect(html).not.toContain('全部阶段完成');
+    expect(html).toContain('>创建项目<');
+    expect(html).toContain('btn btn-primary');
+    expect(html).not.toContain('已选');
+    expect(html).not.toContain('批量删除');
   });
 
   it('accepts an optional refreshKey like the default render', () => {
@@ -446,5 +557,188 @@ describe('loadLedger', () => {
     const result = await loadLedger({ filter: 'running', stage: 'EVT' }, fetchList);
     expect(calls).toEqual([{ filter: 'running', stage: 'EVT' }, {}]);
     expect(result).toEqual({ rows: [baseRow], total: 2 });
+  });
+});
+
+describe('selection helpers and header actions', () => {
+  it('toggles one id, selects/clears all current rows, and prunes missing ids', () => {
+    const first = toggleSelectedId(new Set<number>(), 1);
+    expect([...first]).toEqual([1]);
+    const next = toggleSelectedId(first, 2);
+    expect([...next]).toEqual([1, 2]);
+    expect([...toggleSelectedId(next, 1)]).toEqual([2]);
+
+    const rows = [baseRow, makeRow({ id: 2 }), makeRow({ id: 3 })];
+    const all = toggleSelectedAll(new Set([1]), rows);
+    expect([...all]).toEqual([1, 2, 3]);
+    expect([...toggleSelectedAll(all, rows)]).toEqual([]);
+    expect([...toggleSelectedAll(new Set(), [])]).toEqual([]);
+
+    expect([...pruneSelected(new Set([1, 2, 9]), [baseRow, makeRow({ id: 2 })])]).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it('renders the selected bar only when rows are selected and keeps 创建项目', () => {
+    const onCreate = vi.fn();
+    const onBatchDelete = vi.fn();
+    const none = renderToStaticMarkup(
+      <LedgerHeadActions selectedCount={0} onCreate={onCreate} onBatchDelete={onBatchDelete} />,
+    );
+    expect(none).toContain('创建项目');
+    expect(none).toContain('btn btn-primary');
+    expect(none).not.toContain('已选');
+    expect(none).not.toContain('批量删除');
+
+    const tree = LedgerHeadActions({
+      selectedCount: 2,
+      onCreate,
+      onBatchDelete,
+    });
+    const text = textOf(tree);
+    expect(text).toContain('已选 2 个');
+    expect(text).toContain('批量删除');
+    expect(text).toContain('创建项目');
+    findByText(tree, 'button', '创建项目').props!.onClick();
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    findByText(tree, 'button', '批量删除').props!.onClick();
+    expect(onBatchDelete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('delete confirmation', () => {
+  it('builds single and batch pending deletes and exact confirm copy', () => {
+    const row2 = makeRow({ id: 2, node_count: 12 });
+    const single = pendingSingleDelete(baseRow);
+    expect(single).toEqual({ kind: 'single', id: 1, nodes: 28 });
+    expect(deleteConfirmText(single)).toBe('将删除 1 个项目、28 个节点，删除后不可恢复。');
+
+    const batch = pendingBatchDelete([baseRow, row2], new Set([1, 2, 99]))!;
+    expect(batch).toEqual({ kind: 'batch', ids: [1, 2], projects: 2, nodes: 40 });
+    expect(deleteConfirmText(batch)).toBe('将删除 2 个项目、40 个节点，删除后不可恢复。');
+    expect(pendingBatchDelete([baseRow], new Set())).toBeNull();
+  });
+
+  it('formats success toast for single and batch counts', () => {
+    expect(deleteOutcomeToast(1)).toBe('已删除 1 个项目');
+    expect(deleteOutcomeToast(3)).toBe('已删除 3 个项目');
+  });
+
+  it('renders the confirm dialog with cancel and danger confirm buttons', () => {
+    const html = renderToStaticMarkup(
+      <DeleteConfirmDialog
+        message="将删除 1 个项目、28 个节点，删除后不可恢复。"
+        error={null}
+        deleting={false}
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('>删除项目</h2>');
+    expect(html).toContain('将删除 1 个项目、28 个节点，删除后不可恢复。');
+    expect(html).toContain('>取消</button>');
+    expect(html).toContain('class="btn btn-danger"');
+    expect(html).toContain('>确认删除</button>');
+    expect(html).toContain('dialog dialog-sm');
+    expect(html).not.toContain('form-err');
+
+    const failing = renderToStaticMarkup(
+      <DeleteConfirmDialog
+        message="将删除 1 个项目、28 个节点，删除后不可恢复。"
+        error="删除失败，请重试"
+        deleting={false}
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    expect(failing).toContain('class="form-err" role="alert">删除失败，请重试');
+    expect(failing).not.toContain('disabled=""');
+
+    const tree = DeleteConfirmDialog({
+      message: '将删除 2 个项目、40 个节点，删除后不可恢复。',
+      error: null,
+      deleting: false,
+      onCancel: vi.fn(),
+      onConfirm: vi.fn(),
+    });
+    const overlay = collect(tree).find((el) => el.props?.className === 'overlay')!;
+    const onCancel = collect(tree).find(
+      (el) => el.type === 'button' && textOf(el.props?.children) === '取消',
+    )!;
+    const onConfirm = collect(tree).find(
+      (el) => el.type === 'button' && textOf(el.props?.children) === '确认删除',
+    )!;
+    const cancelSpy = vi.fn();
+    const confirmSpy = vi.fn();
+    const tree2 = DeleteConfirmDialog({
+      message: '将删除 2 个项目、40 个节点，删除后不可恢复。',
+      error: null,
+      deleting: false,
+      onCancel: cancelSpy,
+      onConfirm: confirmSpy,
+    });
+    const overlay2 = collect(tree2).find((el) => el.props?.className === 'overlay')!;
+    overlay2.props!.onMouseDown({ target: overlay2, currentTarget: overlay2 });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    overlay2.props!.onMouseDown({ target: {}, currentTarget: overlay2 });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    collect(tree2)
+      .find((el) => el.type === 'button' && textOf(el.props?.children) === '取消')!
+      .props!.onClick();
+    expect(cancelSpy).toHaveBeenCalledTimes(2);
+    collect(tree2)
+      .find((el) => el.type === 'button' && textOf(el.props?.children) === '确认删除')!
+      .props!.onClick();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(overlay).toBeTruthy();
+    expect(onCancel).toBeTruthy();
+    expect(onConfirm).toBeTruthy();
+  });
+
+  it('disables dialog buttons while deleting', () => {
+    const html = renderToStaticMarkup(
+      <DeleteConfirmDialog
+        message="x"
+        error={null}
+        deleting
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(3);
+  });
+
+  it('calls single or batch delete and maps 404 and other errors', async () => {
+    const single = pendingSingleDelete(baseRow);
+    const batch = pendingBatchDelete([baseRow, makeRow({ id: 2 })], new Set([1, 2]))!;
+    const okDelete = vi.fn().mockResolvedValue({ deleted_projects: 1, deleted_nodes: 28 });
+    const okBatch = vi.fn().mockResolvedValue({ deleted_projects: 2, deleted_nodes: 40 });
+    await expect(
+      runDelete(single, { deleteProject: okDelete, batchDeleteProjects: okBatch }),
+    ).resolves.toEqual({ kind: 'ok', deleted: 1 });
+    expect(okDelete).toHaveBeenCalledWith(1);
+    expect(okBatch).not.toHaveBeenCalled();
+
+    await expect(
+      runDelete(batch, { deleteProject: okDelete, batchDeleteProjects: okBatch }),
+    ).resolves.toEqual({ kind: 'ok', deleted: 2 });
+    expect(okBatch).toHaveBeenCalledWith([1, 2]);
+
+    const notFound = vi.fn().mockRejectedValue(new ApiError(404, { detail: 'project_not_found' }));
+    await expect(
+      runDelete(single, { deleteProject: notFound, batchDeleteProjects: okBatch }),
+    ).resolves.toEqual({ kind: 'not-found' });
+
+    const failing = vi.fn().mockRejectedValue(new ApiError(500, { detail: 'boom' }));
+    await expect(
+      runDelete(single, { deleteProject: failing, batchDeleteProjects: okBatch }),
+    ).resolves.toEqual({ kind: 'error', message: '删除失败，请重试' });
+
+    const network = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(
+      runDelete(batch, { deleteProject: okDelete, batchDeleteProjects: network }),
+    ).resolves.toEqual({ kind: 'error', message: '删除失败，请重试' });
   });
 });

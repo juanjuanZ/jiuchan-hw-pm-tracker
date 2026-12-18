@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, changePassword, login, logout, me } from './api/client';
 import type { AuthUser } from './api/types';
 import {
@@ -9,8 +9,8 @@ import {
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
 import HomePage from './pages/home/HomePage';
-import ImportPage from './pages/ImportPage';
-import ProjectDetailPage from './pages/ProjectDetailPage';
+import CreateProjectDialog, { type CreateTab } from './pages/CreateProjectDialog';
+import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
 
 export type View =
@@ -21,13 +21,12 @@ export type View =
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'home' | 'list' | 'gantt' | 'import';
+type NavName = 'home' | 'list' | 'gantt';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'home', label: '首页' },
   { name: 'list', label: '项目总表' },
   { name: 'gantt', label: '甘特图' },
-  { name: 'import', label: '导入' },
 ];
 
 const NAV_VIEWS: Record<'home' | 'list' | 'gantt', View> = {
@@ -49,6 +48,13 @@ export function homePathname(pathname: string): string {
   const match = /^(.*\/)?report\/?$/.exec(pathname);
   return match ? (match[1] ?? '/') : pathname;
 }
+
+export function importsPathname(pathname: string): string | null {
+  const match = /^(.*\/)?imports\/?$/.exec(pathname);
+  return match ? (match[1] ?? '/') : null;
+}
+
+export const APP_VERSION = '0.5.0';
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
 
@@ -117,27 +123,6 @@ function NavIcon({ name }: { name: NavName }) {
       </svg>
     );
   }
-  if (name === 'gantt') {
-    return (
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 5h9" />
-        <path d="M3 12h15" />
-        <path d="M3 19h7" />
-        <path d="M18 5h3" />
-        <path d="M21 12h-3" />
-        <path d="M14 19h7" />
-      </svg>
-    );
-  }
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -149,9 +134,12 @@ function NavIcon({ name }: { name: NavName }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="7 10 12 15 17 10" />
-      <line x1="12" x2="12" y1="15" y2="3" />
+      <path d="M3 5h9" />
+      <path d="M3 12h15" />
+      <path d="M3 19h7" />
+      <path d="M18 5h3" />
+      <path d="M21 12h-3" />
+      <path d="M14 19h7" />
     </svg>
   );
 }
@@ -321,24 +309,26 @@ export function ChangePasswordView({
 export function ShellView({
   user,
   view,
-  importOpen,
+  createOpen,
+  createTab,
   loggingOut,
   logoutError,
   onNavigate,
-  onOpenImport,
-  onCloseImport,
+  onOpenCreate,
+  onCloseCreate,
   onOpenProject,
   onBack,
   onLogout,
 }: {
   user: AuthUser;
   view: View;
-  importOpen: boolean;
+  createOpen: boolean;
+  createTab: CreateTab;
   loggingOut: boolean;
   logoutError: string | null;
   onNavigate: (name: NavName) => void;
-  onOpenImport: () => void;
-  onCloseImport: () => void;
+  onOpenCreate: (tab: CreateTab) => void;
+  onCloseCreate: () => void;
   onOpenProject: (projectId: number, from?: 'gantt' | 'home') => void;
   onBack: () => void;
   onLogout: () => void;
@@ -346,6 +336,8 @@ export function ShellView({
   const active = activeNav(view);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [dataRefresh, setDataRefresh] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
   useEffect(() => {
     document.body.classList.add('has-shell');
@@ -356,7 +348,27 @@ export function ShellView({
     writeSidebarCollapsed(sidebarCollapsed);
   }, [sidebarCollapsed]);
 
-  const listProps = { onOpenProject, onOpenImport, refreshKey: dataRefresh };
+  useEffect(
+    () => () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  const bumpData = () => setDataRefresh((n) => n + 1);
+  const listProps = {
+    onOpenProject,
+    onCreateProject: () => onOpenCreate('single'),
+    onOpenCreateImport: () => onOpenCreate('import'),
+    onChanged: bumpData,
+    refreshKey: dataRefresh,
+  };
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' is-sb-collapsed' : ''}`}>
@@ -376,7 +388,7 @@ export function ShellView({
                 type="button"
                 className={`sb-item${isActive ? ' is-active' : ''}`}
                 aria-current={isActive ? 'page' : undefined}
-                onClick={item.name === 'import' ? onOpenImport : () => onNavigate(item.name)}
+                onClick={() => onNavigate(item.name)}
               >
                 <NavIcon name={item.name} />
                 <span>{item.label}</span>
@@ -386,6 +398,7 @@ export function ShellView({
         </nav>
         <div className="sb-foot">
           <span className="acct-pill">{user.username}</span>
+          <span className="sb-version">v{APP_VERSION}</span>
           <button
             type="button"
             className="sb-logout"
@@ -468,11 +481,21 @@ export function ShellView({
           )}
         </main>
       </div>
-      {importOpen && (
-        <ImportPage
-          onClose={onCloseImport}
-          onImported={() => setDataRefresh((n) => n + 1)}
+      {createOpen && (
+        <CreateProjectDialog
+          initialTab={createTab}
+          onClose={onCloseCreate}
+          onChanged={bumpData}
+          onCreated={() => {
+            bumpData();
+            showToast('已创建');
+          }}
         />
+      )}
+      {toast && (
+        <div id="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
       )}
     </div>
   );
@@ -482,7 +505,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [view, setView] = useState<View>(DEFAULT_VIEW);
-  const [importOpen, setImportOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createTab, setCreateTab] = useState<CreateTab>('single');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -503,8 +527,13 @@ export default function App() {
 
   useEffect(() => {
     const pathname = window.location.pathname;
-    const next = homePathname(pathname);
+    const importsBase = importsPathname(pathname);
+    const next = importsBase ?? homePathname(pathname);
     if (next !== pathname) window.history.replaceState(null, '', next);
+    if (importsBase !== null) {
+      setCreateTab('import');
+      setCreateOpen(true);
+    }
     loadUser();
   }, []);
 
@@ -515,7 +544,6 @@ export default function App() {
       .then((u) => {
         setUser(u);
         setView(DEFAULT_VIEW);
-        setImportOpen(false);
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => setError(loginErrorMessage(err)))
@@ -547,7 +575,7 @@ export default function App() {
       .then(() => {
         setUser(null);
         setView(DEFAULT_VIEW);
-        setImportOpen(false);
+        setCreateOpen(false);
         setError(null);
         setScreen('login');
       })
@@ -580,12 +608,16 @@ export default function App() {
       <ShellView
         user={user}
         view={view}
-        importOpen={importOpen}
+        createOpen={createOpen}
+        createTab={createTab}
         loggingOut={loggingOut}
         logoutError={logoutError}
         onNavigate={handleNavigate}
-        onOpenImport={() => setImportOpen(true)}
-        onCloseImport={() => setImportOpen(false)}
+        onOpenCreate={(tab) => {
+          setCreateTab(tab);
+          setCreateOpen(true);
+        }}
+        onCloseCreate={() => setCreateOpen(false)}
         onOpenProject={(projectId, from) =>
           setView(
             from === 'gantt'

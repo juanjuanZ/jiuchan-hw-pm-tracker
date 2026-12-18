@@ -2,6 +2,7 @@ import type {
   ApiErrorBody,
   AuthUser,
   ChangePasswordRequest,
+  DeleteResult,
   ExportFormat,
   ExportResult,
   Health,
@@ -10,6 +11,7 @@ import type {
   LoginRequest,
   LogoutResponse,
   NodePatch,
+  ProjectCreate,
   ProjectDetail,
   ProjectFilters,
   ProjectNode,
@@ -141,6 +143,18 @@ export function importProjects(file: File): Promise<ImportResult> {
 
 export function listProjects(filters: ProjectFilters = {}): Promise<{ items: ProjectRow[] }> {
   return request<{ items: ProjectRow[] }>(`/api/projects${queryString(filters)}`);
+}
+
+export function createProject(body: ProjectCreate): Promise<ProjectDetail> {
+  return request<ProjectDetail>('/api/projects', jsonInit('POST', body));
+}
+
+export function deleteProject(id: number): Promise<DeleteResult> {
+  return request<DeleteResult>(`/api/projects/${id}`, { method: 'DELETE' });
+}
+
+export function batchDeleteProjects(ids: number[]): Promise<DeleteResult> {
+  return request<DeleteResult>('/api/projects/batch-delete', jsonInit('POST', { ids }));
 }
 
 export function getProject(id: number): Promise<ProjectDetail> {

@@ -60,6 +60,7 @@ export type ProjectRow = {
   progress_pct: number | null;
   lagging_nodes: number;
   phase_progress: Record<Phase, PhaseProgress>;
+  node_count: number;
   is_lagging: boolean;
   is_overdue: boolean;
   is_due_soon: boolean;
@@ -103,6 +104,24 @@ export type ProjectPatch = {
   actual_finish_date?: string | null;
   risk_note?: string | null;
   next_follow_up?: string | null;
+};
+
+export type ProjectCreate = {
+  project_no: string;
+  name: string;
+  model?: string;
+  owner?: string;
+  status?: ProjectStatus;
+  plan_start_date?: string | null;
+  plan_finish_date?: string | null;
+  actual_finish_date?: string | null;
+  next_follow_up?: string | null;
+  risk_note?: string | null;
+};
+
+export type DeleteResult = {
+  deleted_projects: number;
+  deleted_nodes: number;
 };
 
 export type NodePatch = {
