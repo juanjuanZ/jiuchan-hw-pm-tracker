@@ -190,7 +190,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.10.0');
+    expect(APP_VERSION).toBe('0.11.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -198,14 +198,16 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(3);
+    expect(html.match(/class="sb-item/g)?.length).toBe(4);
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
     const ganttIdx = html.indexOf('<span>甘特图</span>');
+    const statsIdx = html.indexOf('<span>统计</span>');
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.10\.0<\/span>[\s\S]*退出/);
+    expect(ganttIdx).toBeLessThan(statsIdx);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.11\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -443,6 +445,27 @@ describe('gantt entry and detail return', () => {
     expect(activeNav({ name: 'detail', projectId: 1, from: 'gantt' })).toBe('gantt');
     expect(activeNav({ name: 'list' })).toBe('list');
     expect(activeNav({ name: 'detail', projectId: 1 })).toBe('list');
+  });
+
+  it('renders the stats view, marks stats nav active and returns from detail', () => {
+    const html = renderToStaticMarkup(<ShellView {...shellProps({ view: { name: 'stats' } })} />);
+    expect(html).toContain('class="topbar-title">统计</h1>');
+    expect(html).toContain('class="view stats-page" aria-label="统计"');
+    expect(html).toContain('统计加载中…');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>统计<\/span>/,
+    );
+    expect(html).toContain('<path d="M4 20V10"></path>');
+    const detail = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'detail', projectId: 7, from: 'stats' } })} />,
+    );
+    expect(detail).toContain('‹ 返回统计');
+    expect(detail).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>统计<\/span>/,
+    );
+    expect(detailBackView({ name: 'detail', projectId: 7, from: 'stats' })).toEqual({ name: 'stats' });
+    expect(activeNav({ name: 'stats' })).toBe('stats');
+    expect(activeNav({ name: 'detail', projectId: 1, from: 'stats' })).toBe('stats');
   });
 });
 
