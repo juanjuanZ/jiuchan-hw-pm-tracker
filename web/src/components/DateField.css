@@ -9,7 +9,7 @@
 
 .date-cal {
   position: fixed;
-  z-index: 40;
+  z-index: 70;
   width: 248px;
   padding: 8px;
   border: 1px solid var(--line);
