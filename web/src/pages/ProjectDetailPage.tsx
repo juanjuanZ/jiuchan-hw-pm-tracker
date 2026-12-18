@@ -136,6 +136,27 @@ export function groupNodesByPhase(
   return groups.filter((group) => group.nodes.length > 0);
 }
 
+export type PhaseFilterState = { projectId: number; phase: Phase } | null;
+
+export function activePhaseFilter(state: PhaseFilterState, projectId: number): Phase | null {
+  return state && state.projectId === projectId ? state.phase : null;
+}
+
+export function togglePhaseFilter(
+  state: PhaseFilterState,
+  projectId: number,
+  phase: Phase,
+): PhaseFilterState {
+  return activePhaseFilter(state, projectId) === phase ? null : { projectId, phase };
+}
+
+export function filterNodeGroups(
+  groups: { phase: Phase; nodes: ProjectNode[] }[],
+  phaseFilter: Phase | null,
+): { phase: Phase; nodes: ProjectNode[] }[] {
+  return phaseFilter ? groups.filter((group) => group.phase === phaseFilter) : groups;
+}
+
 export function buildProjectPatch(
   field: ProjectFieldKey,
   raw: string,
@@ -315,7 +336,7 @@ export async function submitNodeEdit(
 }
 
 export function NodeEditDialog({
-  nodeNo,
+  node,
   form,
   error,
   saving,
@@ -323,7 +344,7 @@ export function NodeEditDialog({
   onCancel,
   onSave,
 }: {
-  nodeNo: number;
+  node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'>;
   form: NodeEditForm;
   error: string | null;
   saving: boolean;
@@ -331,6 +352,7 @@ export function NodeEditDialog({
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const nodeNo = node.node_no;
   const progressDisabled =
     saving || form.status === '已完成' || form.status === '不适用';
   return (
@@ -362,6 +384,9 @@ export function NodeEditDialog({
           </button>
         </div>
         <div className="dlg-bd">
+          <p className="node-edit-identity">
+            #{node.node_no} {node.name} · {node.phase} · {node.owner_role}
+          </p>
           <div className="fields-grid node-edit-fields">
             <div className="fld">
               <label htmlFor="n-edit-status">状态</label>
@@ -692,6 +717,67 @@ export function NodeTable({
   );
 }
 
+export function AutoStrip({
+  project,
+  phaseFilter,
+  onTogglePhase,
+}: {
+  project: ProjectRow;
+  phaseFilter: Phase | null;
+  onTogglePhase: (phase: Phase) => void;
+}) {
+  return (
+    <div className="auto-strip" aria-label="自动口径">
+      <div className="auto-item">
+        <span className="auto-k">当前阶段（最早未完成）</span>
+        <span className="auto-v">{project.current_stage}</span>
+      </div>
+      <div className="auto-item">
+        <span className="auto-k">进度</span>
+        <span className="auto-v">
+          {project.progress_pct === null ? '—' : `${project.progress_pct}%`}
+        </span>
+      </div>
+      <div className="auto-item">
+        <span className="auto-k">滞后节点数</span>
+        <span className={project.lagging_nodes > 0 ? 'auto-v is-lag' : 'auto-v'}>
+          {project.lagging_nodes}
+        </span>
+      </div>
+      <span className="auto-sep" aria-hidden="true" />
+      <div className="auto-segs">
+        {PHASES.map((phase) => {
+          const progress = project.phase_progress[phase] ?? { completed: 0, applicable: 0 };
+          const pct =
+            progress.applicable > 0
+              ? Math.round((progress.completed / progress.applicable) * 100)
+              : 0;
+          const full = pct === 100 && progress.applicable > 0;
+          return (
+            <button
+              type="button"
+              className="auto-seg"
+              key={phase}
+              aria-pressed={phaseFilter === phase}
+              onClick={() => onTogglePhase(phase)}
+            >
+              <span className="seg-top">
+                <span className="seg-name">{phase}</span>
+                <span className="seg-bar">
+                  <i className={full ? 'is-full' : undefined} style={{ width: `${pct}%` }} />
+                </span>
+              </span>
+              <span className="seg-num">
+                {progress.completed}／{progress.applicable}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function ProjectDetailPage({
   projectId,
   onBack,
@@ -713,9 +799,13 @@ export default function ProjectDetailPage({
   const [saving, setSaving] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
-  const [nodeEdit, setNodeEdit] = useState<{ nodeNo: number; form: NodeEditForm } | null>(null);
+  const [nodeEdit, setNodeEdit] = useState<{ node: ProjectNode; form: NodeEditForm } | null>(
+    null,
+  );
   const [nodeError, setNodeError] = useState<string | null>(null);
   const [nodeSaving, setNodeSaving] = useState(false);
+  const [phaseFilterState, setPhaseFilterState] = useState<PhaseFilterState>(null);
+  const phaseFilter = activePhaseFilter(phaseFilterState, projectId);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -890,7 +980,7 @@ export default function ProjectDetailPage({
   function openNodeEdit(node: ProjectNode) {
     if (!detail || detail.project.status === '停止' || saving || nodeSaving) return;
     setNodeError(null);
-    setNodeEdit({ nodeNo: node.node_no, form: nodeEditFormFromNode(node) });
+    setNodeEdit({ node, form: nodeEditFormFromNode(node) });
   }
 
   function closeNodeEdit() {
@@ -903,7 +993,7 @@ export default function ProjectDetailPage({
     if (!detail || !nodeEdit || nodeSaving) return;
     setNodeSaving(true);
     setNodeError(null);
-    const result = await submitNodeEdit(projectId, nodeEdit.nodeNo, nodeEdit.form);
+    const result = await submitNodeEdit(projectId, nodeEdit.node.node_no, nodeEdit.form);
     if (result.ok) {
       setDetail(result.detail);
       setNodeEdit(null);
@@ -955,7 +1045,7 @@ export default function ProjectDetailPage({
   const currentDraft: ProjectDraft = draft ?? draftFromProject(project);
   const stopped = project.status === '停止';
   const dirty = !stopped && draftDiffers(project, currentDraft);
-  const groups = groupNodesByPhase(nodes);
+  const groups = filterNodeGroups(groupNodesByPhase(nodes), phaseFilter);
   const today = shanghaiToday();
 
   return (
@@ -1153,48 +1243,13 @@ export default function ProjectDetailPage({
         )}
       </div>
 
-      <div className="auto-strip" aria-label="自动口径">
-        <div className="auto-item">
-          <span className="auto-k">当前阶段</span>
-          <span className="auto-v">{project.current_stage}</span>
-        </div>
-        <div className="auto-item">
-          <span className="auto-k">进度</span>
-          <span className="auto-v">
-            {project.progress_pct === null ? '—' : `${project.progress_pct}%`}
-          </span>
-        </div>
-        <div className="auto-item">
-          <span className="auto-k">滞后节点数</span>
-          <span className={project.lagging_nodes > 0 ? 'auto-v is-lag' : 'auto-v'}>
-            {project.lagging_nodes}
-          </span>
-        </div>
-        <span className="auto-sep" aria-hidden="true" />
-        <div className="auto-segs">
-          {PHASES.map((phase) => {
-            const progress = project.phase_progress[phase] ?? { completed: 0, applicable: 0 };
-            const pct =
-              progress.applicable > 0
-                ? Math.round((progress.completed / progress.applicable) * 100)
-                : 0;
-            const full = pct === 100 && progress.applicable > 0;
-            return (
-              <div className="auto-seg" key={phase}>
-                <div className="seg-top">
-                  <span className="seg-name">{phase}</span>
-                  <span className="seg-bar">
-                    <i className={full ? 'is-full' : undefined} style={{ width: `${pct}%` }} />
-                  </span>
-                </div>
-                <span className="seg-num">
-                  {progress.completed}／{progress.applicable}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <AutoStrip
+        project={project}
+        phaseFilter={phaseFilter}
+        onTogglePhase={(phase) =>
+          setPhaseFilterState((prev) => togglePhaseFilter(prev, projectId, phase))
+        }
+      />
 
       <div className="log-strip">
         <span className="log-k">状态变更记录</span>
@@ -1229,7 +1284,7 @@ export default function ProjectDetailPage({
 
       {nodeEdit && (
         <NodeEditDialog
-          nodeNo={nodeEdit.nodeNo}
+          node={nodeEdit.node}
           form={nodeEdit.form}
           error={nodeError}
           saving={nodeSaving}

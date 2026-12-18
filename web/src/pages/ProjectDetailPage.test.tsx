@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getProject, patchNode } from '../api/client';
 import type { ProjectDetail, ProjectNode } from '../api/types';
 import ProjectDetailPage, {
+  AutoStrip,
   NODE_PLAN_LABEL,
   NODE_SAVED_TOAST,
   NODE_STATUSES,
   NodeEditDialog,
   NodeTable,
   TOAST_MS,
+  activePhaseFilter,
   applyNodeStatus,
   buildDraftPatch,
   buildNodePatch,
@@ -17,6 +19,7 @@ import ProjectDetailPage, {
   draftDiffers,
   draftFromProject,
   editableProjectFields,
+  filterNodeGroups,
   formatLogTime,
   friendlyDetailError,
   fromDateInputValue,
@@ -32,8 +35,9 @@ import ProjectDetailPage, {
   shanghaiToday,
   submitNodeEdit,
   toDateInputValue,
+  togglePhaseFilter,
 } from './ProjectDetailPage';
-import type { NodeEditForm } from './ProjectDetailPage';
+import type { NodeEditForm, PhaseFilterState } from './ProjectDetailPage';
 import type { ProjectRow } from '../api/types';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -92,6 +96,51 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
     plan_date: null,
     actual_date: null,
   };
+}
+
+const REAL_NODE_TEMPLATE: [number, string, string, ProjectNode['phase']][] = [
+  [1, 'PRD/MRD', '产品经理', '立项'],
+  [2, '方案论证', '研发经理', '立项'],
+  [3, '项目计划', 'PM', '立项'],
+  [4, '设计需求文档', '产品经理', 'EVT'],
+  [5, '设计提案', 'ID', 'EVT'],
+  [6, '验收报告', '产品经理', 'EVT'],
+  [7, '设计图纸', '结构', 'EVT'],
+  [8, '设计评审', '结构', 'EVT'],
+  [9, '结构手板', '结构', 'EVT'],
+  [10, '正式生产资料', '结构', 'EVT'],
+  [11, '原理图/layout', '硬件', 'EVT'],
+  [12, '设计评审', '研发经理', 'EVT'],
+  [13, '硬件样片', '硬件', 'EVT'],
+  [14, '正式生产资料', '硬件', 'EVT'],
+  [15, '硬件验证程序', '嵌入式', 'EVT'],
+  [16, '正式生产资料', '嵌入式', 'EVT'],
+  [17, '验收报告', '测试', 'EVT'],
+  [18, '交互协议对接', '嵌入式', 'EVT'],
+  [19, '联调寄样测试环境', 'PM', 'EVT'],
+  [20, '评审/封样/归档', '研发经理', 'EVT'],
+  [21, '小批物料采购', 'PM', 'DVT'],
+  [22, '试产/报告', '生产总监', 'DVT'],
+  [23, '测试验收改善', '研发经理', 'DVT'],
+  [24, 'OTA升级固件', '嵌入式', 'DVT'],
+  [25, '联调寄样正式环境', 'PM', 'DVT'],
+  [26, '测试验收要求', '软件PM', 'DVT'],
+  [27, 'SAAS回归测试', '测试', 'DVT'],
+  [28, '验收/封样/归档', '研发经理', 'DVT'],
+];
+
+function realNodes(): ProjectNode[] {
+  return REAL_NODE_TEMPLATE.map(([nodeNo, name, role, phase]) => ({
+    ...node(nodeNo, phase),
+    name,
+    owner_role: role,
+  }));
+}
+
+function realNode(nodeNo: number): ProjectNode {
+  const found = realNodes().find((item) => item.node_no === nodeNo);
+  if (!found) throw new Error(`missing fixture node ${nodeNo}`);
+  return found;
 }
 
 describe('friendlyDetailError', () => {
@@ -608,7 +657,7 @@ type TreeEl = { type: unknown; props: Record<string, any> };
 function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {}): string {
   return renderToStaticMarkup(
     <NodeEditDialog
-      nodeNo={4}
+      node={realNode(4)}
       form={{
         status: '进行中',
         owner_name: '张三',
@@ -715,7 +764,7 @@ describe('NodeEditDialog', () => {
       actual_date: '',
     };
     const root = NodeEditDialog({
-      nodeNo: 4,
+      node: realNode(4),
       form,
       error: null,
       saving: false,
@@ -725,7 +774,7 @@ describe('NodeEditDialog', () => {
     }) as unknown as TreeEl;
     const dialog = root.props.children as TreeEl;
     const body = (dialog.props.children as TreeEl[])[1];
-    const grid = (body.props.children as TreeEl[])[0];
+    const grid = (body.props.children as TreeEl[])[1];
     const firstFld = (grid.props.children as TreeEl[])[0];
     const select = (firstFld.props.children as TreeEl[])[1];
     select.props.onChange({ target: { value: '已完成' } });
@@ -738,7 +787,7 @@ describe('NodeEditDialog', () => {
     const onCancel = vi.fn();
     const makeEl = (saving: boolean) =>
       NodeEditDialog({
-        nodeNo: 4,
+        node: realNode(4),
         form: {
           status: '进行中',
           owner_name: '',
@@ -790,10 +839,27 @@ describe('NodeEditDialog', () => {
     expect(server).toContain('role="alert">计划完成日不能早于计划开始日</p>');
   });
 
+  it('shows the edited node identity line using real template fields', () => {
+    const html12 = dialogHtml({ node: realNode(12) });
+    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 研发经理</p>');
+    expect(html12.match(/#12 设计评审 · EVT · 研发经理/g)?.length).toBe(1);
+    expect(html12.indexOf('#12 设计评审 · EVT · 研发经理')).toBeGreaterThan(
+      html12.indexOf('id="node-edit-title">编辑节点</h2>'),
+    );
+    expect(html12.indexOf('#12 设计评审 · EVT · 研发经理')).toBeLessThan(
+      html12.indexOf('id="n-edit-status"'),
+    );
+
+    const html8 = dialogHtml({ node: realNode(8) });
+    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构</p>');
+    expect(html8).not.toContain('#12 设计评审 · EVT · 研发经理');
+    expect(html8).not.toContain('#8 设计评审 · EVT · 研发经理');
+  });
+
   it('starts save only from the save button when not saving', () => {
     const onSave = vi.fn();
     const root = NodeEditDialog({
-      nodeNo: 4,
+      node: realNode(4),
       form: {
         status: '进行中',
         owner_name: '',
@@ -835,8 +901,12 @@ function tableProps(
   };
 }
 
-function tableRows(onEdit: (node: ProjectNode) => void, stopped = false): TreeEl[] {
-  const root = NodeTable(tableProps({ onEdit, stopped })) as unknown as TreeEl;
+function tableRows(
+  onEdit: (node: ProjectNode) => void,
+  stopped = false,
+  groups?: Parameters<typeof NodeTable>[0]['groups'],
+): TreeEl[] {
+  const root = NodeTable(tableProps({ onEdit, stopped, ...(groups ? { groups } : {}) })) as unknown as TreeEl;
   const section = (root.props.children as TreeEl[])[0];
   const table = (section.props.children as TreeEl[]).find((child) => child.type === 'table')!;
   const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
@@ -917,5 +987,135 @@ describe('NodeTable', () => {
     expect(html).toContain('>100%</span>');
     expect(html).toContain('class="muted">—</span>');
     expect(html.match(/is-clickable/g)?.length).toBe(2);
+  });
+});
+
+describe('AutoStrip', () => {
+  const noop = () => undefined;
+
+  it('labels current stage as 最早未完成 and shows 全部阶段完成 when all done', () => {
+    const html = renderToStaticMarkup(
+      <AutoStrip project={projectRow()} phaseFilter={null} onTogglePhase={noop} />,
+    );
+    expect(html).toContain('<span class="auto-k">当前阶段（最早未完成）</span>');
+    expect(html).toContain('<span class="auto-v">EVT</span>');
+    expect(html.match(/aria-pressed="false"/g)?.length).toBe(3);
+    expect(html).toContain('3／3');
+    expect(html).toContain('1／17');
+    expect(html).toContain('0／8');
+
+    const doneHtml = renderToStaticMarkup(
+      <AutoStrip
+        project={projectRow({ current_stage: '全部阶段完成' })}
+        phaseFilter={null}
+        onTogglePhase={noop}
+      />,
+    );
+    expect(doneHtml).toContain('<span class="auto-v">全部阶段完成</span>');
+  });
+
+  it('renders three clickable phase buttons with aria-pressed and toggles on click', () => {
+    const onTogglePhase = vi.fn();
+    const root = AutoStrip({
+      project: projectRow(),
+      phaseFilter: 'EVT',
+      onTogglePhase,
+    }) as unknown as TreeEl;
+    const segs = (root.props.children as TreeEl[])[4];
+    const buttons = segs.props.children as TreeEl[];
+    expect(buttons).toHaveLength(3);
+    expect(
+      buttons.every(
+        (button) => button.type === 'button' && button.props.type === 'button',
+      ),
+    ).toBe(true);
+    expect(buttons.map((button) => button.props['aria-pressed'])).toEqual([false, true, false]);
+    for (const button of buttons) button.props.onClick();
+    expect(onTogglePhase.mock.calls).toEqual([['立项'], ['EVT'], ['DVT']]);
+  });
+});
+
+describe('auto-strip phase filter', () => {
+  const ids = (groups: { nodes: ProjectNode[] }[]) =>
+    groups.flatMap((group) => group.nodes.map((item) => item.node_no));
+
+  it('filters node detail to 立项 (3) / EVT (17) / DVT (8), then restores all 28', () => {
+    const allGroups = groupNodesByPhase(realNodes());
+    expect(allGroups.map((group) => [group.phase, group.nodes.length])).toEqual([
+      ['立项', 3],
+      ['EVT', 17],
+      ['DVT', 8],
+    ]);
+
+    let state: PhaseFilterState = null;
+    expect(filterNodeGroups(allGroups, activePhaseFilter(state, 1))).toHaveLength(3);
+    expect(ids(filterNodeGroups(allGroups, activePhaseFilter(state, 1)))).toHaveLength(28);
+
+    state = togglePhaseFilter(state, 1, '立项');
+    const liGroups = filterNodeGroups(allGroups, activePhaseFilter(state, 1));
+    expect(liGroups.map((group) => group.phase)).toEqual(['立项']);
+    expect(ids(liGroups)).toEqual([1, 2, 3]);
+    const liHtml = renderToStaticMarkup(<NodeTable {...tableProps({ groups: liGroups })} />);
+    expect(liHtml).toContain('aria-label="立项节点明细"');
+    expect(liHtml).not.toContain('aria-label="EVT节点明细"');
+    expect(liHtml).not.toContain('aria-label="DVT节点明细"');
+    expect(liHtml.match(/class="node-row is-clickable"/g)?.length).toBe(3);
+
+    state = togglePhaseFilter(state, 1, '立项');
+    expect(state).toBeNull();
+    const restored = filterNodeGroups(allGroups, activePhaseFilter(state, 1));
+    expect(restored).toHaveLength(3);
+    expect(ids(restored)).toHaveLength(28);
+
+    state = togglePhaseFilter(state, 1, 'EVT');
+    const evtGroups = filterNodeGroups(allGroups, activePhaseFilter(state, 1));
+    expect(evtGroups.map((group) => group.phase)).toEqual(['EVT']);
+    expect(evtGroups[0].nodes).toHaveLength(17);
+    const evtHtml = renderToStaticMarkup(<NodeTable {...tableProps({ groups: evtGroups })} />);
+    expect(evtHtml).toContain('aria-label="EVT节点明细"');
+    expect(evtHtml).not.toContain('aria-label="立项节点明细"');
+    expect(evtHtml).not.toContain('aria-label="DVT节点明细"');
+  });
+
+  it('keeps full auto-strip counts while filtered and resets on project switch', () => {
+    const state = togglePhaseFilter(null, 1, 'EVT');
+    const html = renderToStaticMarkup(
+      <AutoStrip
+        project={projectRow()}
+        phaseFilter={activePhaseFilter(state, 1)}
+        onTogglePhase={() => undefined}
+      />,
+    );
+    expect(html.match(/aria-pressed="true"/g)?.length).toBe(1);
+    expect(html.match(/aria-pressed="false"/g)?.length).toBe(2);
+    expect(html).toContain('3／3');
+    expect(html).toContain('1／17');
+    expect(html).toContain('0／8');
+
+    expect(activePhaseFilter(state, 2)).toBeNull();
+    const switched = togglePhaseFilter(state, 2, 'DVT');
+    expect(activePhaseFilter(switched, 2)).toBe('DVT');
+    expect(
+      filterNodeGroups(groupNodesByPhase(realNodes()), activePhaseFilter(state, 2)),
+    ).toHaveLength(3);
+  });
+
+  it('opens the clicked node after filtering and shows its own identity', () => {
+    const evtGroups = filterNodeGroups(groupNodesByPhase(realNodes()), 'EVT');
+    const onEdit = vi.fn();
+    const rows = tableRows(onEdit, false, evtGroups);
+    expect(rows).toHaveLength(17);
+
+    rows[8].props.onClick();
+    expect(onEdit).toHaveBeenLastCalledWith(realNode(12));
+    const html12 = dialogHtml({ node: onEdit.mock.calls[0][0] });
+    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 研发经理</p>');
+
+    const cells = rows[4].props.children as TreeEl[];
+    const editBtn = cells[8].props.children as TreeEl;
+    editBtn.props.onClick({ stopPropagation: vi.fn() });
+    expect(onEdit).toHaveBeenLastCalledWith(realNode(8));
+    const html8 = dialogHtml({ node: onEdit.mock.calls[1][0] });
+    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构</p>');
   });
 });
