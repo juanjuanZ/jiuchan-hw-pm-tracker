@@ -14,6 +14,7 @@ router = APIRouter()
 FilterParam = Literal["running", "lagging", "due_soon"]
 StageParam = Literal["立项", "EVT", "DVT"]
 StatusParam = Literal["进行中", "后续工作", "暂停中", "已完成", "停止"]
+NodeStatusParam = Literal["未开始", "进行中", "已完成", "不适用"]
 
 
 class ProjectCreate(BaseModel):
@@ -125,8 +126,11 @@ class NodePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     owner_name: str | None = None
-    plan_start_date: date | None = None
+    status: NodeStatusParam | None = None
     node_progress: int | None = None
+    plan_start_date: date | None = None
+    plan_date: date | None = None
+    actual_date: date | None = None
 
     @field_validator("owner_name")
     @classmethod
@@ -135,6 +139,13 @@ class NodePatch(BaseModel):
         if len(text) > 64:
             raise ValueError("节点负责人不能超过 64 个字符")
         return text
+
+    @field_validator("status")
+    @classmethod
+    def _validate_status(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("节点状态不能为空")
+        return value
 
     @field_validator("node_progress", mode="before")
     @classmethod
@@ -148,7 +159,10 @@ class NodePatch(BaseModel):
     @model_validator(mode="after")
     def _require_any_field(self) -> "NodePatch":
         if not self.model_fields_set:
-            raise ValueError("至少提供 owner_name、plan_start_date 或 node_progress")
+            raise ValueError(
+                "至少提供一个可修改字段：owner_name、status、node_progress、"
+                "plan_start_date、plan_date、actual_date"
+            )
         return self
 
 

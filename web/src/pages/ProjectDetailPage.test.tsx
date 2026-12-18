@@ -1,14 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../api/client';
-import type { ProjectNode } from '../api/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, getProject, patchNode } from '../api/client';
+import type { ProjectDetail, ProjectNode } from '../api/types';
 import ProjectDetailPage, {
   NODE_PLAN_LABEL,
-  NodeProgressCell,
-  buildNodeProgressPatch,
+  NODE_SAVED_TOAST,
+  NODE_STATUSES,
+  NodeEditDialog,
+  NodeTable,
   TOAST_MS,
+  applyNodeStatus,
   buildDraftPatch,
-  buildNodePlanPatch,
+  buildNodePatch,
   buildProjectPatch,
   changedProjectFields,
   draftDiffers,
@@ -21,14 +24,30 @@ import ProjectDetailPage, {
   isNodeOverdue,
   isValidIsoDate,
   needsStopConfirm,
-  nodePlanAriaLabel,
-  nodePlanDisplay,
+  nodeEditFormFromNode,
   nodeProgressDisplay,
+  nodeProgressInputValue,
+  nodeSaveErrorMessage,
   normalizeOwnerInput,
   shanghaiToday,
+  submitNodeEdit,
   toDateInputValue,
 } from './ProjectDetailPage';
+import type { NodeEditForm } from './ProjectDetailPage';
 import type { ProjectRow } from '../api/types';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return { ...actual, patchNode: vi.fn(), getProject: vi.fn() };
+});
+
+const mockedPatchNode = vi.mocked(patchNode);
+const mockedGetProject = vi.mocked(getProject);
+
+beforeEach(() => {
+  mockedPatchNode.mockReset();
+  mockedGetProject.mockReset();
+});
 
 function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
   return {
@@ -317,29 +336,6 @@ describe('plan_start_date detail entry', () => {
     });
   });
 
-  it('builds node plan_start_date patch with null clearing and date validation', () => {
-    expect(buildNodePlanPatch('2026-12-10')).toEqual({
-      patch: { plan_start_date: '2026-12-10' },
-    });
-    expect(buildNodePlanPatch('')).toEqual({ patch: { plan_start_date: null } });
-    expect(buildNodePlanPatch('   ')).toEqual({ patch: { plan_start_date: null } });
-    expect(buildNodePlanPatch('2026-02-30')).toEqual({
-      error: '计划开始日格式应为 YYYY-MM-DD',
-    });
-    expect(buildNodePlanPatch('2026/12/10')).toEqual({
-      error: '计划开始日格式应为 YYYY-MM-DD',
-    });
-  });
-
-  it('exposes node plan start column label, aria-label and empty display', () => {
-    expect(NODE_PLAN_LABEL).toBe('计划开始日');
-    expect(nodePlanAriaLabel(4)).toBe('节点 4 计划开始日');
-    expect(nodePlanDisplay(node(4, 'EVT'))).toBe('—');
-    expect(nodePlanDisplay({ ...node(4, 'EVT'), plan_start_date: '2026-12-10' })).toBe(
-      '2026-12-10',
-    );
-  });
-
   it('renders custom back label while loading (from gantt)', () => {
     const html = renderToStaticMarkup(
       <ProjectDetailPage projectId={7} onBack={() => {}} backLabel="‹ 返回甘特图" />,
@@ -353,167 +349,573 @@ describe('plan_start_date detail entry', () => {
 });
 
 
-describe('node progress% entry', () => {
-  it('builds valid progress patches and clears empty input', () => {
-    expect(buildNodeProgressPatch('0')).toEqual({ patch: { node_progress: 0 } });
-    expect(buildNodeProgressPatch('50')).toEqual({ patch: { node_progress: 50 } });
-    expect(buildNodeProgressPatch('100')).toEqual({ patch: { node_progress: 100 } });
-    expect(buildNodeProgressPatch(' 42 ')).toEqual({ patch: { node_progress: 42 } });
-    expect(buildNodeProgressPatch('')).toEqual({ patch: { node_progress: null } });
-    expect(buildNodeProgressPatch('   ')).toEqual({ patch: { node_progress: null } });
+describe('node edit form and patch', () => {
+  const baseForm: NodeEditForm = {
+    status: '进行中',
+    owner_name: ' 张三 ',
+    node_progress: '40',
+    plan_start_date: '2026-12-01',
+    plan_date: '2026-12-10',
+    actual_date: '',
+  };
+
+  it('maps node fields to the six form fields with status progress defaults', () => {
+    const full = nodeEditFormFromNode({
+      ...node(4, 'EVT', ' 张三 '),
+      status: '进行中',
+      node_progress: 40,
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: '2026-12-12',
+    });
+    expect(full).toEqual({
+      status: '进行中',
+      owner_name: '张三',
+      node_progress: '40',
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: '2026-12-12',
+    });
+    expect(
+      nodeEditFormFromNode({ ...node(4, 'EVT'), status: '已完成', node_progress: 20 }).node_progress,
+    ).toBe('100');
+    expect(
+      nodeEditFormFromNode({ ...node(4, 'EVT'), status: '不适用', node_progress: 20 }).node_progress,
+    ).toBe('');
+    expect(nodeEditFormFromNode(node(4, 'EVT')).owner_name).toBe('张三');
   });
 
-  it('rejects non-integers and out-of-range values', () => {
-    const error = { error: '节点进度需为 0–100 的整数' };
+  it('links progress when status changes and keeps editable status editable', () => {
+    const done = applyNodeStatus(baseForm, '已完成');
+    expect(done.node_progress).toBe('100');
+    expect(nodeProgressInputValue(done)).toBe('100');
+
+    const na = applyNodeStatus(baseForm, '不适用');
+    expect(na.node_progress).toBe('');
+    expect(nodeProgressInputValue(na)).toBe('—');
+
+    const back = applyNodeStatus(done, '进行中');
+    expect(back.node_progress).toBe('100');
+    expect(nodeProgressInputValue(back)).toBe('100');
+
+    const fromNa = applyNodeStatus(na, '未开始');
+    expect(fromNa.node_progress).toBe('');
+    expect(nodeProgressInputValue(fromNa)).toBe('');
+  });
+
+  it('builds the six-field patch with normalization and null clearing', () => {
+    expect(buildNodePatch(baseForm)).toEqual({
+      patch: {
+        status: '进行中',
+        owner_name: '张三',
+        node_progress: 40,
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: null,
+      },
+    });
+    expect(
+      buildNodePatch({
+        ...baseForm,
+        status: '已完成',
+        owner_name: '   ',
+        node_progress: '15',
+        plan_start_date: '',
+        plan_date: '',
+        actual_date: '2026-12-12',
+      }),
+    ).toEqual({
+      patch: {
+        status: '已完成',
+        owner_name: '',
+        node_progress: 100,
+        plan_start_date: null,
+        plan_date: null,
+        actual_date: '2026-12-12',
+      },
+    });
+    expect(
+      buildNodePatch({
+        ...baseForm,
+        status: '不适用',
+        node_progress: '40',
+        plan_start_date: '  ',
+      }),
+    ).toEqual({
+      patch: {
+        status: '不适用',
+        owner_name: '张三',
+        node_progress: null,
+        plan_start_date: null,
+        plan_date: '2026-12-10',
+        actual_date: null,
+      },
+    });
+    expect(buildNodePatch({ ...baseForm, node_progress: '' })).toEqual({
+      patch: {
+        status: '进行中',
+        owner_name: '张三',
+        node_progress: null,
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: null,
+      },
+    });
+  });
+
+  it('validates date formats and plan completion not earlier than start', () => {
+    expect(buildNodePatch({ ...baseForm, plan_start_date: '2026/12/01' })).toEqual({
+      error: '计划开始日格式应为 YYYY-MM-DD',
+    });
+    expect(buildNodePatch({ ...baseForm, plan_date: '2026-02-30' })).toEqual({
+      error: '计划完成日格式应为 YYYY-MM-DD',
+    });
+    expect(buildNodePatch({ ...baseForm, actual_date: '2026-13-01' })).toEqual({
+      error: '实际完成日格式应为 YYYY-MM-DD',
+    });
+    expect(
+      buildNodePatch({ ...baseForm, plan_start_date: '2026-12-10', plan_date: '2026-12-09' }),
+    ).toEqual({ error: '计划完成日不能早于计划开始日' });
+    expect(
+      buildNodePatch({ ...baseForm, plan_start_date: '2026-12-10', plan_date: '2026-12-10' }),
+    ).toHaveProperty('patch');
+  });
+
+  it('rejects non-integer and out-of-range progress', () => {
     for (const raw of ['101', '-1', '1.5', 'abc', '+5', '1e2', '50%', '4 2']) {
-      expect(buildNodeProgressPatch(raw)).toEqual(error);
+      expect(buildNodePatch({ ...baseForm, node_progress: raw })).toEqual({
+        error: '进度请填 0–100 整数',
+      });
     }
+    expect(buildNodePatch({ ...baseForm, node_progress: '0' })).toHaveProperty('patch', {
+      status: '进行中',
+      owner_name: '张三',
+      node_progress: 0,
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: null,
+    });
+    expect(buildNodePatch({ ...baseForm, node_progress: '100' })).toHaveProperty('patch', {
+      status: '进行中',
+      owner_name: '张三',
+      node_progress: 100,
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: null,
+    });
   });
 
-  it('derives display text by status and value', () => {
+  it('derives node progress display by status and value', () => {
     expect(nodeProgressDisplay({ status: '已完成', node_progress: 40 })).toBe('100%');
     expect(nodeProgressDisplay({ status: '不适用', node_progress: 40 })).toBe('—');
     expect(nodeProgressDisplay({ status: '进行中', node_progress: 0 })).toBe('0%');
     expect(nodeProgressDisplay({ status: '进行中', node_progress: 75 })).toBe('75%');
     expect(nodeProgressDisplay({ status: '进行中', node_progress: null })).toBe('—');
     expect(nodeProgressDisplay({ status: '未开始' })).toBe('—');
+    expect(NODE_SAVED_TOAST).toBe('已保存');
   });
 
-  const cellProps = {
-    stopped: false,
-    editing: false,
-    inputValue: '',
-    disabled: false,
-    onStart: () => undefined,
-    onChange: () => undefined,
-    onBlur: () => undefined,
-    onSaveKey: () => undefined,
-    onCancelKey: () => undefined,
+  it('maps server errors to readable save messages', () => {
+    expect(
+      nodeSaveErrorMessage(new ApiError(422, { detail: '计划完成日不能早于计划开始日' })),
+    ).toBe('计划完成日不能早于计划开始日');
+    expect(nodeSaveErrorMessage(new ApiError(409, { detail: 'project_stopped' }))).toBe(
+      '项目已停止，不能再修改',
+    );
+    expect(nodeSaveErrorMessage(new ApiError(404, { detail: 'project_not_found' }))).toBe(
+      '项目不存在',
+    );
+    expect(nodeSaveErrorMessage(new ApiError(401, { detail: 'not_authenticated' }))).toBe(
+      '登录已失效，请重新登录',
+    );
+    expect(nodeSaveErrorMessage(new ApiError(500, null))).toBe('保存失败，请检查填写内容');
+    expect(nodeSaveErrorMessage(new Error('network down'))).toBe('保存失败，请检查填写内容');
+  });
+});
+
+describe('submitNodeEdit', () => {
+  const validForm: NodeEditForm = {
+    status: '进行中',
+    owner_name: ' 张三 ',
+    node_progress: '40',
+    plan_start_date: '2026-12-01',
+    plan_date: '2026-12-10',
+    actual_date: '',
   };
 
-  function cellHtml(
-    overrides: Partial<Omit<Parameters<typeof NodeProgressCell>[0], 'node'>> & { node: ProjectNode },
-  ) {
-    return renderToStaticMarkup(
-      <table>
-        <tbody>
-          <tr>
-            <NodeProgressCell {...cellProps} {...overrides} />
-          </tr>
-        </tbody>
-      </table>,
-    );
+  function detailWith(nodeOverrides: Partial<ProjectNode> = {}): ProjectDetail {
+    return {
+      project: projectRow({ progress_pct: 55, lagging_nodes: 1, current_stage: 'EVT' }),
+      nodes: [{ ...node(4, 'EVT'), node_progress: 40, ...nodeOverrides }],
+      status_logs: [],
+    };
   }
 
-  it('renders completed and not-applicable nodes as readonly', () => {
-    const done = cellHtml({ node: { ...node(4, 'EVT'), status: '已完成', node_progress: 20 } });
-    expect(done).toContain('>100%</span>');
-    expect(done).not.toContain('<button');
-    expect(done).not.toContain('<input');
-
-    const na = cellHtml({ node: { ...node(5, 'EVT'), status: '不适用', node_progress: 20 } });
-    expect(na).toContain('class="muted">—</span>');
-    expect(na).not.toContain('<button');
-    expect(na).not.toContain('<input');
+  it('does not request when local validation fails', async () => {
+    const result = await submitNodeEdit(1, 4, { ...validForm, plan_date: '2026-11-30' });
+    expect(result).toEqual({ ok: false, error: '计划完成日不能早于计划开始日' });
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(mockedGetProject).not.toHaveBeenCalled();
   });
 
-  it('renders stopped project nodes readonly even while in progress', () => {
-    const html = cellHtml({
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 30 },
-      stopped: true,
+  it('patches six fields then refetches the project detail', async () => {
+    const fresh = detailWith({ node_progress: 60, plan_date: '2026-12-10' });
+    mockedPatchNode.mockResolvedValue({ ...node(4, 'EVT'), node_progress: 60 });
+    mockedGetProject.mockResolvedValue(fresh);
+
+    const result = await submitNodeEdit(7, 4, validForm);
+
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 4, {
+      status: '进行中',
+      owner_name: '张三',
+      node_progress: 40,
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: null,
     });
-    expect(html).toContain('>30%</span>');
-    expect(html).not.toContain('<button');
-    expect(html).not.toContain('<input');
+    expect(mockedGetProject).toHaveBeenCalledWith(7);
+    expect(result).toEqual({ ok: true, detail: fresh });
+    if (result.ok) {
+      expect(result.detail.nodes[0].node_progress).toBe(60);
+      expect(result.detail.project.progress_pct).toBe(55);
+    }
   });
 
-  it('renders editable value or dash as a clickable button with aria-label', () => {
-    const value = cellHtml({
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
-    });
-    expect(value).toContain('<button');
-    expect(value).toContain('n-owner is-edit');
-    expect(value).toContain('aria-label="节点 4 节点进度%"');
-    expect(value).toContain('>45%</span>');
-    expect(value).not.toContain('title=');
+  it('keeps modal open with the server error when PATCH fails', async () => {
+    mockedPatchNode.mockRejectedValue(
+      new ApiError(422, { detail: '计划完成日不能早于计划开始日' }),
+    );
+    const result = await submitNodeEdit(7, 4, validForm);
+    expect(result).toEqual({ ok: false, error: '计划完成日不能早于计划开始日' });
+    expect(mockedGetProject).not.toHaveBeenCalled();
 
-    const empty = cellHtml({ node: { ...node(6, 'EVT'), status: '未开始', node_progress: null } });
-    expect(empty).toContain('<button');
-    expect(empty).toContain('aria-label="节点 6 节点进度%"');
-    expect(empty).toContain('>—</span>');
-
-    const disabled = cellHtml({
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
-      disabled: true,
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    expect(await submitNodeEdit(7, 4, validForm)).toEqual({
+      ok: false,
+      error: '项目已停止，不能再修改',
     });
-    expect(disabled).toContain('disabled=""');
+
+    mockedPatchNode.mockRejectedValue(new Error('network down'));
+    expect(await submitNodeEdit(7, 4, validForm)).toEqual({
+      ok: false,
+      error: '保存失败，请检查填写内容',
+    });
+  });
+});
+
+type TreeEl = { type: unknown; props: Record<string, any> };
+
+function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {}): string {
+  return renderToStaticMarkup(
+    <NodeEditDialog
+      nodeNo={4}
+      form={{
+        status: '进行中',
+        owner_name: '张三',
+        node_progress: '40',
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: '',
+      }}
+      error={null}
+      saving={false}
+      onChange={() => undefined}
+      onCancel={() => undefined}
+      onSave={() => undefined}
+      {...overrides}
+    />,
+  );
+}
+
+describe('NodeEditDialog', () => {
+  it('renders title, six initial fields, options order and buttons', () => {
+    const html = dialogHtml({
+      form: {
+        status: '进行中',
+        owner_name: '张三',
+        node_progress: '40',
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: '2026-12-12',
+      },
+    });
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('id="node-edit-title">编辑节点</h2>');
+    for (const label of [
+      '状态',
+      '节点负责人',
+      '节点进度%',
+      NODE_PLAN_LABEL,
+      '计划完成日',
+      '实际完成日',
+    ]) {
+      expect(html).toContain(`>${label}</label>`);
+    }
+    expect(html.match(/<label /g)?.length).toBe(6);
+    expect(html).toContain('id="n-edit-owner"');
+    expect(html).toContain('value="张三"');
+    expect(html).toContain('id="n-edit-progress"');
+    expect(html).toContain('value="40"');
+    expect(html).toContain('id="n-edit-plan-start"');
+    expect(html).toContain('value="2026-12-01"');
+    expect(html).toContain('id="n-edit-plan"');
+    expect(html).toContain('value="2026-12-10"');
+    expect(html).toContain('id="n-edit-actual"');
+    expect(html).toContain('value="2026-12-12"');
+    const order = ['未开始', '进行中', '已完成', '不适用'].map(
+      (value) => html.indexOf(`value="${value}"`),
+    );
+    expect(order.every((index) => index > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain('>取消</button>');
+    expect(html).toContain('>保存</button>');
+    expect(html).not.toContain('保存中…');
   });
 
-  it('renders the inline input with numeric inputMode and error alert', () => {
-    const html = cellHtml({
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
-      editing: true,
-      inputValue: '120',
-      error: '节点进度需为 0–100 的整数',
+  it('links progress input UI to status', () => {
+    const done = dialogHtml({
+      form: {
+        status: '已完成',
+        owner_name: '',
+        node_progress: '40',
+        plan_start_date: '',
+        plan_date: '',
+        actual_date: '',
+      },
     });
-    expect(html).toContain('class="n-owner-input"');
-    expect(html).toContain('type="text"');
-    expect(html).toMatch(/inputmode="numeric"/i);
-    expect(html).toContain('aria-label="节点 4 节点进度%"');
-    expect(html).toContain('value="120"');
-    expect(html).toContain('autofocus=""');
-    expect(html).toContain('class="node-error" role="alert"');
-    expect(html).toContain('节点进度需为 0–100 的整数');
-    expect(html).not.toContain('<button');
+    expect(done).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="100"/);
+    expect(done).not.toContain('计划完成日格式');
+
+    const na = dialogHtml({
+      form: {
+        status: '不适用',
+        owner_name: '',
+        node_progress: '',
+        plan_start_date: '',
+        plan_date: '',
+        actual_date: '',
+      },
+    });
+    expect(na).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="—"/);
+
+    const active = dialogHtml();
+    expect(active).toContain('value="40"');
+    expect(active).not.toMatch(/id="n-edit-progress"[^>]*disabled=""/);
   });
 
-  it('wires input key handlers: Enter saves, Escape cancels and stops propagation', () => {
-    const onSaveKey = vi.fn();
-    const onCancelKey = vi.fn();
-    const onStart = vi.fn();
-    const onBlur = vi.fn();
-    const el = NodeProgressCell({
-      ...cellProps,
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
-      editing: true,
-      inputValue: '50',
-      onSaveKey,
-      onCancelKey,
-      onStart,
-      onBlur,
-    });
-    const input = el.props.children[0] as {
-      props: {
-        onKeyDown: (e: {
-          key: string;
-          preventDefault: () => void;
-          stopPropagation: () => void;
-        }) => void;
-      };
+  it('applies status linkage when the select changes', () => {
+    const onChange = vi.fn();
+    const form: NodeEditForm = {
+      status: '进行中',
+      owner_name: '张三',
+      node_progress: '40',
+      plan_start_date: '',
+      plan_date: '',
+      actual_date: '',
     };
-    const preventDefault = vi.fn();
-    const stopPropagation = vi.fn();
-    input.props.onKeyDown({ key: 'Enter', preventDefault, stopPropagation });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(onSaveKey).toHaveBeenCalledTimes(1);
-    expect(onCancelKey).not.toHaveBeenCalled();
-
-    preventDefault.mockClear();
-    input.props.onKeyDown({ key: 'Escape', preventDefault, stopPropagation });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(stopPropagation).toHaveBeenCalledTimes(1);
-    expect(onCancelKey).toHaveBeenCalledTimes(1);
+    const root = NodeEditDialog({
+      nodeNo: 4,
+      form,
+      error: null,
+      saving: false,
+      onChange,
+      onCancel: () => undefined,
+      onSave: () => undefined,
+    }) as unknown as TreeEl;
+    const dialog = root.props.children as TreeEl;
+    const body = (dialog.props.children as TreeEl[])[1];
+    const grid = (body.props.children as TreeEl[])[0];
+    const firstFld = (grid.props.children as TreeEl[])[0];
+    const select = (firstFld.props.children as TreeEl[])[1];
+    select.props.onChange({ target: { value: '已完成' } });
+    expect(onChange).toHaveBeenCalledWith({ ...form, status: '已完成', node_progress: '100' });
+    select.props.onChange({ target: { value: '不适用' } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...form, status: '不适用', node_progress: '' });
   });
 
-  it('wires the cell button click to onStart', () => {
-    const onStart = vi.fn();
-    const el = NodeProgressCell({
-      ...cellProps,
-      node: { ...node(4, 'EVT'), status: '进行中', node_progress: 45 },
-      onStart,
-    });
-    const button = el.props.children[0] as { props: { onClick: () => void } };
-    button.props.onClick();
-    expect(onStart).toHaveBeenCalledTimes(1);
+  it('cancels via cancel, close, overlay and Escape unless saving', () => {
+    const onCancel = vi.fn();
+    const makeEl = (saving: boolean) =>
+      NodeEditDialog({
+        nodeNo: 4,
+        form: {
+          status: '进行中',
+          owner_name: '',
+          node_progress: '',
+          plan_start_date: '',
+          plan_date: '',
+          actual_date: '',
+        },
+        error: null,
+        saving,
+        onChange: () => undefined,
+        onCancel,
+        onSave: () => undefined,
+      }) as unknown as TreeEl;
+
+    const root = makeEl(false);
+    const preventDefault = vi.fn();
+    root.props.onKeyDown({ key: 'Escape', preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    root.props.onKeyDown({ key: 'Enter', preventDefault });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    root.props.onMouseDown({ target: root, currentTarget: root });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    root.props.onMouseDown({ target: {}, currentTarget: root });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+
+    const dialog = root.props.children as TreeEl;
+    const footer = (dialog.props.children as TreeEl[])[2];
+    const [cancelBtn, saveBtn] = footer.props.children as TreeEl[];
+    cancelBtn.props.onClick();
+    saveBtn.props.onClick();
+    expect(onCancel).toHaveBeenCalledTimes(3);
+
+    onCancel.mockClear();
+    const savingRoot = makeEl(true);
+    expect(savingRoot.props.onKeyDown({ key: 'Escape', preventDefault })).toBeUndefined();
+    expect(savingRoot.props.onMouseDown({ target: savingRoot, currentTarget: savingRoot })).toBeUndefined();
+    expect(onCancel).not.toHaveBeenCalled();
+    const savingHtml = dialogHtml({ saving: true });
+    expect(savingHtml).toContain('保存中…');
+    expect(savingHtml.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('renders validation and server errors inside the dialog', () => {
+    const html = dialogHtml({ error: '进度请填 0–100 整数' });
+    expect(html).toContain('<p class="form-err node-edit-err" role="alert">进度请填 0–100 整数</p>');
+    const server = dialogHtml({ error: '计划完成日不能早于计划开始日' });
+    expect(server).toContain('role="alert">计划完成日不能早于计划开始日</p>');
+  });
+
+  it('starts save only from the save button when not saving', () => {
+    const onSave = vi.fn();
+    const root = NodeEditDialog({
+      nodeNo: 4,
+      form: {
+        status: '进行中',
+        owner_name: '',
+        node_progress: '',
+        plan_start_date: '',
+        plan_date: '',
+        actual_date: '',
+      },
+      error: null,
+      saving: false,
+      onChange: () => undefined,
+      onCancel: () => undefined,
+      onSave,
+    }) as unknown as TreeEl;
+    const dialog = root.props.children as TreeEl;
+    const footer = (dialog.props.children as TreeEl[])[2];
+    const [, saveBtn] = footer.props.children as TreeEl[];
+    saveBtn.props.onClick();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});
+
+const tablePhaseProgress = {
+  立项: { completed: 0, applicable: 0 },
+  EVT: { completed: 0, applicable: 17 },
+  DVT: { completed: 0, applicable: 8 },
+};
+
+function tableProps(
+  overrides: Partial<Parameters<typeof NodeTable>[0]> = {},
+): Parameters<typeof NodeTable>[0] {
+  return {
+    groups: groupNodesByPhase([node(4, 'EVT')]),
+    phaseProgress: tablePhaseProgress,
+    stopped: false,
+    today: '2026-12-17',
+    onEdit: () => undefined,
+    ...overrides,
+  };
+}
+
+function tableRows(onEdit: (node: ProjectNode) => void, stopped = false): TreeEl[] {
+  const root = NodeTable(tableProps({ onEdit, stopped })) as unknown as TreeEl;
+  const section = (root.props.children as TreeEl[])[0];
+  const table = (section.props.children as TreeEl[]).find((child) => child.type === 'table')!;
+  const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
+  const rows = tbody.props.children;
+  return (Array.isArray(rows) ? rows : [rows]) as TreeEl[];
+}
+
+describe('NodeTable', () => {
+  it('renders nine read-only columns and only 编辑 operation buttons', () => {
+    const html = renderToStaticMarkup(<NodeTable {...tableProps()} />);
+    expect(NODE_PLAN_LABEL).toBe('计划开始日');
+    expect(html.match(/<th>/g)?.length).toBe(9);
+    const headers = ['序号', '节点名称', '节点负责人', '节点进度%', '状态', NODE_PLAN_LABEL, '计划完成日', '实际完成日', '操作'];
+    const positions = headers.map((label) => html.indexOf(`<th>${label}</th>`));
+    expect(positions.every((index) => index > -1)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(html).not.toContain('<input');
+    expect(html).not.toContain('<select');
+    expect(html.match(/<button/g)?.length).toBe(1);
+    expect(html).toContain('>编辑</button>');
+    expect(html).toContain('node-row is-clickable');
+  });
+
+  it('opens the edit dialog on row click or 编辑 click without bubbling', () => {
+    const onEdit = vi.fn();
+    const [row] = tableRows(onEdit);
+    expect(row.props.className).toBe('node-row is-clickable');
+    row.props.onClick();
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 4 }));
+
+    onEdit.mockClear();
+    const cells = row.props.children as TreeEl[];
+    const button = cells[8].props.children as TreeEl;
+    const stopPropagation = vi.fn();
+    button.props.onClick({ stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 4 }));
+  });
+
+  it('keeps stopped project rows non-clickable and 编辑 disabled', () => {
+    const onEdit = vi.fn();
+    const html = renderToStaticMarkup(<NodeTable {...tableProps({ stopped: true })} />);
+    expect(html).toContain('class="node-row"');
+    expect(html).not.toContain('is-clickable');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('>编辑</button>');
+
+    const [row] = tableRows(onEdit, true);
+    expect(row.props.className).toBe('node-row');
+    expect(row.props.onClick).toBeUndefined();
+    const cells = row.props.children as TreeEl[];
+    const button = cells[8].props.children as TreeEl;
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.onClick).toBeUndefined();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('keeps completed and not-applicable nodes openable on active projects', () => {
+    const completed = { ...node(4, 'EVT'), status: '已完成' as const, node_progress: 20 };
+    const na = { ...node(5, 'EVT'), status: '不适用' as const, node_progress: 20 };
+    const onEdit = vi.fn();
+    const root = NodeTable(
+      tableProps({ groups: groupNodesByPhase([completed, na]), onEdit }),
+    ) as unknown as TreeEl;
+    const section = (root.props.children as TreeEl[])[0];
+    const table = (section.props.children as TreeEl[]).find((child) => child.type === 'table')!;
+    const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
+    const rows = tbody.props.children as TreeEl[];
+    rows[0].props.onClick();
+    rows[1].props.onClick();
+    expect(onEdit).toHaveBeenCalledTimes(2);
+    expect(onEdit).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: '已完成' }));
+    expect(onEdit).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: '不适用' }));
+
+    const html = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups: groupNodesByPhase([completed, na]) })} />,
+    );
+    expect(html).toContain('>100%</span>');
+    expect(html).toContain('class="muted">—</span>');
+    expect(html.match(/is-clickable/g)?.length).toBe(2);
   });
 });

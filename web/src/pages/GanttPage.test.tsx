@@ -13,6 +13,7 @@ import {
   GT_LW,
   GANTT_STAGES,
   clearGanttUi,
+  ganttDataRange,
   ganttUiReducer,
   formatNodeProgress,
   gtNodeOverdue,
@@ -28,7 +29,7 @@ import {
   planFlag,
   projectBarClass,
   saveGanttUi,
-  shiftGanttRange,
+  shiftGanttDate,
   toGanttProject,
   todayShanghai,
   visibleGanttGroups,
@@ -121,55 +122,64 @@ describe('todayShanghai', () => {
 });
 
 describe('gtView', () => {
-  it('月视图：当月 1 日到月末，日刻度 30', () => {
-    const v = gtView('month', '2026-12');
+  it('月视图：从起点日起 1 个日历月（+1 月 −1 天），日刻度 30', () => {
+    const v = gtView('month', '2026-12-20');
     expect(v.label).toBe('2026年12月');
-    expect(v.start).toBe('2026-12-01');
-    expect(v.clipStart).toBe('2026-12-01');
-    expect(v.clipEnd).toBe('2026-12-31');
+    expect(v.first).toBe('2026-12-20');
+    expect(v.start).toBe('2026-12-20');
+    expect(v.last).toBe('2027-01-19');
+    expect(v.clipStart).toBe('2026-12-20');
+    expect(v.clipEnd).toBe('2027-01-19');
     expect(v.px).toBe(30);
     expect(v.span).toBe(31);
     expect(v.gw).toBe(31 * 30);
-    expect(v.days).toBe(31);
   });
 
-  it('季视图：三个月网格，按周一为首/尾补齐，周刻度 7', () => {
-    const v = gtView('quarter', '2026-12');
+  it('月视图：最晚数据日期超过自然窗口时右端延伸到该日', () => {
+    const v = gtView('month', '2026-12-20', '2027-02-10');
+    expect(v.first).toBe('2026-12-20');
+    expect(v.last).toBe('2027-02-10');
+    expect(v.span).toBe(53);
+    expect(v.gw).toBe(53 * 30);
+  });
+
+  it('季视图：从起点日起 3 个日历月，不按周一/1 号回填', () => {
+    const v = gtView('quarter', '2026-12-20');
     expect(v.label).toBe('2026年Q4');
-    expect(v.q).toBe(4);
-    expect(v.sm).toBe(10);
-    expect(v.first).toBe('2026-10-01');
-    expect(v.last).toBe('2026-12-31');
-    expect(v.start).toBe('2026-09-28');
-    expect(v.clipStart).toBe('2026-10-01');
-    expect(v.clipEnd).toBe('2026-12-31');
+    expect(v.first).toBe('2026-12-20');
+    expect(v.start).toBe('2026-12-20');
+    expect(v.last).toBe('2027-03-19');
+    expect(v.clipStart).toBe('2026-12-20');
+    expect(v.clipEnd).toBe('2027-03-19');
     expect(v.px).toBe(7);
-    expect(v.span).toBe(98);
-    expect(v.weeks).toBe(14);
-    expect(v.gw).toBe(98 * 7);
+    expect(v.span).toBe(90);
+    expect(v.gw).toBe(90 * 7);
   });
 
-  it('年视图：1/1 到 12/31，总宽 720', () => {
-    const v = gtView('year', '2026-12');
-    expect(v.label).toBe('2026年');
-    expect(v.start).toBe('2026-01-01');
-    expect(v.clipStart).toBe('2026-01-01');
-    expect(v.clipEnd).toBe('2026-12-31');
+  it('年视图：从起点日起 1 年，总宽 720', () => {
+    const v = gtView('year', '2026-12-20');
+    expect(v.label).toBe('2026年–2027年');
+    expect(v.first).toBe('2026-12-20');
+    expect(v.start).toBe('2026-12-20');
+    expect(v.last).toBe('2027-12-19');
+    expect(v.clipStart).toBe('2026-12-20');
+    expect(v.clipEnd).toBe('2027-12-19');
     expect(v.span).toBe(365);
-    expect(v.total).toBe(365);
     expect(v.gw).toBe(720);
     expect(v.px).toBeCloseTo(720 / 365);
   });
 });
 
-describe('shiftGanttRange', () => {
-  it('按月/季/年步进并正确跨年', () => {
-    expect(shiftGanttRange('2026-12', 'month', 1)).toBe('2027-01');
-    expect(shiftGanttRange('2026-01', 'month', -1)).toBe('2025-12');
-    expect(shiftGanttRange('2026-11', 'quarter', 1)).toBe('2027-02');
-    expect(shiftGanttRange('2026-01', 'quarter', -1)).toBe('2025-10');
-    expect(shiftGanttRange('2026-12', 'year', 1)).toBe('2027-12');
-    expect(shiftGanttRange('2026-06', 'year', -1)).toBe('2025-06');
+describe('shiftGanttDate', () => {
+  it('按月/季/年步进并正确跨年、月末夹到合法日期', () => {
+    expect(shiftGanttDate('2026-12-20', 'month', 1)).toBe('2027-01-20');
+    expect(shiftGanttDate('2026-01-15', 'month', -1)).toBe('2025-12-15');
+    expect(shiftGanttDate('2026-01-31', 'month', 1)).toBe('2026-02-28');
+    expect(shiftGanttDate('2024-01-31', 'month', 1)).toBe('2024-02-29');
+    expect(shiftGanttDate('2026-12-20', 'quarter', 1)).toBe('2027-03-20');
+    expect(shiftGanttDate('2026-01-20', 'quarter', -1)).toBe('2025-10-20');
+    expect(shiftGanttDate('2026-12-20', 'year', 1)).toBe('2027-12-20');
+    expect(shiftGanttDate('2026-06-15', 'year', -1)).toBe('2025-06-15');
   });
 });
 
@@ -265,7 +275,7 @@ describe('planFlag 与 GanttDateCell', () => {
 });
 
 describe('条与菱形规则', () => {
-  const V = gtView('month', '2026-12');
+  const V = gtView('month', '2026-12-01');
 
   it('无开始日只在计划完成日画菱形；无 plan 不画；均有画条', () => {
     const mark = gtPlacement('', '2026-12-20', '2026-12-20', V);
@@ -498,12 +508,12 @@ describe('静态渲染', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('gt-grid');
     expect(html).not.toContain('is-lhide');
-    expect(html).toContain(`width:${GT_LW + 930}px`);
+    expect(html).toContain(`width:${GT_LW + 152 * 30}px`);
     // 项目B 超期红标，项目A 临期标，项目C 已完成不红
     expect(html).toContain('<span class="date-overdue">2026-12-10</span>');
     expect(html).toContain('<span class="date-soon">2026-12-20</span>');
     expect(html).not.toContain('<span class="date-overdue">2026-12-01</span>');
-    // 项目C 无开始日 → 菱形；项目D 范围外且无开始日 → 不画
+    // 项目C 无开始日 → 菱形
     expect(html).toContain('gt-mark gt-jump gt-pbar is-done');
     // 月视图今天高亮与今天竖线
     expect(html).toContain('gt-rh-day is-today');
@@ -581,7 +591,7 @@ describe('隐藏已完成开关', () => {
         open={{ 1: true, 2: true }}
         hideDone={false}
         today={today}
-        V={gtView('month', '2026-12')}
+        V={gtView('month', '2026-12-01')}
         onOpenProject={() => undefined}
         onToggleProject={() => undefined}
       />,
@@ -596,7 +606,7 @@ describe('隐藏已完成开关', () => {
 
   it('勾选后隐藏已完成项目整行及其节点/条，未完成项目下已完成节点与全完成分组一并隐藏', () => {
     const projects = hideFixture();
-    const V = gtView('month', '2026-12');
+    const V = gtView('month', '2026-12-01');
     const rows = renderToStaticMarkup(
       <GanttRows
         projects={projects}
@@ -666,14 +676,17 @@ describe('隐藏已完成开关', () => {
     const projects = hideFixture();
     let state = initGanttUi(today);
     expect(state.hideDone).toBe(false);
+    expect(state.anchor).toBeNull();
     state = ganttUiReducer(state, { type: 'hideDone', checked: true });
     state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
-    state = ganttUiReducer(state, { type: 'shift', delta: 1 });
+    expect(state.anchor).toBeNull();
+    state = ganttUiReducer(state, { type: 'shift', delta: 1, from: '2026-12-20' });
+    expect(state.anchor).toBe('2027-03-20');
     state = ganttUiReducer(state, { type: 'today', today });
     state = ganttUiReducer(state, { type: 'left' });
     expect(state.hideDone).toBe(true);
     expect(state.scale).toBe('quarter');
-    expect(state.ganttMonth).toBe('2026-12');
+    expect(state.anchor).toBe(today);
     expect(state.leftHidden).toBe(true);
     expect(visibleGanttProjects(projects, state.hideDone).map((p) => p.code)).toEqual([
       'P-001',
@@ -700,7 +713,7 @@ describe('隐藏已完成开关', () => {
         open={{}}
         hideDone
         today={today}
-        V={gtView('month', '2026-12')}
+        V={gtView('month', '2026-12-01')}
         onOpenProject={() => undefined}
         onToggleProject={() => undefined}
       />,
@@ -712,7 +725,7 @@ describe('隐藏已完成开关', () => {
 
 describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
   const today = '2026-12-17';
-  const V = gtView('month', '2026-12');
+  const V = gtView('month', '2026-12-01');
 
   it('formatNodeProgress：已完成 100%、不适用 —、其余 N% 或 —', () => {
     expect(formatNodeProgress({ status: '已完成', nodeProgress: null })).toBe('100%');
@@ -868,13 +881,273 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
   });
 });
 
+describe('甘特时间轴按最早数据日期自适应', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-18';
+  const adaptiveProjects = (): GanttProject[] => [
+    makeProject({
+      id: 1,
+      code: 'P-001',
+      name: '项目A',
+      planStart: '2026-12-20',
+      planEnd: '2027-01-15',
+      nodes: [
+        makeNode({ seq: 1, pstart: '2026-12-20', plan: '2026-12-25' }),
+        makeNode({ seq: 2, status: '已完成', pstart: '2026-12-22', plan: '2026-12-28' }),
+      ],
+    }),
+    makeProject({
+      id: 2,
+      code: 'P-002',
+      name: '项目B',
+      status: '已完成',
+      progress: '100%',
+      progressPct: 100,
+      planStart: '2026-12-22',
+      planEnd: '2026-12-28',
+      actual: '2027-02-10',
+    }),
+  ];
+
+  it('ganttDataRange：最早取计划日期（节点 plan_start_date 优先、项目 plan_start_date 优先），最晚覆盖所有数据日期', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        planStart: '2026-12-25',
+        planEnd: '2027-01-10',
+        actual: '2027-02-01',
+        nodes: [
+          makeNode({ seq: 1, pstart: '2026-12-20', plan: '2026-12-28' }),
+          makeNode({ seq: 2, pstart: '', plan: '2026-12-22' }),
+        ],
+      }),
+    ];
+    expect(ganttDataRange(projects, false)).toEqual({ first: '2026-12-20', last: '2027-02-01' });
+  });
+
+  it('ganttDataRange：无计划日期时 first 为 null，实际日期只参与右端', () => {
+    const range = ganttDataRange(
+      [
+        makeProject({ id: 1, planStart: '', planEnd: '', actual: '2027-01-05', nodes: [] }),
+        makeProject({ id: 2, planStart: '', planEnd: '2026-12-15', actual: '', nodes: [] }),
+      ],
+      false,
+    );
+    expect(range).toEqual({ first: '2026-12-15', last: '2027-01-05' });
+    expect(
+      ganttDataRange(
+        [makeProject({ id: 1, planStart: '', planEnd: '', actual: '2027-01-05', nodes: [] })],
+        false,
+      ),
+    ).toEqual({ first: null, last: '2027-01-05' });
+  });
+
+  it('ganttDataRange：隐藏已完成口径参与最早/最晚日期', () => {
+    const projects = [
+      makeProject({ id: 1, code: 'P-001', planStart: '2027-01-10', planEnd: '2027-02-01' }),
+      makeProject({
+        id: 2,
+        code: 'P-002',
+        status: '已完成',
+        planStart: '2026-12-01',
+        planEnd: '2026-12-05',
+        actual: '2027-03-01',
+      }),
+    ];
+    expect(ganttDataRange(projects, false)).toEqual({ first: '2026-12-01', last: '2027-03-01' });
+    expect(ganttDataRange(projects, true)).toEqual({ first: '2027-01-10', last: '2027-02-01' });
+  });
+
+  it('最早计划日期 2026-12-20：月档起点贴边、12-20 节点在 x≈0，右端覆盖最晚数据', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        planStart: '2026-12-20',
+        planEnd: '2027-01-15',
+        nodes: [makeNode({ seq: 1, pstart: '2026-12-20', plan: '2026-12-25' })],
+      }),
+    ];
+    const range = ganttDataRange(projects, false);
+    const V = gtView('month', range.first!, range.last);
+    expect(V.first).toBe('2026-12-20');
+    expect(V.last).toBe('2027-01-19');
+    expect(V.start).toBe('2026-12-20');
+    expect(V.clipStart).toBe('2026-12-20');
+    expect(V.clipEnd).toBe('2027-01-19');
+    expect(gtPlacement('2026-12-20', '2026-12-25', '2026-12-25', V)).toMatchObject({
+      kind: 'bar',
+      left: 1,
+      contL: false,
+    });
+    expect(gtPlacement('', '2026-12-20', '2026-12-20', V)).toEqual({ kind: 'mark', left: 7 });
+
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    // 表头第一格即 12-20，不再从 12-01 起留白
+    expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day"><b>20<\/b><span>日<\/span><\/div>/);
+    expect(html.match(/class="gt-rh-day[" ]/g)!.length).toBe(31);
+    expect(html).toContain(`width:${GT_LW + 31 * 30}px`);
+    // 今天 12-18 早于窗口起点，今天线隐藏
+    expect(html).toMatch(/id="gt-todayline"[^>]*hidden=""/);
+  });
+
+  it('月档右端自然窗口不足时延伸到最晚数据日期', () => {
+    const V = gtView('month', '2026-12-20', '2027-02-10');
+    expect(V.first).toBe('2026-12-20');
+    expect(V.last).toBe('2027-02-10');
+    expect(V.span).toBe(53);
+    expect(V.gw).toBe(53 * 30);
+  });
+
+  it('季/年档默认同样从最早数据日期起，切档不回 1 号/1 月', () => {
+    const start = '2026-12-20';
+    const lastData = '2027-02-10';
+    const q = gtView('quarter', start, lastData);
+    expect(q.first).toBe('2026-12-20');
+    expect(q.last).toBe('2027-03-19');
+    expect(q.label).toBe('2026年Q4');
+    const y = gtView('year', start, lastData);
+    expect(y.first).toBe('2026-12-20');
+    expect(y.last).toBe('2027-12-19');
+    expect(y.span).toBe(365);
+
+    let state = initialGanttUi(today, {
+      scale: 'month',
+      anchor: start,
+      open: {},
+      leftHidden: false,
+      hideDone: false,
+    });
+    const starts = [gtView(state.scale, state.anchor!, lastData).first];
+    for (const scale of ['quarter', 'year'] as const) {
+      state = ganttUiReducer(state, { type: 'scale', value: scale });
+      starts.push(gtView(state.scale, state.anchor!, lastData).first);
+    }
+    expect(starts).toEqual(['2026-12-20', '2026-12-20', '2026-12-20']);
+
+    // 自动模式切档仍保持自动，起点按数据最早日期
+    const auto = ganttUiReducer(initGanttUi(today), { type: 'scale', value: 'year' });
+    expect(auto.anchor).toBeNull();
+    expect(gtView(auto.scale, ganttDataRange(adaptiveProjects(), false).first!, lastData).first).toBe(
+      '2026-12-20',
+    );
+
+    saveGanttUi({ ...initGanttUi(today), scale: 'quarter' });
+    const qhtml = renderToStaticMarkup(
+      <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(qhtml).toContain('>12/20<');
+    expect(qhtml).not.toContain('>10/1<');
+    saveGanttUi({ ...initGanttUi(today), scale: 'year' });
+    const yhtml = renderToStaticMarkup(
+      <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(yhtml).toContain('2026年–2027年');
+    expect(yhtml).toMatch(/class="gt-rh-mo2(?: is-today)?" style="left:0;width:\d+px">12月</);
+  });
+
+  it('无任何计划日期时回退到今天为起点', () => {
+    const projects = [
+      makeProject({ id: 1, planStart: '', planEnd: '', actual: '2027-01-05', nodes: [] }),
+    ];
+    const range = ganttDataRange(projects, false);
+    expect(range.first).toBeNull();
+    const V = gtView('month', range.first ?? today, range.last);
+    expect(V.first).toBe(today);
+    expect(V.last).toBe('2027-01-17');
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day is-today"><b>18<\/b><span>五<\/span><\/div>/);
+    expect(html).toContain('id="gt-todayline"');
+    expect(html).toContain('style="left:495px"');
+  });
+
+  it('「今天」回到以今天起算的当前范围，今天线位于最左', () => {
+    let state = ganttUiReducer(
+      { ...initGanttUi(today), anchor: '2026-12-20', scale: 'quarter' },
+      { type: 'today', today },
+    );
+    expect(state.anchor).toBe(today);
+    expect(state.scale).toBe('quarter');
+    const V = gtView(state.scale, state.anchor!, null);
+    expect(V.first).toBe(today);
+    expect(V.last).toBe('2027-03-17');
+    expect(gtView('month', today, null).last).toBe('2027-01-17');
+    expect(gtView('year', today, null).last).toBe('2027-12-17');
+
+    saveGanttUi({ ...initGanttUi(today), scale: 'quarter', anchor: today });
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('id="gt-month" class="gt-month">2026年Q4</span>');
+    expect(html).toContain('gt-rh-wk is-today');
+    expect(html).toMatch(/class="gt-rh-wk is-today" style="left:0;width:49px">12\/18</);
+    expect(html).toContain('style="left:484px"');
+  });
+
+  it('手动翻页进入手动锚点：不再跳回最早数据，翻页按当前尺度步进', () => {
+    let state = initGanttUi(today);
+    state = ganttUiReducer(state, { type: 'shift', delta: -1, from: '2026-12-20' });
+    expect(state.anchor).toBe('2026-11-20');
+    saveGanttUi(state);
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('id="gt-month" class="gt-month">2026年11月</span>');
+    expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day"><b>20<\/b>/);
+
+    state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
+    expect(state.anchor).toBe('2026-11-20');
+    state = ganttUiReducer(state, { type: 'shift', delta: 1, from: state.anchor! });
+    expect(state.anchor).toBe('2027-02-20');
+    state = ganttUiReducer(state, { type: 'scale', value: 'year' });
+    state = ganttUiReducer(state, { type: 'shift', delta: -1, from: state.anchor! });
+    expect(state.anchor).toBe('2026-02-20');
+  });
+
+  it('隐藏已完成切换后自动模式起点跟随最早数据日期，手动锚点不动', () => {
+    const projects = [
+      makeProject({ id: 1, code: 'P-001', planStart: '2027-01-10', planEnd: '2027-02-01' }),
+      makeProject({
+        id: 2,
+        code: 'P-002',
+        status: '已完成',
+        progress: '100%',
+        progressPct: 100,
+        planStart: '2026-12-01',
+        planEnd: '2026-12-05',
+      }),
+    ];
+    saveGanttUi({ ...initGanttUi(today), hideDone: false });
+    const all = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(all).toContain('id="gt-month" class="gt-month">2026年12月</span>');
+    expect(all).toContain('data-code="P-002"');
+    saveGanttUi({ ...initGanttUi(today), hideDone: true });
+    const hidden = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(hidden).toContain('id="gt-month" class="gt-month">2027年1月</span>');
+    expect(hidden).not.toContain('data-code="P-002"');
+    saveGanttUi({ ...initGanttUi(today), hideDone: true, anchor: '2026-11-15' });
+    const manual = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(manual).toContain('id="gt-month" class="gt-month">2026年11月</span>');
+  });
+});
+
 describe('甘特返回保留状态', () => {
   afterEach(clearGanttUi);
 
   const today = '2026-12-18';
   const saved = {
     scale: 'quarter' as const,
-    ganttMonth: '2027-03',
+    anchor: '2027-03-01',
     open: { 1: true },
     leftHidden: true,
     hideDone: true,
@@ -888,22 +1161,36 @@ describe('甘特返回保留状态', () => {
     const original = { ...saved, open: { ...saved.open } };
     const restored = initialGanttUi(today, original);
     expect(restored).toEqual(saved);
-    expect(restored.ganttMonth).not.toBe(today.slice(0, 7));
+    expect(restored.anchor).toBe('2027-03-01');
     restored.open[1] = false;
     expect(original).toEqual(saved);
   });
 
-  it('坏快照回退默认', () => {
+  it('auto 快照（anchor: null）合法，恢复后仍为自动起点', () => {
+    expect(initialGanttUi(today, { ...saved, anchor: null })).toEqual({ ...saved, anchor: null });
+  });
+
+  it('坏快照与旧版 ganttMonth 快照回退默认自动起点而不抛错', () => {
     const fallback = initGanttUi(today);
     expect(initialGanttUi(today, undefined)).toEqual(fallback);
     expect(initialGanttUi(today, { scale: 'quarter' })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, scale: 'week' })).toEqual(fallback);
-    expect(initialGanttUi(today, { ...saved, ganttMonth: 202703 })).toEqual(fallback);
-    expect(initialGanttUi(today, { ...saved, ganttMonth: '2027-3' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, anchor: 202703 })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, anchor: '2027-3' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, anchor: '2026-02-30' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, anchor: undefined })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, open: [] })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, open: { 1: 'yes' } })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, leftHidden: 1 })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, hideDone: 'true' })).toEqual(fallback);
+    const oldShape = {
+      scale: 'quarter',
+      ganttMonth: '2027-03',
+      open: { 1: true },
+      leftHidden: true,
+      hideDone: true,
+    };
+    expect(initialGanttUi(today, oldShape)).toEqual(fallback);
   });
 
   it('保存/读取/清空快照', () => {
@@ -917,7 +1204,7 @@ describe('甘特返回保留状态', () => {
     expect(loadGanttUi()).toBeNull();
   });
 
-  it('GanttBoard 重新挂载时恢复尺度、年月、隐藏已完成、左表收起与展开态', () => {
+  it('GanttBoard 重新挂载时恢复尺度、锚点、隐藏已完成、左表收起与展开态', () => {
     saveGanttUi(saved);
     const html = renderToStaticMarkup(
       <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,

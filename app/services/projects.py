@@ -202,7 +202,25 @@ def update_node(
     )
     if node is None:
         raise HTTPException(status_code=404, detail="node_not_found")
-    for field, value in changes.items():
+    final = {
+        "owner_name": changes.get("owner_name", node.owner_name),
+        "status": changes.get("status", node.status),
+        "node_progress": changes.get("node_progress", node.node_progress),
+        "plan_start_date": changes.get("plan_start_date", node.plan_start_date),
+        "plan_date": changes.get("plan_date", node.plan_date),
+        "actual_date": changes.get("actual_date", node.actual_date),
+    }
+    if (
+        final["plan_start_date"] is not None
+        and final["plan_date"] is not None
+        and final["plan_date"] < final["plan_start_date"]
+    ):
+        raise HTTPException(status_code=422, detail="计划完成日不能早于计划开始日")
+    if final["status"] == "已完成":
+        final["node_progress"] = 100
+    elif final["status"] == "不适用":
+        final["node_progress"] = None
+    for field, value in final.items():
         setattr(node, field, value)
     try:
         db.commit()

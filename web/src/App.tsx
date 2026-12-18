@@ -54,7 +54,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.6.0';
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
 
@@ -467,6 +467,7 @@ export function ShellView({
             <ProjectDetailPage
               projectId={view.projectId}
               onBack={onBack}
+              onChanged={bumpData}
               backLabel={
                 view.from === 'gantt'
                   ? '‹ 返回甘特图'

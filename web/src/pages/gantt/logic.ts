@@ -68,10 +68,6 @@ export function gtDow(iso: string): number {
   return new Date(dayNum(iso) * 86400000).getUTCDay();
 }
 
-export function gtMonday(iso: string): string {
-  return addDays(iso, -((gtDow(iso) + 6) % 7));
-}
-
 export function formatProgress(value: number | null): string {
   return value === null ? '—' : `${value}%`;
 }
@@ -169,9 +165,37 @@ export function visibleGanttGroups(
   });
 }
 
+export type GanttDataRange = { first: string | null; last: string | null };
+
+export function ganttDataRange(projects: GanttProject[], hideDone: boolean): GanttDataRange {
+  let first: string | null = null;
+  let last: string | null = null;
+  const takeFirst = (date: string) => {
+    if (isIsoDate(date) && (!first || date < first)) first = date;
+  };
+  const takeLast = (date: string) => {
+    if (isIsoDate(date) && (!last || date > last)) last = date;
+  };
+  visibleGanttProjects(projects, hideDone).forEach((p) => {
+    takeFirst(p.planStart || p.planEnd);
+    takeLast(p.planStart);
+    takeLast(p.planEnd);
+    takeLast(p.actual);
+    visibleGanttGroups(p.nodes, hideDone).forEach(({ nodes }) => {
+      nodes.forEach((n) => {
+        takeFirst(n.pstart || n.plan);
+        takeLast(n.pstart);
+        takeLast(n.plan);
+        takeLast(n.actual);
+      });
+    });
+  });
+  return { first, last };
+}
+
 export type GanttUiState = {
   scale: GanttScale;
-  ganttMonth: string;
+  anchor: string | null;
   open: Record<number, boolean>;
   leftHidden: boolean;
   hideDone: boolean;
@@ -179,7 +203,7 @@ export type GanttUiState = {
 
 export type GanttUiAction =
   | { type: 'scale'; value: GanttScale }
-  | { type: 'shift'; delta: number }
+  | { type: 'shift'; delta: number; from: string }
   | { type: 'today'; today: string }
   | { type: 'left' }
   | { type: 'hideDone'; checked: boolean }
@@ -188,7 +212,7 @@ export type GanttUiAction =
 export function initGanttUi(today: string): GanttUiState {
   return {
     scale: 'month',
-    ganttMonth: today.slice(0, 7),
+    anchor: null,
     open: {},
     leftHidden: false,
     hideDone: false,
@@ -213,14 +237,21 @@ function isGanttScale(value: unknown): value is GanttScale {
   return value === 'month' || value === 'quarter' || value === 'year';
 }
 
+function isIsoDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    addDays(value, 0) === value
+  );
+}
+
 export function initialGanttUi(today: string, saved: unknown): GanttUiState {
   if (!saved || typeof saved !== 'object') return initGanttUi(today);
   const s = saved as Record<string, unknown>;
-  const { scale, ganttMonth, open, leftHidden, hideDone } = s;
+  const { scale, anchor, open, leftHidden, hideDone } = s;
   if (
     !isGanttScale(scale) ||
-    typeof ganttMonth !== 'string' ||
-    !/^\d{4}-\d{2}$/.test(ganttMonth) ||
+    (anchor !== null && !isIsoDate(anchor)) ||
     typeof leftHidden !== 'boolean' ||
     typeof hideDone !== 'boolean' ||
     !open ||
@@ -232,7 +263,7 @@ export function initialGanttUi(today: string, saved: unknown): GanttUiState {
   }
   return {
     scale,
-    ganttMonth,
+    anchor: anchor as string | null,
     open: { ...(open as Record<number, boolean>) },
     leftHidden,
     hideDone,
@@ -244,12 +275,9 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
     case 'scale':
       return { ...state, scale: action.value };
     case 'shift':
-      return {
-        ...state,
-        ganttMonth: shiftGanttRange(state.ganttMonth, state.scale, action.delta),
-      };
+      return { ...state, anchor: shiftGanttDate(action.from, state.scale, action.delta) };
     case 'today':
-      return { ...state, ganttMonth: action.today.slice(0, 7) };
+      return { ...state, anchor: action.today };
     case 'left':
       return { ...state, leftHidden: !state.leftHidden };
     case 'hideDone':
@@ -261,10 +289,6 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
 
 export type GanttView = {
   scale: GanttScale;
-  y: number;
-  m?: number;
-  q?: number;
-  sm?: number;
   first: string;
   last: string;
   label: string;
@@ -274,94 +298,52 @@ export type GanttView = {
   px: number;
   gw: number;
   span: number;
-  total?: number;
-  days?: number;
-  weeks?: number;
 };
 
-export function gtView(scale: GanttScale, ganttMonth: string): GanttView {
-  const y = Number(ganttMonth.slice(0, 4));
-  const m = Number(ganttMonth.slice(5, 7));
-  if (scale === 'quarter') {
-    const q = Math.floor((m - 1) / 3) + 1;
-    const sm = (q - 1) * 3 + 1;
-    const first = gtDate(y, sm, 1);
-    const last = gtDate(y, sm + 2, daysInMonth(y, sm + 2));
-    const gs = gtMonday(first);
-    const ge = addDays(gtMonday(last), 6);
-    const gridDays = dayNum(ge) - dayNum(gs) + 1;
-    const pd = 7;
-    return {
-      scale,
-      y,
-      q,
-      sm,
-      first,
-      last,
-      label: `${y}年Q${q}`,
-      start: gs,
-      clipStart: first,
-      clipEnd: last,
-      px: pd,
-      gw: gridDays * pd,
-      span: gridDays,
-      weeks: gridDays / 7,
-      days: 0,
-    };
-  }
-  if (scale === 'year') {
-    const first = gtDate(y, 1, 1);
-    const last = gtDate(y, 12, 31);
-    const total = dayNum(last) - dayNum(first) + 1;
-    const ygw = 720;
-    return {
-      scale,
-      y,
-      first,
-      last,
-      label: `${y}年`,
-      start: first,
-      clipStart: first,
-      clipEnd: last,
-      px: ygw / total,
-      gw: ygw,
-      span: total,
-      total,
-      days: 0,
-    };
-  }
-  const md = daysInMonth(y, m);
-  const first = gtDate(y, m, 1);
-  const last = gtDate(y, m, md);
-  return {
-    scale: 'month',
-    y,
-    m,
-    first,
-    last,
-    label: `${y}年${m}月`,
-    start: first,
-    clipStart: first,
-    clipEnd: last,
-    px: GT_DW,
-    gw: md * GT_DW,
-    span: md,
-    days: md,
-  };
-}
-
-export function shiftGanttMonth(ganttMonth: string, delta: number): string {
-  const y = Number(ganttMonth.slice(0, 4));
-  const m = Number(ganttMonth.slice(5, 7));
-  const total = y * 12 + (m - 1) + delta;
+function addMonths(iso: string, n: number): string {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  const total = y * 12 + (m - 1) + n;
   const ny = Math.floor(total / 12);
   const nm = total - ny * 12 + 1;
-  return `${ny}-${String(nm).padStart(2, '0')}`;
+  return gtDate(ny, nm, Math.min(d, daysInMonth(ny, nm)));
 }
 
-export function shiftGanttRange(ganttMonth: string, scale: GanttScale, delta: number): string {
+export function shiftGanttDate(start: string, scale: GanttScale, delta: number): string {
   const mul = scale === 'quarter' ? 3 : scale === 'year' ? 12 : 1;
-  return shiftGanttMonth(ganttMonth, delta * mul);
+  return addMonths(start, delta * mul);
+}
+
+export function gtView(scale: GanttScale, startIso: string, lastData?: string | null): GanttView {
+  const y = Number(startIso.slice(0, 4));
+  const m = Number(startIso.slice(5, 7));
+  const months = scale === 'quarter' ? 3 : scale === 'year' ? 12 : 1;
+  const naturalEnd = addDays(addMonths(startIso, months), -1);
+  const last = lastData && lastData > naturalEnd ? lastData : naturalEnd;
+  const span = dayNum(last) - dayNum(startIso) + 1;
+  const q = Math.floor((m - 1) / 3) + 1;
+  const label =
+    scale === 'month'
+      ? `${y}年${m}月`
+      : scale === 'quarter'
+        ? `${y}年Q${q}`
+        : last.slice(0, 4) === String(y)
+          ? `${y}年`
+          : `${y}年–${last.slice(0, 4)}年`;
+  const px = scale === 'month' ? GT_DW : scale === 'quarter' ? 7 : 720 / span;
+  return {
+    scale,
+    first: startIso,
+    last,
+    label,
+    start: startIso,
+    clipStart: startIso,
+    clipEnd: last,
+    px,
+    gw: scale === 'year' ? 720 : span * px,
+    span,
+  };
 }
 
 export type GanttStats = {
