@@ -37,6 +37,7 @@ const row: ProjectRow = {
   model: 'M-100',
   status: '进行中',
   owner: '张三',
+  owner_role: '产品经理',
   plan_start_date: '2026-12-01',
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,

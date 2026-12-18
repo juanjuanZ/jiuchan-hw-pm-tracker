@@ -190,7 +190,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.8.0');
+    expect(APP_VERSION).toBe('0.9.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -205,7 +205,7 @@ describe('App shell views', () => {
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.8\.0<\/span>[\s\S]*退出/);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.9\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');

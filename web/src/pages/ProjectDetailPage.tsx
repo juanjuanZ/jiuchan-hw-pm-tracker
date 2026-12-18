@@ -12,12 +12,14 @@ import type {
   ProjectRow,
   ProjectStatus,
 } from '../api/types';
+import { OWNER_ROLES } from '../api/types';
 import DateField from '../components/DateField';
 import './ProjectDetailPage.css';
 
 export type ProjectFieldKey =
   | 'name'
   | 'owner'
+  | 'owner_role'
   | 'status'
   | 'plan_start_date'
   | 'plan_finish_date'
@@ -50,6 +52,7 @@ export const NODE_SAVED_TOAST = '已保存';
 const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
   { key: 'name', label: '项目名称' },
   { key: 'owner', label: '项目负责人' },
+  { key: 'owner_role', label: '岗位' },
   { key: 'status', label: '项目状态' },
   { key: 'plan_start_date', label: '计划开始日' },
   { key: 'plan_finish_date', label: '计划完成日' },
@@ -96,6 +99,7 @@ export function draftFromProject(project: ProjectRow): ProjectDraft {
   return {
     name: project.name ?? '',
     owner: project.owner === '—' ? '' : (project.owner ?? ''),
+    owner_role: project.owner_role || '产品经理',
     status: project.status,
     plan_start_date: toDateInputValue(project.plan_start_date),
     plan_finish_date: toDateInputValue(project.plan_finish_date),
@@ -110,6 +114,7 @@ function baseFieldValue(project: ProjectRow, field: ProjectFieldKey): string {
   if (field === 'owner') {
     return normalizeOwnerInput(project.owner === '—' ? '' : project.owner);
   }
+  if (field === 'owner_role') return project.owner_role || '产品经理';
   if (field === 'status') return project.status;
   if (field === 'risk_note') return (project.risk_note ?? '').trim();
   return toDateInputValue(project[field]);
@@ -167,6 +172,7 @@ export function buildProjectPatch(
     return { patch: { name } };
   }
   if (field === 'owner') return { patch: { owner: normalizeOwnerInput(raw) } };
+  if (field === 'owner_role') return { patch: { owner_role: raw || '产品经理' } };
   if (field === 'status') return { patch: { status: raw as ProjectStatus } };
   if (field === 'risk_note') return { patch: { risk_note: raw.trim() } };
   const dateLabel =
@@ -218,6 +224,7 @@ export function nodeProgressDisplay(
 export type NodeEditForm = {
   status: NodeStatus;
   owner_name: string;
+  owner_role: string;
   node_progress: string;
   plan_start_date: string;
   plan_date: string;
@@ -236,6 +243,7 @@ export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
   return {
     status: node.status,
     owner_name: normalizeOwnerInput(node.owner_name === '—' ? '' : node.owner_name),
+    owner_role: node.owner_role || '产品经理',
     node_progress: progress,
     plan_start_date: toDateInputValue(node.plan_start_date),
     plan_date: toDateInputValue(node.plan_date),
@@ -290,6 +298,7 @@ export function buildNodePatch(form: NodeEditForm): { patch?: NodePatch; error?:
     patch: {
       status: form.status,
       owner_name: form.owner_name.trim(),
+      owner_role: form.owner_role,
       node_progress: nodeProgress,
       plan_start_date: planStart || null,
       plan_date: planDate || null,
@@ -385,7 +394,7 @@ export function NodeEditDialog({
         </div>
         <div className="dlg-bd">
           <p className="node-edit-identity">
-            #{node.node_no} {node.name} · {node.phase} · {node.owner_role}
+            #{node.node_no} {node.name} · {node.phase} · {form.owner_role || '产品经理'}
           </p>
           <div className="fields-grid node-edit-fields">
             <div className="fld">
@@ -415,6 +424,21 @@ export function NodeEditDialog({
                 disabled={saving}
                 onChange={(event) => onChange({ ...form, owner_name: event.target.value })}
               />
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-role">岗位</label>
+              <select
+                id="n-edit-role"
+                value={form.owner_role}
+                disabled={saving}
+                onChange={(event) => onChange({ ...form, owner_role: event.target.value })}
+              >
+                {OWNER_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="fld">
               <label htmlFor="n-edit-progress">节点进度%</label>
@@ -778,6 +802,65 @@ export function AutoStrip({
   );
 }
 
+export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
+  return (
+    <>
+      <div className="fld">
+        <span className="fld-k">项目编号</span>
+        <div className="ro">{displayText(project.project_no)}</div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">型号</span>
+        <div className="ro">{displayText(project.model)}</div>
+      </div>
+      <div className="fld span2">
+        <span className="fld-k">项目名称</span>
+        <div className="ro" title={project.name}>
+          {displayText(project.name)}
+        </div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">项目负责人</span>
+        <div className="ro">
+          {project.owner && project.owner.trim() !== '' && project.owner !== '—'
+            ? `${project.owner} · ${project.owner_role || '产品经理'}`
+            : '—'}
+        </div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">项目状态</span>
+        <div className="ro">
+          <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+            {project.status}
+          </span>
+        </div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">{NODE_PLAN_LABEL}</span>
+        <div className="ro">{displayText(project.plan_start_date)}</div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">计划完成日</span>
+        <div className="ro">{displayText(project.plan_finish_date)}</div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">实际完成日</span>
+        <div className="ro">{displayText(project.actual_finish_date)}</div>
+      </div>
+      <div className="fld span3">
+        <span className="fld-k">风险备注</span>
+        <div className="ro" title={project.risk_note ?? ''}>
+          {displayText(project.risk_note)}
+        </div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">下次跟进</span>
+        <div className="ro">{displayText(project.next_follow_up)}</div>
+      </div>
+    </>
+  );
+}
+
 export default function ProjectDetailPage({
   projectId,
   onBack,
@@ -1096,56 +1179,7 @@ export default function ProjectDetailPage({
 
       <div className="fields-grid" aria-label="项目字段">
         {stopped ? (
-          <>
-            <div className="fld">
-              <span className="fld-k">项目编号</span>
-              <div className="ro">{displayText(project.project_no)}</div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">型号</span>
-              <div className="ro">{displayText(project.model)}</div>
-            </div>
-            <div className="fld span2">
-              <span className="fld-k">项目名称</span>
-              <div className="ro" title={project.name}>
-                {displayText(project.name)}
-              </div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">项目负责人</span>
-              <div className="ro">{displayText(project.owner)}</div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">项目状态</span>
-              <div className="ro">
-                <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-                  {project.status}
-                </span>
-              </div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">{NODE_PLAN_LABEL}</span>
-              <div className="ro">{displayText(project.plan_start_date)}</div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">计划完成日</span>
-              <div className="ro">{displayText(project.plan_finish_date)}</div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">实际完成日</span>
-              <div className="ro">{displayText(project.actual_finish_date)}</div>
-            </div>
-            <div className="fld span3">
-              <span className="fld-k">风险备注</span>
-              <div className="ro" title={project.risk_note ?? ''}>
-                {displayText(project.risk_note)}
-              </div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">下次跟进</span>
-              <div className="ro">{displayText(project.next_follow_up)}</div>
-            </div>
-          </>
+          <ProjectStoppedFields project={project} />
         ) : (
           <>
             <div className="fld">
@@ -1177,6 +1211,21 @@ export default function ProjectDetailPage({
                 disabled={saving}
                 onChange={(event) => updateDraftField('owner', event.target.value)}
               />
+            </div>
+            <div className="fld">
+              <label htmlFor="d-owner-role">岗位</label>
+              <select
+                id="d-owner-role"
+                value={currentDraft.owner_role}
+                disabled={saving}
+                onChange={(event) => updateDraftField('owner_role', event.target.value)}
+              >
+                {OWNER_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="fld">
               <label htmlFor="d-status">项目状态</label>

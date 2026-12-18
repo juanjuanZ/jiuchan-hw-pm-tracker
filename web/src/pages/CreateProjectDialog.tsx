@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, createProject } from '../api/client';
+import { OWNER_ROLES } from '../api/types';
 import type { ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import { ImportPanel } from './ImportPage';
@@ -13,6 +14,7 @@ export type CreateFormValues = {
   name: string;
   model: string;
   owner: string;
+  owner_role: string;
   status: ProjectStatus;
   plan_start_date: string;
   plan_finish_date: string;
@@ -26,6 +28,7 @@ export const EMPTY_CREATE_FORM: CreateFormValues = {
   name: '',
   model: '',
   owner: '',
+  owner_role: '产品经理',
   status: '进行中',
   plan_start_date: '',
   plan_finish_date: '',
@@ -73,6 +76,7 @@ export function buildCreatePayload(
     name,
     model: form.model.trim(),
     owner: form.owner.trim(),
+    owner_role: form.owner_role,
     status: form.status,
     plan_start_date: trimmedOrNull(form.plan_start_date),
     plan_finish_date: trimmedOrNull(form.plan_finish_date),
@@ -297,6 +301,21 @@ export default function CreateProjectDialog({
                       disabled={saving}
                       onChange={(event) => updateField('owner', event.target.value)}
                     />
+                  </div>
+                  <div className="fld">
+                    <label htmlFor="c-owner-role">岗位</label>
+                    <select
+                      id="c-owner-role"
+                      value={form.owner_role}
+                      disabled={saving}
+                      onChange={(event) => updateField('owner_role', event.target.value)}
+                    >
+                      {OWNER_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {role}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="fld">
                     <label htmlFor="c-status">项目状态</label>

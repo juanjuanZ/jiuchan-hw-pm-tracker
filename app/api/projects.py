@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, get_db, require_active_auth
+from app.nodes import NODE_ROLES
 from app.services import projects as project_service
 from app.services.projects import ProjectFilters
 
@@ -24,6 +25,7 @@ class ProjectCreate(BaseModel):
     name: str
     model: str | None = ""
     owner: str | None = "—"
+    owner_role: str | None = "产品经理"
     status: StatusParam = "进行中"
     plan_start_date: date | None = None
     plan_finish_date: date | None = None
@@ -69,6 +71,14 @@ class ProjectCreate(BaseModel):
             raise ValueError("项目负责人不能超过 128 个字符")
         return text or "—"
 
+    @field_validator("owner_role")
+    @classmethod
+    def _normalize_owner_role(cls, value: str | None) -> str:
+        text = (value or "").strip() or "产品经理"
+        if text not in NODE_ROLES:
+            raise ValueError("岗位不在可选范围内")
+        return text
+
     @field_validator("risk_note")
     @classmethod
     def _normalize_risk_note(cls, value: str | None) -> str | None:
@@ -95,6 +105,7 @@ class ProjectPatch(BaseModel):
 
     name: str | None = None
     owner: str | None = None
+    owner_role: str | None = None
     status: StatusParam | None = None
     plan_start_date: date | None = None
     plan_finish_date: date | None = None
@@ -114,6 +125,14 @@ class ProjectPatch(BaseModel):
     def _normalize_owner(cls, value: str | None) -> str:
         return (value or "").strip() or "—"
 
+    @field_validator("owner_role")
+    @classmethod
+    def _normalize_owner_role(cls, value: str | None) -> str:
+        text = (value or "").strip() or "产品经理"
+        if text not in NODE_ROLES:
+            raise ValueError("岗位不在可选范围内")
+        return text
+
     @field_validator("status")
     @classmethod
     def _validate_status(cls, value: str | None) -> str:
@@ -126,6 +145,7 @@ class NodePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     owner_name: str | None = None
+    owner_role: str | None = None
     status: NodeStatusParam | None = None
     node_progress: int | None = None
     plan_start_date: date | None = None
@@ -138,6 +158,16 @@ class NodePatch(BaseModel):
         text = (value or "").strip()
         if len(text) > 64:
             raise ValueError("节点负责人不能超过 64 个字符")
+        return text
+
+    @field_validator("owner_role")
+    @classmethod
+    def _validate_owner_role(cls, value: str | None) -> str:
+        text = (value or "").strip()
+        if not text:
+            raise ValueError("岗位不能为空")
+        if text not in NODE_ROLES:
+            raise ValueError("岗位不在可选范围内")
         return text
 
     @field_validator("status")
@@ -160,7 +190,7 @@ class NodePatch(BaseModel):
     def _require_any_field(self) -> "NodePatch":
         if not self.model_fields_set:
             raise ValueError(
-                "至少提供一个可修改字段：owner_name、status、node_progress、"
+                "至少提供一个可修改字段：owner_name、owner_role、status、node_progress、"
                 "plan_start_date、plan_date、actual_date"
             )
         return self

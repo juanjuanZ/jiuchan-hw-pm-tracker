@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createProject } from '../api/client';
+import { OWNER_ROLES } from '../api/types';
 import CreateProjectDialog, {
   EMPTY_CREATE_FORM,
   buildCreatePayload,
@@ -60,6 +61,7 @@ describe('buildCreatePayload', () => {
       name: '测试项目',
       model: 'M-1',
       owner: '张三',
+      owner_role: '产品经理',
       status: '进行中',
       plan_start_date: '2026-01-02',
       plan_finish_date: null,
@@ -151,6 +153,7 @@ describe('submitCreateProject', () => {
       name: '项目',
       model: '',
       owner: '',
+      owner_role: '产品经理',
       status: '进行中',
       plan_start_date: null,
       plan_finish_date: null,
@@ -201,6 +204,7 @@ describe('CreateProjectDialog markup', () => {
       '项目名称*',
       '型号',
       '项目负责人',
+      '岗位',
       '项目状态',
       '计划开始日',
       '计划完成日',
@@ -225,6 +229,37 @@ describe('CreateProjectDialog markup', () => {
     expect(html).toContain('>取消</button>');
     expect(html).toContain('>保存</button>');
     expect(html).toContain('btn btn-primary');
+  });
+
+  it('exposes 10 owner roles in order and includes changed owner_role in payload', () => {
+    expect(OWNER_ROLES).toEqual([
+      '产品经理',
+      '研发经理',
+      'PM',
+      'ID',
+      '结构',
+      '硬件',
+      '嵌入式',
+      '测试',
+      '生产总监',
+      '软件PM',
+    ]);
+    const { body, errors } = buildCreatePayload({
+      ...EMPTY_CREATE_FORM,
+      project_no: 'P-3',
+      name: '岗位项目',
+      owner_role: '软件PM',
+    });
+    expect(errors).toEqual({});
+    expect(body?.owner_role).toBe('软件PM');
+    const html = renderToStaticMarkup(
+      <CreateProjectDialog onClose={noop} onChanged={noop} onCreated={noop} />,
+    );
+    expect(html).toMatch(/<select[^>]*id="c-owner-role"/);
+    for (const role of OWNER_ROLES) {
+      expect(html).toContain(`<option value="${role}"`);
+    }
+    expect(html).toMatch(/<option value="产品经理" selected="">产品经理<\/option>/);
   });
 
   it('starts on the import tab without duplicating the dialog title or close button', () => {
