@@ -384,6 +384,8 @@ def parse_import(
         project_no = normalize_text(_cell_value(ws, merged, row, 3))
         name = normalize_text(_cell_value(ws, merged, row, 4))
         model = normalize_text(_cell_value(ws, merged, row, 5))
+        if model == "/":
+            model = ""
         status_text = normalize_text(_cell_value(ws, merged, row, 6))
         status_cell = ws.cell(row, 6)
         signature = fill_signature(status_cell)
@@ -398,10 +400,6 @@ def parse_import(
             row_errors.append(
                 ImportErrorItem(row, "D", "项目名称", "缺少必填项「项目名称」")
             )
-        if not model:
-            row_errors.append(
-                ImportErrorItem(row, "E", "型号", "缺少必填项「型号」")
-            )
         if status is None:
             row_errors.append(
                 ImportErrorItem(
@@ -411,7 +409,7 @@ def parse_import(
                     f"项目状态无法识别（文字：『{status_text or '空'}』，填充：{signature}）",
                 )
             )
-        if project_no and model:
+        if project_no:
             key = (project_no, model)
             if key in seen_keys:
                 row_errors.append(

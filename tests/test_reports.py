@@ -434,3 +434,17 @@ def test_export_empty_risk_note_and_str_progress():
         "—",
         "—",
     ]
+
+
+def test_export_empty_model_shows_dash_in_xlsx_and_csv(ready_client, seed_project):
+    seed_project(project_no="DEMO-001", model="")
+    resp = ready_client.get("/api/report/export?format=xlsx")
+    assert resp.status_code == 200, resp.text
+    sheet = load_workbook(io.BytesIO(resp.content))["项目总表"]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    assert rows[1][2] == "—"
+
+    resp = ready_client.get("/api/report/export?format=csv")
+    assert resp.status_code == 200, resp.text
+    parsed = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"), newline="")))
+    assert parsed[1][2] == "—"

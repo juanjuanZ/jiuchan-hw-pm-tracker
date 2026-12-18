@@ -85,7 +85,7 @@ def _export_cells(row: dict[str, Any]) -> list[Any]:
     return [
         row["project_no"],
         row["name"],
-        row["model"],
+        row["model"] if row["model"] and row["model"].strip() else "—",
         row["status"],
         row["current_stage"],
         row["owner"],
