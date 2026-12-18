@@ -54,7 +54,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.6.1';
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
 
