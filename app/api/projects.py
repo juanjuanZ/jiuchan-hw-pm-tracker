@@ -16,6 +16,79 @@ StageParam = Literal["立项", "EVT", "DVT"]
 StatusParam = Literal["进行中", "后续工作", "暂停中", "已完成", "停止"]
 
 
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_no: str
+    name: str
+    model: str | None = ""
+    owner: str | None = "—"
+    status: StatusParam = "进行中"
+    plan_start_date: date | None = None
+    plan_finish_date: date | None = None
+    actual_finish_date: date | None = None
+    risk_note: str | None = None
+    next_follow_up: date | None = None
+
+    @field_validator("project_no")
+    @classmethod
+    def _validate_project_no(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("项目编号不能为空")
+        if len(text) > 128:
+            raise ValueError("项目编号不能超过 128 个字符")
+        return text
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("项目名称不能为空")
+        if len(text) > 255:
+            raise ValueError("项目名称不能超过 255 个字符")
+        return text
+
+    @field_validator("model")
+    @classmethod
+    def _normalize_model(cls, value: str | None) -> str:
+        text = (value or "").strip()
+        if text == "/":
+            text = ""
+        if len(text) > 128:
+            raise ValueError("型号不能超过 128 个字符")
+        return text
+
+    @field_validator("owner")
+    @classmethod
+    def _normalize_owner(cls, value: str | None) -> str:
+        text = (value or "").strip()
+        if len(text) > 128:
+            raise ValueError("项目负责人不能超过 128 个字符")
+        return text or "—"
+
+    @field_validator("risk_note")
+    @classmethod
+    def _normalize_risk_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class ProjectBatchDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[int]
+
+    @field_validator("ids")
+    @classmethod
+    def _validate_ids(cls, value: list[int]) -> list[int]:
+        if not value:
+            raise ValueError("至少选择一个项目")
+        return value
+
+
 class ProjectPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +167,33 @@ def list_projects(
     auth: AuthContext = Depends(require_active_auth),
 ):
     return {"items": project_service.list_projects(db, filters)}
+
+
+@router.post("/api/projects", status_code=201)
+def create_project(
+    payload: ProjectCreate,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return project_service.create_project(db, payload.model_dump())
+
+
+@router.post("/api/projects/batch-delete")
+def batch_delete_projects(
+    payload: ProjectBatchDelete,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return project_service.delete_projects(db, payload.ids)
+
+
+@router.delete("/api/projects/{project_id}")
+def delete_project(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return project_service.delete_project(db, project_id)
 
 
 @router.get("/api/projects/{project_id}")
