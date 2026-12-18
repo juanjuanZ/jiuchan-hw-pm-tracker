@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { changePassword, login } from './api/client';
 import App, {
   ChangePasswordView,
   DEFAULT_VIEW,
@@ -9,6 +10,14 @@ import App, {
   SIDEBAR_STORAGE_KEY,
   ShellView,
   APP_VERSION,
+  GuideButton,
+  markOnboardingSeen,
+  normalizeAuthUser,
+  refreshAuthUser,
+  resolveTourClose,
+  shouldAutoStartOnboarding,
+  tourStepPatch,
+  type TourSnapshot,
   activeNav,
   detailBackView,
   homePathname,
@@ -16,6 +25,12 @@ import App, {
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
+import OnboardingTour, {
+  TOUR_STEPS,
+  TourView,
+  loadTourProjects,
+  tourNavForStep,
+} from './components/OnboardingTour';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -156,7 +171,7 @@ describe('App shell views', () => {
   it('shell view renders sidebar nav, account, logout button and topbar title', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'list' }}
         createOpen={false}
         createTab={'single'}
@@ -175,7 +190,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.6.1');
+    expect(APP_VERSION).toBe('0.7.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -190,7 +205,7 @@ describe('App shell views', () => {
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.6\.1<\/span>[\s\S]*退出/);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.7\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -203,7 +218,7 @@ describe('App shell views', () => {
   it('shell view shows detail title, logout error and busy label', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'detail', projectId: 7 }}
         createOpen={false}
         createTab={'single'}
@@ -229,7 +244,7 @@ describe('App shell views', () => {
   it('home view marks the home nav item active and renders HomePage', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'home' }}
         createOpen={false}
         createTab={'single'}
@@ -359,7 +374,7 @@ describe('App shell views', () => {
 
 function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
   return {
-    user: { username: 'demo-admin', must_change_password: false },
+    user: { username: 'demo-admin', must_change_password: false, onboarding_completed: false },
     view: { name: 'list' as const },
     createOpen: false,
     createTab: 'single' as const,
@@ -490,5 +505,343 @@ describe('sidebar collapse', () => {
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
+  });
+});
+
+describe('onboarding auto-start and replay wiring', () => {
+  const unseenUser = {
+    username: 'demo-admin',
+    must_change_password: false,
+    onboarding_completed: false,
+  };
+  const seenUser = { ...unseenUser, onboarding_completed: true };
+
+  function expectStepOneOfTen() {
+    expect(TOUR_STEPS).toHaveLength(10);
+    const html = renderToStaticMarkup(<OnboardingTour open replay onClose={vi.fn()} />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('1 / 10');
+  }
+
+  it('normalizes missing onboarding flags to false and preserves true', () => {
+    expect(
+      normalizeAuthUser({ username: 'legacy', must_change_password: false } as unknown as Parameters<
+        typeof normalizeAuthUser
+      >[0]),
+    ).toEqual({ username: 'legacy', must_change_password: false, onboarding_completed: false });
+    expect(normalizeAuthUser(seenUser).onboarding_completed).toBe(true);
+  });
+
+  function stubAuthFetch(meBody: unknown) {
+    const fetchMock = vi.fn((url: string) => {
+      const body = String(url).includes('/api/auth/me')
+        ? meBody
+        : { username: 'demo-admin', must_change_password: false };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(body),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('refreshes onboarding flag via me() after login so seen accounts do not auto-start', async () => {
+    expectStepOneOfTen();
+    const fetchMock = stubAuthFetch(seenUser);
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual(seenUser);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(false);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/api/auth/login'),
+      expect.stringContaining('/api/auth/me'),
+    ]);
+  });
+
+  it('auto-starts onboarding after login when me() returns an unseen account', async () => {
+    expectStepOneOfTen();
+    stubAuthFetch(unseenUser);
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual(unseenUser);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(true);
+  });
+
+  it('does not auto-start onboarding after password change for seen accounts', async () => {
+    expectStepOneOfTen();
+    stubAuthFetch(seenUser);
+    const u = await changePassword({ current_password: 'old', new_password: 'new' }).then(
+      refreshAuthUser,
+    );
+    expect(u.onboarding_completed).toBe(true);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('falls back to the auth response when me() fails', async () => {
+    expectStepOneOfTen();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (String(url).includes('/api/auth/me')) return Promise.reject(new Error('network down'));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => '{"username":"demo-admin","must_change_password":false}',
+        });
+      }),
+    );
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual({ username: 'demo-admin', must_change_password: false, onboarding_completed: false });
+  });
+
+  it('auto-starts only on shell home for unseen users after password change and only once', () => {
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'home' }, false)).toBe(true);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'home' }, true)).toBe(false);
+    expect(shouldAutoStartOnboarding(seenUser, 'shell', { name: 'home' }, false)).toBe(false);
+    expect(
+      shouldAutoStartOnboarding(
+        { ...unseenUser, must_change_password: true },
+        'change-password',
+        { name: 'home' },
+        false,
+      ),
+    ).toBe(false);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'list' }, false)).toBe(false);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'gantt' }, false)).toBe(false);
+    expect(
+      shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'detail', projectId: 1 }, false),
+    ).toBe(false);
+    expect(shouldAutoStartOnboarding(null, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('marks onboarding complete once for non-replay and skips the API for replay', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '{"onboarding_completed":true}',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await markOnboardingSeen(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await markOnboardingSeen(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/api/auth/onboarding/complete');
+    expect(init?.method).toBe('POST');
+    expect(shouldAutoStartOnboarding(seenUser, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('ignores completion API failures without console errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    await expect(markOnboardingSeen(false)).resolves.toBeUndefined();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('renders the guide entry in the sidebar and a compact aria-labeled one when collapsed', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    const expanded = renderToStaticMarkup(
+      <ShellView {...shellProps({ onReplayTour: () => {} })} />,
+    );
+    expect(expanded).toContain('class="sb-guide" aria-label="使用指引"');
+    expect(expanded.match(/aria-label="使用指引"/g)?.length).toBe(1);
+
+    storage.set('pm-tracker.sidebar-collapsed', 'true');
+    const collapsed = renderToStaticMarkup(
+      <ShellView {...shellProps({ onReplayTour: () => {} })} />,
+    );
+    expect(collapsed).toContain('class="sb-guide sb-guide-top" aria-label="使用指引"');
+    expect(collapsed.match(/aria-label="使用指引"/g)?.length).toBe(1);
+  });
+
+  it('guide buttons are type=button and invoke replay when clicked', () => {
+    for (const compact of [false, true]) {
+      const onReplay = vi.fn();
+      const el = GuideButton({ compact, onClick: onReplay });
+      expect(el.props.type).toBe('button');
+      expect(el.props['aria-label']).toBe('使用指引');
+      expect(el.props.className).toBe(compact ? 'sb-guide sb-guide-top' : 'sb-guide');
+      el.props.onClick();
+      expect(onReplay).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('drives views, dialog, and tabs across steps 1 to 10 with projects and ends at list', () => {
+    const info = { empty: false, firstProjectId: 7 };
+    type State = TourSnapshot;
+    let state: State = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const snapshots: State[] = [];
+    const expected = [
+      { view: { name: 'home' }, createOpen: false, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: false, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: true, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: true, createTab: 'import' },
+      { view: { name: 'detail', projectId: 7 }, createOpen: false, createTab: 'import' },
+      { view: { name: 'detail', projectId: 7 }, createOpen: false, createTab: 'import' },
+      { view: { name: 'gantt' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'home' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'home' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'list' }, createOpen: false, createTab: 'import' },
+    ];
+    for (let step = 0; step < TOUR_STEPS.length; step += 1) {
+      const patch = tourStepPatch(tourNavForStep(step, info));
+      state = {
+        view: patch.view,
+        createOpen: patch.createOpen,
+        createTab: patch.createTab ?? state.createTab,
+      };
+      snapshots.push(state);
+      expect(state.view).toEqual(expected[step].view);
+      expect(state.createOpen).toBe(expected[step].createOpen);
+      expect(state.createTab).toBe(expected[step].createTab);
+    }
+    // 3→4 同一弹层切 tab 不重开；4→5 关闭弹层进同一项目详情
+    expect(snapshots[2].createOpen && snapshots[3].createOpen).toBe(true);
+    expect(snapshots[4].createOpen).toBe(false);
+    expect(snapshots[4].view).toEqual(snapshots[5].view);
+  });
+
+  it('skip or Esc at steps 3 and 4 closes the tour-opened dialog and restores the start view', () => {
+    const start: TourSnapshot = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const info = { empty: false, firstProjectId: 7 };
+    for (const step of [2, 3]) {
+      const patch = tourStepPatch(tourNavForStep(step, info));
+      expect(patch.createOpen).toBe(true);
+      for (const reason of ['skip', 'done'] as const) {
+        const result = resolveTourClose(start, reason, false, patch.view);
+        if (reason === 'skip') {
+          expect(result).toEqual({
+            view: DEFAULT_VIEW,
+            createOpen: false,
+            createTab: 'single',
+            markSeen: true,
+          });
+        } else {
+          expect(result.view).toEqual({ name: 'list' });
+          expect(result.createOpen).toBe(false);
+          expect(result.markSeen).toBe(true);
+        }
+      }
+    }
+    // 回放时跳过恢复点击「使用指引」时的项目详情与原已打开弹层
+    const replayStart: TourSnapshot = {
+      view: { name: 'detail', projectId: 5 },
+      createOpen: true,
+      createTab: 'import',
+    };
+    expect(resolveTourClose(replayStart, 'skip', true, DEFAULT_VIEW)).toEqual({
+      ...replayStart,
+      markSeen: false,
+    });
+  });
+
+  it('done on step 10 calls completeOnboarding once and stays on list; replay never calls it', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '{"onboarding_completed":true}',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const start: TourSnapshot = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const done = resolveTourClose(start, 'done', false, { name: 'list' });
+    expect(done).toEqual({
+      view: { name: 'list' },
+      createOpen: false,
+      createTab: 'single',
+      markSeen: true,
+    });
+    if (done.markSeen) await markOnboardingSeen(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/auth/onboarding/complete');
+
+    fetchMock.mockClear();
+    for (const reason of ['done', 'skip'] as const) {
+      const replayResult = resolveTourClose(start, reason, true, { name: 'list' });
+      expect(replayResult.markSeen).toBe(false);
+      if (replayResult.markSeen) await markOnboardingSeen(false);
+      await markOnboardingSeen(true);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('empty database falls back to centered hints on steps 5-7 and 10 while 3-4 keep dialog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '{"items":[]}',
+      }),
+    );
+    const empty = await loadTourProjects();
+    expect(empty).toEqual({ empty: true, firstProjectId: undefined });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    expect(await loadTourProjects()).toEqual({ empty: true, firstProjectId: undefined });
+
+    for (const step of [4, 5, 6, 9]) {
+      const nav = tourNavForStep(step, empty);
+      expect(nav.create).toBe('closed');
+      expect(nav.view).toBe(step === 6 ? 'gantt' : 'list');
+    }
+    const detailHtml = renderToStaticMarkup(
+      TourView({
+        step: 4,
+        targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+        viewport: { width: 1440, height: 900 },
+        bubbleHeight: 170,
+        empty: true,
+        onPrev: vi.fn(),
+        onNext: vi.fn(),
+        onSkip: vi.fn(),
+        onFinish: vi.fn(),
+      }),
+    );
+    expect(detailHtml).toContain('tour-mask-full');
+    expect(detailHtml).toContain('data-placement="center"');
+    expect(detailHtml).not.toContain('tour-spotlight');
+    const listHtml = renderToStaticMarkup(
+      TourView({
+        step: 9,
+        targetRect: null,
+        viewport: { width: 1440, height: 900 },
+        bubbleHeight: 170,
+        empty: true,
+        onPrev: vi.fn(),
+        onNext: vi.fn(),
+        onSkip: vi.fn(),
+        onFinish: vi.fn(),
+      }),
+    );
+    expect(listHtml).toContain(TOUR_STEPS[9].text);
+    expect(listHtml).toContain('tour-mask-full');
+    expect(listHtml).toContain('10 / 10');
+
+    for (const step of [2, 3]) {
+      const patch = tourStepPatch(tourNavForStep(step, empty));
+      expect(patch.createOpen).toBe(true);
+      expect(patch.createTab).toBe(step === 2 ? 'single' : 'import');
+      const html = renderToStaticMarkup(
+        TourView({
+          step,
+          targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+          viewport: { width: 1440, height: 900 },
+          bubbleHeight: 170,
+          empty: false,
+          onPrev: vi.fn(),
+          onNext: vi.fn(),
+          onSkip: vi.fn(),
+          onFinish: vi.fn(),
+        }),
+      );
+      expect(html).toContain(TOUR_STEPS[step].text);
+      expect(html).toContain(`data-tour-target="${TOUR_STEPS[step].target}"`);
+    }
   });
 });

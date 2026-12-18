@@ -493,7 +493,12 @@ export function LedgerHeadActions({
           </button>
         </div>
       )}
-      <button type="button" className="btn btn-primary" onClick={() => onCreate?.()}>
+      <button
+        type="button"
+        className="btn btn-primary"
+        data-tour="create-project"
+        onClick={() => onCreate?.()}
+      >
         创建项目
       </button>
     </>
@@ -525,7 +530,7 @@ export function DeleteConfirmDialog({
         if (event.target === event.currentTarget && !deleting) onCancel();
       }}
     >
-      <div className="dialog dialog-sm">
+      <div className="dialog dialog-sm dialog-centered">
         <div className="dlg-hd">
           <h2 id="delete-dialog-title">删除项目</h2>
           <button
@@ -856,6 +861,7 @@ export default function ProjectListPage({
 
   return (
     <section id="v-ledger" className="view" aria-label="项目总表">
+      <div data-tour="list-ledger">
       <div className="page-head">
         <div className="ph-left">
           <h1 className="page-title">项目总表</h1>
@@ -874,12 +880,12 @@ export default function ProjectListPage({
           />
         </div>
       </div>
-      <FilterRow
-        id="ledger-filters"
-        filters={filters}
-        ariaLabel="项目筛选"
-        onChange={setFilters}
-      />
+        <FilterRow
+          id="ledger-filters"
+          filters={filters}
+          ariaLabel="项目筛选"
+          onChange={setFilters}
+        />
       {viewState === 'loading' ? (
         <div className="state-box" role="status">
           <p className="loading-text">加载中…</p>
@@ -917,6 +923,7 @@ export default function ProjectListPage({
           onOpenCreateImport={onOpenCreateImport}
         />
       )}
+      </div>
       {pendingDelete && (
         <DeleteConfirmDialog
           message={deleteConfirmText(pendingDelete)}

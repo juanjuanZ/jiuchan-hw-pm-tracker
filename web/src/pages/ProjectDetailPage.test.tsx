@@ -690,6 +690,8 @@ describe('NodeEditDialog', () => {
     });
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('class="overlay"');
+    expect(html).toContain('dialog node-edit-dialog dialog-centered');
     expect(html).toContain('id="node-edit-title">编辑节点</h2>');
     for (const label of [
       '状态',

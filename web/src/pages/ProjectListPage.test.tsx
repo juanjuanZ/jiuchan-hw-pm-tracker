@@ -641,7 +641,7 @@ describe('delete confirmation', () => {
     expect(html).toContain('>取消</button>');
     expect(html).toContain('class="btn btn-danger"');
     expect(html).toContain('>确认删除</button>');
-    expect(html).toContain('dialog dialog-sm');
+    expect(html).toContain('dialog dialog-sm dialog-centered');
     expect(html).not.toContain('form-err');
 
     const failing = renderToStaticMarkup(

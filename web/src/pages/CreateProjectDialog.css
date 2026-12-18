@@ -1,5 +1,19 @@
 .create-dialog {
   width: 620px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.create-dialog .dlg-hd,
+.create-dialog .dlg-ft {
+  flex: none;
+}
+
+.create-dialog .dlg-bd {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .create-tabs {

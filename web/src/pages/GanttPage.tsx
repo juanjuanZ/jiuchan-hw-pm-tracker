@@ -466,7 +466,7 @@ export function GanttBoard({
   ];
 
   return (
-    <>
+    <div className="gantt-board" data-tour="gantt-board">
       <div className="gt-toolbar">
         <div className="gt-nav" role="group" aria-label="切换时间范围">
           <button
@@ -607,7 +607,7 @@ export function GanttBoard({
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

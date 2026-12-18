@@ -196,7 +196,7 @@ export default function CreateProjectDialog({
         if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
-      <div className="dialog create-dialog">
+      <div className="dialog create-dialog dialog-centered">
         <div className="dlg-hd">
           <h2 id="create-title">创建项目</h2>
           <button
@@ -238,7 +238,12 @@ export default function CreateProjectDialog({
             </button>
           </div>
           {tab === 'single' ? (
-            <div role="tabpanel" id="create-panel-single" aria-labelledby="create-tab-single">
+            <div
+              role="tabpanel"
+              id="create-panel-single"
+              aria-labelledby="create-tab-single"
+              data-tour="create-single"
+            >
               <form id="create-form" className="create-form" onSubmit={handleSubmit} noValidate>
                 <div className="fields-grid create-fields">
                   <div className="fld">
@@ -386,7 +391,12 @@ export default function CreateProjectDialog({
               </form>
             </div>
           ) : (
-            <div role="tabpanel" id="create-panel-import" aria-labelledby="create-tab-import">
+            <div
+              role="tabpanel"
+              id="create-panel-import"
+              aria-labelledby="create-tab-import"
+              data-tour="create-import"
+            >
               <ImportPanel onImported={onChanged} />
             </div>
           )}

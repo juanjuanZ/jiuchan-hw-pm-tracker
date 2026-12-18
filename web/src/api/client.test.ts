@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   changePassword,
+  completeOnboarding,
   exportReport,
   getHealth,
   getProject,
@@ -130,11 +131,12 @@ describe('getHealth', () => {
 describe('auth', () => {
   it('login POSTs JSON and parses the auth user', async () => {
     const mock = stubFetch();
-    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: true }));
+    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: true, onboarding_completed: false }));
 
     await expect(login({ username: 'demo-user', password: 'Passw0rd!' })).resolves.toEqual({
       username: 'demo-user',
       must_change_password: true,
+      onboarding_completed: false,
     });
 
     const [url, init] = mock.mock.calls[0];
@@ -164,11 +166,15 @@ describe('auth', () => {
 
   it('changePassword POSTs JSON body and parses the updated user', async () => {
     const mock = stubFetch();
-    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: false }));
+    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: false, onboarding_completed: false }));
 
     await expect(
       changePassword({ current_password: 'OldPassw0rd!', new_password: 'NewPassw0rd!' }),
-    ).resolves.toEqual({ username: 'demo-user', must_change_password: false });
+    ).resolves.toEqual({
+      username: 'demo-user',
+      must_change_password: false,
+      onboarding_completed: false,
+    });
 
     const [url, init] = mock.mock.calls[0];
     expect(url).toBe('/tracker/api/auth/change-password');
@@ -200,14 +206,32 @@ describe('auth', () => {
 
   it('me GETs /tracker/api/auth/me and parses the auth user', async () => {
     const mock = stubFetch();
-    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: false }));
+    mock.mockResolvedValue(jsonResponse({ username: 'demo-user', must_change_password: false, onboarding_completed: false }));
 
-    await expect(me()).resolves.toEqual({ username: 'demo-user', must_change_password: false });
+    await expect(me()).resolves.toEqual({
+      username: 'demo-user',
+      must_change_password: false,
+      onboarding_completed: false,
+    });
 
     const [url, init] = mock.mock.calls[0];
     expect(url).toBe('/tracker/api/auth/me');
     expect(init?.method ?? 'GET').toBe('GET');
     expect(init?.credentials).toBe('same-origin');
+  });
+
+  it('completeOnboarding POSTs without a body and parses the flag', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ onboarding_completed: true }));
+
+    await expect(completeOnboarding()).resolves.toEqual({ onboarding_completed: true });
+
+    const [url, init] = mock.mock.calls[0];
+    expect(url).toBe('/tracker/api/auth/onboarding/complete');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('same-origin');
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has('content-type')).toBe(false);
   });
 
   it('me throws ApiError for 401 not_authenticated', async () => {
