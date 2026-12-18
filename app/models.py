@@ -28,6 +28,9 @@ class Admin(Base):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("1")
     )
+    onboarding_completed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 

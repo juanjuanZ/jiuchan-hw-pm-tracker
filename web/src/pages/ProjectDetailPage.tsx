@@ -370,7 +370,7 @@ export function NodeEditDialog({
         if (event.target === event.currentTarget && !saving) onCancel();
       }}
     >
-      <div className="dialog node-edit-dialog">
+      <div className="dialog node-edit-dialog dialog-centered">
         <div className="dlg-hd">
           <h2 id="node-edit-title">编辑节点</h2>
           <button
@@ -1243,6 +1243,7 @@ export default function ProjectDetailPage({
         )}
       </div>
 
+      <div data-tour="detail-area">
       <AutoStrip
         project={project}
         phaseFilter={phaseFilter}
@@ -1281,6 +1282,7 @@ export default function ProjectDetailPage({
         today={today}
         onEdit={openNodeEdit}
       />
+      </div>
 
       {nodeEdit && (
         <NodeEditDialog
@@ -1305,7 +1307,7 @@ export default function ProjectDetailPage({
             if (event.target === event.currentTarget) cancelStopConfirm();
           }}
         >
-          <div className="dialog dialog-sm">
+          <div className="dialog dialog-sm dialog-centered">
             <div className="dlg-hd">
               <h2 id="stop-title">确认将项目改为「停止」？</h2>
               <button

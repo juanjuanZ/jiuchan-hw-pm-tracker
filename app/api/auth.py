@@ -118,4 +118,18 @@ def me(auth: AuthContext = Depends(require_active_auth)):
     return {
         "username": auth.admin.username,
         "must_change_password": auth.admin.must_change_password,
+        "onboarding_completed": auth.admin.onboarding_completed,
     }
+
+
+@router.post("/api/auth/onboarding/complete")
+def complete_onboarding(
+    auth: AuthContext = Depends(require_active_auth),
+    db: Session = Depends(get_db),
+):
+    admin = auth.admin
+    if not admin.onboarding_completed:
+        admin.onboarding_completed = True
+        admin.updated_at = utcnow()
+        db.commit()
+    return {"onboarding_completed": True}

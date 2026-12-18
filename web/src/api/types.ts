@@ -17,6 +17,7 @@ export type ChangePasswordRequest = {
 export type AuthUser = {
   username: string;
   must_change_password: boolean;
+  onboarding_completed: boolean;
 };
 
 export type LogoutResponse = {

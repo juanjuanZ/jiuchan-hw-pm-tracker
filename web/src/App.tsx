@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, changePassword, login, logout, me } from './api/client';
+import { ApiError, changePassword, completeOnboarding, login, logout, me } from './api/client';
 import type { AuthUser } from './api/types';
+import OnboardingTour from './components/OnboardingTour';
 import {
   changePasswordErrorMessage,
   loginErrorMessage,
@@ -54,7 +55,42 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.6.1';
+export const APP_VERSION = '0.7.0';
+
+export function normalizeAuthUser(user: AuthUser): AuthUser {
+  return { ...user, onboarding_completed: user.onboarding_completed ?? false };
+}
+
+export function refreshAuthUser(fallback: AuthUser): Promise<AuthUser> {
+  return me()
+    .then((raw) => normalizeAuthUser(raw))
+    .catch(() => normalizeAuthUser(fallback));
+}
+
+export function shouldAutoStartOnboarding(
+  user: AuthUser | null,
+  screen: string,
+  view: View,
+  alreadyShown: boolean,
+): boolean {
+  return (
+    screen === 'shell' &&
+    user !== null &&
+    !alreadyShown &&
+    user.must_change_password === false &&
+    user.onboarding_completed === false &&
+    view.name === 'home'
+  );
+}
+
+export async function markOnboardingSeen(replay: boolean): Promise<void> {
+  if (replay) return;
+  try {
+    await completeOnboarding();
+  } catch {
+    // 标记失败不阻塞关闭，下次登录再提示
+  }
+}
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
 
@@ -306,6 +342,46 @@ export function ChangePasswordView({
   );
 }
 
+function GuideIcon() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.7 1.2-1.7 2.7" />
+      <circle cx="12" cy="17" r="0.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function GuideButton({
+  compact = false,
+  onClick,
+}: {
+  compact?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={compact ? 'sb-guide sb-guide-top' : 'sb-guide'}
+      aria-label="使用指引"
+      title={compact ? '使用指引' : undefined}
+      onClick={onClick}
+    >
+      <GuideIcon />
+      {!compact && <span>使用指引</span>}
+    </button>
+  );
+}
+
 export function ShellView({
   user,
   view,
@@ -319,6 +395,7 @@ export function ShellView({
   onOpenProject,
   onBack,
   onLogout,
+  onReplayTour,
 }: {
   user: AuthUser;
   view: View;
@@ -332,6 +409,7 @@ export function ShellView({
   onOpenProject: (projectId: number, from?: 'gantt' | 'home') => void;
   onBack: () => void;
   onLogout: () => void;
+  onReplayTour?: () => void;
 }) {
   const active = activeNav(view);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
@@ -379,7 +457,7 @@ export function ShellView({
           </span>
           <span className="app-name">项目跟踪／汇报工具</span>
         </div>
-        <nav className="sb-nav" aria-label="主导航">
+        <nav className="sb-nav" aria-label="主导航" data-tour="sidebar-nav">
           {NAV_ITEMS.map((item) => {
             const isActive = item.name === active;
             return (
@@ -399,12 +477,16 @@ export function ShellView({
         <div className="sb-foot">
           <span className="acct-pill">{user.username}</span>
           <span className="sb-version">v{APP_VERSION}</span>
-          <button
-            type="button"
-            className="sb-logout"
-            onClick={onLogout}
-            disabled={loggingOut}
-          >
+          <div className="sb-foot-actions">
+            {!sidebarCollapsed && (
+              <GuideButton onClick={() => onReplayTour?.()} />
+            )}
+            <button
+              type="button"
+              className="sb-logout"
+              onClick={onLogout}
+              disabled={loggingOut}
+            >
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -419,8 +501,9 @@ export function ShellView({
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" x2="9" y1="12" y2="12" />
             </svg>
-            <span>{loggingOut ? '退出中…' : '退出'}</span>
-          </button>
+              <span>{loggingOut ? '退出中…' : '退出'}</span>
+            </button>
+          </div>
         </div>
         {logoutError && (
           <p className="form-err sidebar-error" role="alert">
@@ -453,6 +536,9 @@ export function ShellView({
             </svg>
           </button>
           <h1 className="topbar-title">{PAGE_TITLES[view.name]}</h1>
+          {sidebarCollapsed && (
+            <GuideButton compact onClick={() => onReplayTour?.()} />
+          )}
         </header>
         <main className="content">
           {view.name === 'home' && (
@@ -512,11 +598,15 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourReplay, setTourReplay] = useState(false);
+  const tourAutoShown = useRef(false);
 
   function loadUser() {
     setScreen('loading');
     me()
-      .then((u) => {
+      .then((raw) => {
+        const u = normalizeAuthUser(raw);
         setUser(u);
         setScreen(resolveAuthScreen(u));
       })
@@ -538,10 +628,19 @@ export default function App() {
     loadUser();
   }, []);
 
+  useEffect(() => {
+    if (tourOpen) return;
+    if (!shouldAutoStartOnboarding(user, screen, view, tourAutoShown.current)) return;
+    tourAutoShown.current = true;
+    setTourReplay(false);
+    setTourOpen(true);
+  }, [screen, tourOpen, user, view]);
+
   function handleLogin(username: string, password: string) {
     setError(null);
     setSubmitting(true);
     login({ username, password })
+      .then(refreshAuthUser)
       .then((u) => {
         setUser(u);
         setView(DEFAULT_VIEW);
@@ -560,6 +659,7 @@ export default function App() {
     setError(null);
     setSubmitting(true);
     changePassword({ current_password: current, new_password: next })
+      .then(refreshAuthUser)
       .then((u) => {
         setUser(u);
         setView(DEFAULT_VIEW);
@@ -574,6 +674,9 @@ export default function App() {
     setLoggingOut(true);
     logout()
       .then(() => {
+        tourAutoShown.current = false;
+        setTourOpen(false);
+        setTourReplay(false);
         setUser(null);
         setView(DEFAULT_VIEW);
         setCreateOpen(false);
@@ -586,6 +689,33 @@ export default function App() {
 
   function handleNavigate(name: NavName) {
     if (name === 'home' || name === 'list' || name === 'gantt') setView(NAV_VIEWS[name]);
+  }
+
+  function handleTourClose(_reason: 'done' | 'skip') {
+    const replay = tourReplay;
+    setTourOpen(false);
+    setTourReplay(false);
+    if (replay) return;
+    setUser((prev) => (prev ? { ...prev, onboarding_completed: true } : prev));
+    void markOnboardingSeen(false);
+  }
+
+  function handleReplayTour() {
+    setView(DEFAULT_VIEW);
+    setTourReplay(true);
+    setTourOpen(true);
+  }
+
+  function handleTourStepNavigate(step: number, projectId?: number) {
+    if (step >= 1 && step <= 4) {
+      setView(NAV_VIEWS.home);
+    } else if (step === 5 || step === 6) {
+      setView(NAV_VIEWS.list);
+    } else if (step === 7) {
+      if (projectId !== undefined) setView({ name: 'detail', projectId });
+    } else if (step === 8) {
+      setView(NAV_VIEWS.gantt);
+    }
   }
 
   if (screen === 'loading') {
@@ -606,31 +736,42 @@ export default function App() {
   }
   if (screen === 'shell' && user) {
     return (
-      <ShellView
-        user={user}
-        view={view}
-        createOpen={createOpen}
-        createTab={createTab}
-        loggingOut={loggingOut}
-        logoutError={logoutError}
-        onNavigate={handleNavigate}
-        onOpenCreate={(tab) => {
-          setCreateTab(tab);
-          setCreateOpen(true);
-        }}
-        onCloseCreate={() => setCreateOpen(false)}
-        onOpenProject={(projectId, from) =>
-          setView(
-            from === 'gantt'
-              ? { name: 'detail', projectId, from: 'gantt' }
-              : from === 'home'
-                ? { name: 'detail', projectId, from: 'home' }
-                : { name: 'detail', projectId },
-          )
-        }
-        onBack={() => setView(detailBackView(view))}
-        onLogout={handleLogout}
-      />
+      <>
+        <ShellView
+          user={user}
+          view={view}
+          createOpen={createOpen}
+          createTab={createTab}
+          loggingOut={loggingOut}
+          logoutError={logoutError}
+          onNavigate={handleNavigate}
+          onOpenCreate={(tab) => {
+            setCreateTab(tab);
+            setCreateOpen(true);
+          }}
+          onCloseCreate={() => setCreateOpen(false)}
+          onOpenProject={(projectId, from) =>
+            setView(
+              from === 'gantt'
+                ? { name: 'detail', projectId, from: 'gantt' }
+                : from === 'home'
+                  ? { name: 'detail', projectId, from: 'home' }
+                  : { name: 'detail', projectId },
+            )
+          }
+          onBack={() => setView(detailBackView(view))}
+          onLogout={handleLogout}
+          onReplayTour={handleReplayTour}
+        />
+        {tourOpen && (
+          <OnboardingTour
+            open={tourOpen}
+            replay={tourReplay}
+            onClose={handleTourClose}
+            onStepNavigate={handleTourStepNavigate}
+          />
+        )}
+      </>
     );
   }
   return <LoginView submitting={submitting} error={error} onLogin={handleLogin} />;

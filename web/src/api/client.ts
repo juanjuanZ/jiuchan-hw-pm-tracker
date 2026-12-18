@@ -135,6 +135,12 @@ export function me(): Promise<AuthUser> {
   return request<AuthUser>('/api/auth/me');
 }
 
+export function completeOnboarding(): Promise<{ onboarding_completed: boolean }> {
+  return request<{ onboarding_completed: boolean }>('/api/auth/onboarding/complete', {
+    method: 'POST',
+  });
+}
+
 export function importProjects(file: File): Promise<ImportResult> {
   const form = new FormData();
   form.append('file', file);

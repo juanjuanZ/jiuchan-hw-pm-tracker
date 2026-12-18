@@ -196,7 +196,7 @@ export default function CreateProjectDialog({
         if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
-      <div className="dialog create-dialog">
+      <div className="dialog create-dialog dialog-centered">
         <div className="dlg-hd">
           <h2 id="create-title">创建项目</h2>
           <button

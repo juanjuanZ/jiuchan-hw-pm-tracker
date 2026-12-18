@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { changePassword, login } from './api/client';
 import App, {
   ChangePasswordView,
   DEFAULT_VIEW,
@@ -9,6 +10,11 @@ import App, {
   SIDEBAR_STORAGE_KEY,
   ShellView,
   APP_VERSION,
+  GuideButton,
+  markOnboardingSeen,
+  normalizeAuthUser,
+  refreshAuthUser,
+  shouldAutoStartOnboarding,
   activeNav,
   detailBackView,
   homePathname,
@@ -156,7 +162,7 @@ describe('App shell views', () => {
   it('shell view renders sidebar nav, account, logout button and topbar title', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'list' }}
         createOpen={false}
         createTab={'single'}
@@ -175,7 +181,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.6.1');
+    expect(APP_VERSION).toBe('0.7.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -190,7 +196,7 @@ describe('App shell views', () => {
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.6\.1<\/span>[\s\S]*退出/);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.7\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -203,7 +209,7 @@ describe('App shell views', () => {
   it('shell view shows detail title, logout error and busy label', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'detail', projectId: 7 }}
         createOpen={false}
         createTab={'single'}
@@ -229,7 +235,7 @@ describe('App shell views', () => {
   it('home view marks the home nav item active and renders HomePage', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
+        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
         view={{ name: 'home' }}
         createOpen={false}
         createTab={'single'}
@@ -359,7 +365,7 @@ describe('App shell views', () => {
 
 function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
   return {
-    user: { username: 'demo-admin', must_change_password: false },
+    user: { username: 'demo-admin', must_change_password: false, onboarding_completed: false },
     view: { name: 'list' as const },
     createOpen: false,
     createTab: 'single' as const,
@@ -490,5 +496,161 @@ describe('sidebar collapse', () => {
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
+  });
+});
+
+describe('onboarding auto-start and replay wiring', () => {
+  const unseenUser = {
+    username: 'demo-admin',
+    must_change_password: false,
+    onboarding_completed: false,
+  };
+  const seenUser = { ...unseenUser, onboarding_completed: true };
+
+  it('normalizes missing onboarding flags to false and preserves true', () => {
+    expect(
+      normalizeAuthUser({ username: 'legacy', must_change_password: false } as unknown as Parameters<
+        typeof normalizeAuthUser
+      >[0]),
+    ).toEqual({ username: 'legacy', must_change_password: false, onboarding_completed: false });
+    expect(normalizeAuthUser(seenUser).onboarding_completed).toBe(true);
+  });
+
+  function stubAuthFetch(meBody: unknown) {
+    const fetchMock = vi.fn((url: string) => {
+      const body = String(url).includes('/api/auth/me')
+        ? meBody
+        : { username: 'demo-admin', must_change_password: false };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(body),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('refreshes onboarding flag via me() after login so seen accounts do not auto-start', async () => {
+    const fetchMock = stubAuthFetch(seenUser);
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual(seenUser);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(false);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/api/auth/login'),
+      expect.stringContaining('/api/auth/me'),
+    ]);
+  });
+
+  it('auto-starts onboarding after login when me() returns an unseen account', async () => {
+    stubAuthFetch(unseenUser);
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual(unseenUser);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(true);
+  });
+
+  it('does not auto-start onboarding after password change for seen accounts', async () => {
+    stubAuthFetch(seenUser);
+    const u = await changePassword({ current_password: 'old', new_password: 'new' }).then(
+      refreshAuthUser,
+    );
+    expect(u.onboarding_completed).toBe(true);
+    expect(shouldAutoStartOnboarding(u, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('falls back to the auth response when me() fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (String(url).includes('/api/auth/me')) return Promise.reject(new Error('network down'));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => '{"username":"demo-admin","must_change_password":false}',
+        });
+      }),
+    );
+    const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
+    expect(u).toEqual({ username: 'demo-admin', must_change_password: false, onboarding_completed: false });
+  });
+
+  it('auto-starts only on shell home for unseen users after password change and only once', () => {
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'home' }, false)).toBe(true);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'home' }, true)).toBe(false);
+    expect(shouldAutoStartOnboarding(seenUser, 'shell', { name: 'home' }, false)).toBe(false);
+    expect(
+      shouldAutoStartOnboarding(
+        { ...unseenUser, must_change_password: true },
+        'change-password',
+        { name: 'home' },
+        false,
+      ),
+    ).toBe(false);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'list' }, false)).toBe(false);
+    expect(shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'gantt' }, false)).toBe(false);
+    expect(
+      shouldAutoStartOnboarding(unseenUser, 'shell', { name: 'detail', projectId: 1 }, false),
+    ).toBe(false);
+    expect(shouldAutoStartOnboarding(null, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('marks onboarding complete once for non-replay and skips the API for replay', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '{"onboarding_completed":true}',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await markOnboardingSeen(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await markOnboardingSeen(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/api/auth/onboarding/complete');
+    expect(init?.method).toBe('POST');
+    expect(shouldAutoStartOnboarding(seenUser, 'shell', { name: 'home' }, false)).toBe(false);
+  });
+
+  it('ignores completion API failures without console errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    await expect(markOnboardingSeen(false)).resolves.toBeUndefined();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('renders the guide entry in the sidebar and a compact aria-labeled one when collapsed', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    const expanded = renderToStaticMarkup(
+      <ShellView {...shellProps({ onReplayTour: () => {} })} />,
+    );
+    expect(expanded).toContain('class="sb-guide" aria-label="使用指引"');
+    expect(expanded.match(/aria-label="使用指引"/g)?.length).toBe(1);
+
+    storage.set('pm-tracker.sidebar-collapsed', 'true');
+    const collapsed = renderToStaticMarkup(
+      <ShellView {...shellProps({ onReplayTour: () => {} })} />,
+    );
+    expect(collapsed).toContain('class="sb-guide sb-guide-top" aria-label="使用指引"');
+    expect(collapsed.match(/aria-label="使用指引"/g)?.length).toBe(1);
+  });
+
+  it('guide buttons are type=button and invoke replay when clicked', () => {
+    for (const compact of [false, true]) {
+      const onReplay = vi.fn();
+      const el = GuideButton({ compact, onClick: onReplay });
+      expect(el.props.type).toBe('button');
+      expect(el.props['aria-label']).toBe('使用指引');
+      expect(el.props.className).toBe(compact ? 'sb-guide sb-guide-top' : 'sb-guide');
+      el.props.onClick();
+      expect(onReplay).toHaveBeenCalledTimes(1);
+    }
   });
 });

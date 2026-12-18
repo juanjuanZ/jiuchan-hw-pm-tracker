@@ -13,10 +13,10 @@ describe('resolveAuthScreen', () => {
   });
 
   it('maps must_change_password to change-password and false to shell', () => {
-    expect(resolveAuthScreen({ username: 'admin', must_change_password: true })).toBe(
+    expect(resolveAuthScreen({ username: 'admin', must_change_password: true, onboarding_completed: false })).toBe(
       'change-password',
     );
-    expect(resolveAuthScreen({ username: 'admin', must_change_password: false })).toBe('shell');
+    expect(resolveAuthScreen({ username: 'admin', must_change_password: false, onboarding_completed: false })).toBe('shell');
   });
 });
 

@@ -188,6 +188,8 @@ describe('CreateProjectDialog markup', () => {
     );
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('class="overlay"');
+    expect(html).toContain('dialog create-dialog dialog-centered');
     expect(html).toContain('<h2 id="create-title">创建项目</h2>');
     expect(html).toContain('aria-label="关闭创建项目弹层"');
     expect(html).toContain('role="tablist"');

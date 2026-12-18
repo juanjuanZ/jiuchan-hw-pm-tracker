@@ -170,7 +170,7 @@ export function HomeKpis({
 }) {
   const k = loaded ? kpis : null;
   return (
-    <div id="home-kpis" className="home-kpis" aria-label="概况指标">
+    <div id="home-kpis" className="home-kpis" aria-label="概况指标" data-tour="home-kpis">
       <div className="kpi">
         <div className="kpi-k">在跑项目</div>
         <div className="kpi-v" id="kpi-run">
@@ -265,7 +265,13 @@ export function CalendarHeat({
   const popIso = pop?.iso ?? null;
 
   return (
-    <section id="cal-card" className="hcard cal-card" aria-label="日历热力图" ref={cardRef}>
+    <section
+      id="cal-card"
+      className="hcard cal-card"
+      aria-label="日历热力图"
+      data-tour="home-calendar"
+      ref={cardRef}
+    >
       <div className="hcard-head">
         <h2 className="sec-title">日历热力图</h2>
         <span className="sec-sub" id="cal-scope">
@@ -1010,7 +1016,7 @@ export default function HomePage({
           popRef={popRef}
         />
 
-        <div className="home-cols">
+        <div className="home-cols" data-tour="home-cols">
           <WeekDue
             items={overview?.week_due ?? []}
             expanded={dueExpanded}
