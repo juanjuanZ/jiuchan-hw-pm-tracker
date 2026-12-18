@@ -218,3 +218,88 @@ def test_migrations_preserve_auth_sessions(tmp_path):
     finally:
         conn.close()
     assert rows == [("hash-1", 1, "2027-01-16 00:00:00")]
+
+
+def test_project_owner_role_migration_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "project_owner_role.db"
+    assert _run_alembic(db_path, "upgrade", "0005_onboarding_completed").returncode == 0
+    assert "owner_role" not in _columns(db_path, "projects")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password,"
+            " updated_at, onboarding_completed) VALUES (1, 'admin', 'scrypt$x', 0,"
+            " '2026-12-17 00:00:00', 0)"
+        )
+        conn.execute(
+            "INSERT INTO sessions (token_hash, admin_id, expires_at, created_at)"
+            " VALUES ('hash-1', 1, '2027-01-16 00:00:00', '2026-12-17 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, status,"
+            " created_at, updated_at) VALUES (1, 'OLD-1', 'M-1', '旧项目', '张三',"
+            " '进行中', '2026-12-17 00:00:00', '2026-12-17 00:00:00')"
+        )
+        for node_no, name, role in (
+            (1, "产品立项", "产品经理"),
+            (7, "设计图纸", "结构"),
+            (26, "测试验收要求", "软件PM"),
+        ):
+            conn.execute(
+                "INSERT INTO project_nodes (project_id, node_no, name, owner_role,"
+                " status) VALUES (1, ?, ?, ?, '未开始')",
+                (node_no, name, role),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert "owner_role" in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        project = conn.execute(
+            "SELECT project_no, owner, owner_role FROM projects WHERE id = 1"
+        ).fetchone()
+        nodes = conn.execute(
+            "SELECT node_no, owner_role FROM project_nodes ORDER BY node_no"
+        ).fetchall()
+        admin = conn.execute(
+            "SELECT username, onboarding_completed FROM admin WHERE id = 1"
+        ).fetchone()
+        sessions = conn.execute("SELECT token_hash FROM sessions").fetchall()
+    finally:
+        conn.close()
+    assert project == ("OLD-1", "张三", "产品经理")
+    assert nodes == [(1, "产品经理"), (7, "结构"), (26, "软件PM")]
+    assert admin == ("admin", 0)
+    assert sessions == [("hash-1",)]
+
+    down = _run_alembic(db_path, "downgrade", "0005_onboarding_completed")
+    assert down.returncode == 0, down.stderr
+    assert "owner_role" not in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT project_no, name, owner FROM projects WHERE id = 1"
+        ).fetchone() == ("OLD-1", "旧项目", "张三")
+        assert conn.execute(
+            "SELECT node_no, owner_role FROM project_nodes ORDER BY node_no"
+        ).fetchall() == [(1, "产品经理"), (7, "结构"), (26, "软件PM")]
+        assert conn.execute("SELECT username FROM admin WHERE id = 1").fetchone() == ("admin",)
+        assert conn.execute("SELECT token_hash FROM sessions").fetchall() == [("hash-1",)]
+    finally:
+        conn.close()
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    assert "owner_role" in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT owner_role FROM projects WHERE id = 1"
+        ).fetchone() == ("产品经理",)
+    finally:
+        conn.close()

@@ -49,6 +49,7 @@ class Project(Base):
     model: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     owner: Mapped[str] = mapped_column(String(128), nullable=False, default="—")
+    owner_role: Mapped[str] = mapped_column(String(32), nullable=False, default="产品经理")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)

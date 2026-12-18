@@ -26,6 +26,19 @@ export type LogoutResponse = {
 
 export type ProjectStatus = '进行中' | '后续工作' | '暂停中' | '已完成' | '停止';
 
+export const OWNER_ROLES = [
+  '产品经理',
+  '研发经理',
+  'PM',
+  'ID',
+  '结构',
+  '硬件',
+  '嵌入式',
+  '测试',
+  '生产总监',
+  '软件PM',
+] as const;
+
 export type NodeStatus = '未开始' | '进行中' | '已完成' | '不适用';
 
 export type Phase = '立项' | 'EVT' | 'DVT';
@@ -52,6 +65,7 @@ export type ProjectRow = {
   model: string;
   status: ProjectStatus;
   owner: string;
+  owner_role: string;
   plan_start_date: string | null;
   plan_finish_date: string | null;
   actual_finish_date: string | null;
@@ -99,6 +113,7 @@ export type ProjectDetail = {
 export type ProjectPatch = {
   name?: string;
   owner?: string | null;
+  owner_role?: string;
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
@@ -112,6 +127,7 @@ export type ProjectCreate = {
   name: string;
   model?: string;
   owner?: string;
+  owner_role?: string;
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
@@ -127,6 +143,7 @@ export type DeleteResult = {
 
 export type NodePatch = {
   owner_name?: string | null;
+  owner_role?: string;
   status?: NodeStatus;
   node_progress?: number | null;
   plan_start_date?: string | null;

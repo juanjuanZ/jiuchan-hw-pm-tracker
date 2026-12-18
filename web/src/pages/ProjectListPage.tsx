@@ -333,7 +333,15 @@ export function ProjectRowView({
           {displayValue(row.current_stage)}
         </span>
       </td>
-      <td title={titleOf(row.owner)}>{displayValue(row.owner)}</td>
+      <td
+        title={
+          row.owner && row.owner.trim() !== '' && row.owner !== '—'
+            ? titleOf(`${row.owner} · ${row.owner_role || '产品经理'}`)
+            : titleOf(row.owner)
+        }
+      >
+        {displayValue(row.owner)}
+      </td>
       <td title={titleOf(row.plan_finish_date)}>
         <DateCell value={row.plan_finish_date} flag={planFlag} />
       </td>

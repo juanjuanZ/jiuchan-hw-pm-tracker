@@ -78,6 +78,7 @@ function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     model: 'M-1',
     status: '进行中',
     owner: '张三',
+    owner_role: '产品经理',
     plan_start_date: null,
     plan_finish_date: '2026-12-20',
     actual_finish_date: null,

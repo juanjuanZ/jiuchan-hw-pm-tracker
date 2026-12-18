@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models import Project, ProjectNode, StatusLog
-from app.nodes import NODE_TEMPLATE
+from app.nodes import NODE_ROLES, NODE_TEMPLATE
 from app.services.metrics import today_shanghai
 
 SHEET_NAME = "Sheet1"
@@ -509,7 +509,7 @@ def _project_unchanged(
             row.status != node.status
             or row.plan_date != node.plan_date
             or row.actual_date != node.actual_date
-            or row.owner_role != template.role
+            or row.owner_role not in NODE_ROLES
         ):
             return False
         if template.role in ROLE_OWNER_COLUMNS and row.owner_name != node.owner_name:
@@ -536,6 +536,7 @@ def apply_import(
                     model=parsed.model,
                     name=parsed.name,
                     owner=parsed.owner,
+                    owner_role="产品经理",
                     status=parsed.status,
                     plan_finish_date=None,
                     actual_finish_date=None,
@@ -589,7 +590,8 @@ def apply_import(
                     )
                     db.add(row)
                 row.name = template.name
-                row.owner_role = template.role
+                if row.owner_role not in NODE_ROLES:
+                    row.owner_role = template.role
                 if template.role in ROLE_OWNER_COLUMNS:
                     row.owner_name = node.owner_name
                 row.status = node.status

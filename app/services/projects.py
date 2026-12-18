@@ -37,6 +37,7 @@ def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[s
         "model": project.model,
         "status": project.status,
         "owner": project.owner,
+        "owner_role": project.owner_role,
         "plan_start_date": _iso_date(project.plan_start_date),
         "plan_finish_date": _iso_date(project.plan_finish_date),
         "actual_finish_date": _iso_date(project.actual_finish_date),
@@ -204,6 +205,7 @@ def update_node(
         raise HTTPException(status_code=404, detail="node_not_found")
     final = {
         "owner_name": changes.get("owner_name", node.owner_name),
+        "owner_role": changes.get("owner_role", node.owner_role),
         "status": changes.get("status", node.status),
         "node_progress": changes.get("node_progress", node.node_progress),
         "plan_start_date": changes.get("plan_start_date", node.plan_start_date),
@@ -301,6 +303,7 @@ def create_project(
         model=data["model"],
         name=data["name"],
         owner=data["owner"],
+        owner_role=data.get("owner_role") or "产品经理",
         status=data["status"],
         plan_start_date=data["plan_start_date"],
         plan_finish_date=data["plan_finish_date"],

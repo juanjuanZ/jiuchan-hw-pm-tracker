@@ -16,6 +16,7 @@ ROW_KEYS = {
     "model",
     "status",
     "owner",
+    "owner_role",
     "plan_start_date",
     "plan_finish_date",
     "actual_finish_date",
@@ -98,6 +99,7 @@ def test_list_row_fields_and_metrics(ready_client, seed_project):
     assert row["model"] == "KX-20"
     assert row["status"] == "进行中"
     assert row["owner"] == "李四"
+    assert row["owner_role"] == "产品经理"
     assert row["plan_finish_date"] == "2026-12-16"
     assert row["actual_finish_date"] == "2026-12-10"
     assert row["risk_note"] == "等待物料"

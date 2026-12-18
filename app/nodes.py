@@ -5,6 +5,18 @@ from dataclasses import dataclass
 PROJECT_STATUSES = ("进行中", "后续工作", "暂停中", "已完成", "停止")
 NODE_STATUSES = ("未开始", "进行中", "已完成", "不适用")
 NODE_COUNT = 28
+NODE_ROLES: tuple[str, ...] = (
+    "产品经理",
+    "研发经理",
+    "PM",
+    "ID",
+    "结构",
+    "硬件",
+    "嵌入式",
+    "测试",
+    "生产总监",
+    "软件PM",
+)
 
 
 @dataclass(frozen=True)
