@@ -1056,6 +1056,7 @@ export default function ProjectDetailPage({
         </button>
       </div>
 
+      <div data-tour="detail-info">
       <div className="page-head d-head">
         <div className="ph-left d-title-wrap">
           <h1 className="page-title d-code">{project.project_no}</h1>
@@ -1242,8 +1243,9 @@ export default function ProjectDetailPage({
           </>
         )}
       </div>
+      </div>
 
-      <div data-tour="detail-area">
+      <div data-tour="detail-nodes">
       <AutoStrip
         project={project}
         phaseFilter={phaseFilter}

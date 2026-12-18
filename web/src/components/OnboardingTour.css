@@ -36,6 +36,13 @@
   outline: none;
 }
 
+.tour-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .tour-copy {
   margin: 0 0 14px;
   font-size: 13px;

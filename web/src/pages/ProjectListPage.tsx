@@ -861,6 +861,7 @@ export default function ProjectListPage({
 
   return (
     <section id="v-ledger" className="view" aria-label="项目总表">
+      <div data-tour="list-ledger">
       <div className="page-head">
         <div className="ph-left">
           <h1 className="page-title">项目总表</h1>
@@ -879,7 +880,6 @@ export default function ProjectListPage({
           />
         </div>
       </div>
-      <div data-tour="ledger-area">
         <FilterRow
           id="ledger-filters"
           filters={filters}

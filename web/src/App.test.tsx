@@ -14,7 +14,10 @@ import App, {
   markOnboardingSeen,
   normalizeAuthUser,
   refreshAuthUser,
+  resolveTourClose,
   shouldAutoStartOnboarding,
+  tourStepPatch,
+  type TourSnapshot,
   activeNav,
   detailBackView,
   homePathname,
@@ -22,6 +25,12 @@ import App, {
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
+import OnboardingTour, {
+  TOUR_STEPS,
+  TourView,
+  loadTourProjects,
+  tourNavForStep,
+} from './components/OnboardingTour';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -507,6 +516,13 @@ describe('onboarding auto-start and replay wiring', () => {
   };
   const seenUser = { ...unseenUser, onboarding_completed: true };
 
+  function expectStepOneOfTen() {
+    expect(TOUR_STEPS).toHaveLength(10);
+    const html = renderToStaticMarkup(<OnboardingTour open replay onClose={vi.fn()} />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('1 / 10');
+  }
+
   it('normalizes missing onboarding flags to false and preserves true', () => {
     expect(
       normalizeAuthUser({ username: 'legacy', must_change_password: false } as unknown as Parameters<
@@ -532,6 +548,7 @@ describe('onboarding auto-start and replay wiring', () => {
   }
 
   it('refreshes onboarding flag via me() after login so seen accounts do not auto-start', async () => {
+    expectStepOneOfTen();
     const fetchMock = stubAuthFetch(seenUser);
     const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
     expect(u).toEqual(seenUser);
@@ -543,6 +560,7 @@ describe('onboarding auto-start and replay wiring', () => {
   });
 
   it('auto-starts onboarding after login when me() returns an unseen account', async () => {
+    expectStepOneOfTen();
     stubAuthFetch(unseenUser);
     const u = await login({ username: 'demo-admin', password: 'secret' }).then(refreshAuthUser);
     expect(u).toEqual(unseenUser);
@@ -550,6 +568,7 @@ describe('onboarding auto-start and replay wiring', () => {
   });
 
   it('does not auto-start onboarding after password change for seen accounts', async () => {
+    expectStepOneOfTen();
     stubAuthFetch(seenUser);
     const u = await changePassword({ current_password: 'old', new_password: 'new' }).then(
       refreshAuthUser,
@@ -559,6 +578,7 @@ describe('onboarding auto-start and replay wiring', () => {
   });
 
   it('falls back to the auth response when me() fails', async () => {
+    expectStepOneOfTen();
     vi.stubGlobal(
       'fetch',
       vi.fn((url: string) => {
@@ -651,6 +671,177 @@ describe('onboarding auto-start and replay wiring', () => {
       expect(el.props.className).toBe(compact ? 'sb-guide sb-guide-top' : 'sb-guide');
       el.props.onClick();
       expect(onReplay).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('drives views, dialog, and tabs across steps 1 to 10 with projects and ends at list', () => {
+    const info = { empty: false, firstProjectId: 7 };
+    type State = TourSnapshot;
+    let state: State = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const snapshots: State[] = [];
+    const expected = [
+      { view: { name: 'home' }, createOpen: false, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: false, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: true, createTab: 'single' },
+      { view: { name: 'list' }, createOpen: true, createTab: 'import' },
+      { view: { name: 'detail', projectId: 7 }, createOpen: false, createTab: 'import' },
+      { view: { name: 'detail', projectId: 7 }, createOpen: false, createTab: 'import' },
+      { view: { name: 'gantt' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'home' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'home' }, createOpen: false, createTab: 'import' },
+      { view: { name: 'list' }, createOpen: false, createTab: 'import' },
+    ];
+    for (let step = 0; step < TOUR_STEPS.length; step += 1) {
+      const patch = tourStepPatch(tourNavForStep(step, info));
+      state = {
+        view: patch.view,
+        createOpen: patch.createOpen,
+        createTab: patch.createTab ?? state.createTab,
+      };
+      snapshots.push(state);
+      expect(state.view).toEqual(expected[step].view);
+      expect(state.createOpen).toBe(expected[step].createOpen);
+      expect(state.createTab).toBe(expected[step].createTab);
+    }
+    // 3→4 同一弹层切 tab 不重开；4→5 关闭弹层进同一项目详情
+    expect(snapshots[2].createOpen && snapshots[3].createOpen).toBe(true);
+    expect(snapshots[4].createOpen).toBe(false);
+    expect(snapshots[4].view).toEqual(snapshots[5].view);
+  });
+
+  it('skip or Esc at steps 3 and 4 closes the tour-opened dialog and restores the start view', () => {
+    const start: TourSnapshot = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const info = { empty: false, firstProjectId: 7 };
+    for (const step of [2, 3]) {
+      const patch = tourStepPatch(tourNavForStep(step, info));
+      expect(patch.createOpen).toBe(true);
+      for (const reason of ['skip', 'done'] as const) {
+        const result = resolveTourClose(start, reason, false, patch.view);
+        if (reason === 'skip') {
+          expect(result).toEqual({
+            view: DEFAULT_VIEW,
+            createOpen: false,
+            createTab: 'single',
+            markSeen: true,
+          });
+        } else {
+          expect(result.view).toEqual({ name: 'list' });
+          expect(result.createOpen).toBe(false);
+          expect(result.markSeen).toBe(true);
+        }
+      }
+    }
+    // 回放时跳过恢复点击「使用指引」时的项目详情与原已打开弹层
+    const replayStart: TourSnapshot = {
+      view: { name: 'detail', projectId: 5 },
+      createOpen: true,
+      createTab: 'import',
+    };
+    expect(resolveTourClose(replayStart, 'skip', true, DEFAULT_VIEW)).toEqual({
+      ...replayStart,
+      markSeen: false,
+    });
+  });
+
+  it('done on step 10 calls completeOnboarding once and stays on list; replay never calls it', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '{"onboarding_completed":true}',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const start: TourSnapshot = { view: DEFAULT_VIEW, createOpen: false, createTab: 'single' };
+    const done = resolveTourClose(start, 'done', false, { name: 'list' });
+    expect(done).toEqual({
+      view: { name: 'list' },
+      createOpen: false,
+      createTab: 'single',
+      markSeen: true,
+    });
+    if (done.markSeen) await markOnboardingSeen(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/auth/onboarding/complete');
+
+    fetchMock.mockClear();
+    for (const reason of ['done', 'skip'] as const) {
+      const replayResult = resolveTourClose(start, reason, true, { name: 'list' });
+      expect(replayResult.markSeen).toBe(false);
+      if (replayResult.markSeen) await markOnboardingSeen(false);
+      await markOnboardingSeen(true);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('empty database falls back to centered hints on steps 5-7 and 10 while 3-4 keep dialog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '{"items":[]}',
+      }),
+    );
+    const empty = await loadTourProjects();
+    expect(empty).toEqual({ empty: true, firstProjectId: undefined });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    expect(await loadTourProjects()).toEqual({ empty: true, firstProjectId: undefined });
+
+    for (const step of [4, 5, 6, 9]) {
+      const nav = tourNavForStep(step, empty);
+      expect(nav.create).toBe('closed');
+      expect(nav.view).toBe(step === 6 ? 'gantt' : 'list');
+    }
+    const detailHtml = renderToStaticMarkup(
+      TourView({
+        step: 4,
+        targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+        viewport: { width: 1440, height: 900 },
+        bubbleHeight: 170,
+        empty: true,
+        onPrev: vi.fn(),
+        onNext: vi.fn(),
+        onSkip: vi.fn(),
+        onFinish: vi.fn(),
+      }),
+    );
+    expect(detailHtml).toContain('tour-mask-full');
+    expect(detailHtml).toContain('data-placement="center"');
+    expect(detailHtml).not.toContain('tour-spotlight');
+    const listHtml = renderToStaticMarkup(
+      TourView({
+        step: 9,
+        targetRect: null,
+        viewport: { width: 1440, height: 900 },
+        bubbleHeight: 170,
+        empty: true,
+        onPrev: vi.fn(),
+        onNext: vi.fn(),
+        onSkip: vi.fn(),
+        onFinish: vi.fn(),
+      }),
+    );
+    expect(listHtml).toContain(TOUR_STEPS[9].text);
+    expect(listHtml).toContain('tour-mask-full');
+    expect(listHtml).toContain('10 / 10');
+
+    for (const step of [2, 3]) {
+      const patch = tourStepPatch(tourNavForStep(step, empty));
+      expect(patch.createOpen).toBe(true);
+      expect(patch.createTab).toBe(step === 2 ? 'single' : 'import');
+      const html = renderToStaticMarkup(
+        TourView({
+          step,
+          targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+          viewport: { width: 1440, height: 900 },
+          bubbleHeight: 170,
+          empty: false,
+          onPrev: vi.fn(),
+          onNext: vi.fn(),
+          onSkip: vi.fn(),
+          onFinish: vi.fn(),
+        }),
+      );
+      expect(html).toContain(TOUR_STEPS[step].text);
+      expect(html).toContain(`data-tour-target="${TOUR_STEPS[step].target}"`);
     }
   });
 });

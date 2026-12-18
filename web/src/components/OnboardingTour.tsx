@@ -24,52 +24,127 @@ export type TourPosition = {
 
 export type TourStep = {
   target: string;
+  title: string;
   text: string;
+};
+
+export type TourNav = {
+  view: 'home' | 'list' | 'detail' | 'gantt';
+  projectId?: number;
+  create: 'closed' | 'single' | 'import';
+};
+
+export type TourProjectsInfo = {
+  empty: boolean;
+  firstProjectId?: number;
 };
 
 export const TOUR_STEPS: TourStep[] = [
   {
     target: 'sidebar-nav',
-    text: '欢迎使用项目跟踪汇报工具。跟着 8 步快速上手，随时可跳过；之后侧栏底部『使用指引』可重看。',
+    title: '欢迎＋侧栏导航',
+    text: '欢迎使用项目跟踪汇报工具。引导共 10 步，可随时跳过；之后点侧栏底部「使用指引」可重看。左侧导航可切换首页、项目总表与甘特图。',
   },
   {
-    target: 'home-kpis',
-    text: '首页概况：在跑项目、7 天内到期节点、需关注项目、整体完成率 4 张指标卡。',
+    target: 'list-ledger',
+    title: '项目总表',
+    text: '项目总表：可按条件筛选，点任一行进入详情；勾选首列或表头可全选当前筛选结果，再用「批量删除」删除所选项目。',
   },
   {
-    target: 'home-calendar',
-    text: '日历热力：蓝阶表示当天到期节点多少，红点表示有超期，周末浅灰；点某天查看当天到期节点。',
+    target: 'create-single',
+    title: '创建项目·单个创建',
+    text: '创建项目·单个创建：填写项目编号*、项目名称*、型号、项目负责人、项目状态（五档）、计划开始日、计划完成日、实际完成日、下次跟进日期（点输入框弹日历）与风险备注。保存后自动按模板生成 28 节点；编号＋型号重复会提示。',
   },
   {
-    target: 'home-cols',
-    text: '左边『本周要交』，右边『项目进度』；下方还有筛选清单与导出。',
+    target: 'create-import',
+    title: '创建项目·批量导入',
+    text: '创建项目·批量导入：上传 .xlsx 文件，型号可空；错误行会给 Excel 行号与原因，整批拒收；成功后总表、首页与日历自动刷新。批量新增项目从这里进入。',
   },
   {
-    target: 'ledger-area',
-    text: '项目总表：可按条件筛选、点某一行进详情、勾选可批量删除。',
+    target: 'detail-info',
+    title: '项目详情·项目信息与状态',
+    text: '项目详情·项目信息与状态：字段可改，状态为五档；停止需二次确认，停止后只读。自动条「当前阶段（最早未完成）」取最早仍有未开始或进行中节点的阶段（全完成显示全部阶段完成），并显示进度%／滞后与三段进度。',
   },
   {
-    target: 'create-project',
-    text: '『创建项目』：在这里单个创建，或批量导入 Excel。',
-  },
-  {
-    target: 'detail-area',
-    text: '项目详情：自动条显示『当前阶段（最早未完成）』与三段进度（可点击筛选）；28 节点明细里点节点行或行尾『编辑』可修改。',
+    target: 'detail-nodes',
+    title: '项目详情·28 节点维护',
+    text: '项目详情·28 节点维护：自动条三段可点击筛选；点节点行或行尾「编辑」打开「编辑节点」弹窗，可改状态、节点负责人、节点进度%、计划开始日、计划完成日、实际完成日。已完成显示 100%，不适用显示「—」并禁用；计划完成日不早于开始日，进度为 0–100 整数；保存后自动联动进度%、阶段、三段、滞后及甘特图、首页、日历。',
   },
   {
     target: 'gantt-board',
-    text: '甘特图：可切换月/季/年、回到今天、隐藏已完成、收起左表。侧栏底部可看版本号、『使用指引』重看与退出。点『完成』结束引导。',
+    title: '甘特图',
+    text: '甘特图：可切换月／季／年、回到今天、隐藏已完成、收起左表；时间轴从最早计划日期贴边起画。点项目条或节点行进详情，返回时保留当前状态。',
+  },
+  {
+    target: 'home-overview',
+    title: '首页概览',
+    text: '首页概览：4 张指标卡按全量在跑口径统计；日历热力用蓝阶表示当天到期节点数、红点表示有超期、周末浅灰，点某天查看当天清单；下方是本周要交与项目进度。',
+  },
+  {
+    target: 'export-area',
+    title: '导出',
+    text: '导出：留在首页，下方清单区可按筛选查看；点「导出」按当前筛选导出，列同项目总表，支持 Excel(.xlsx) 与 CSV，0 行也输出表头。',
+  },
+  {
+    target: 'list-ledger',
+    title: '完成与收尾',
+    text: '完成与收尾：删除需二次确认，会写明「将删除 N 个项目、X 个节点，删除后不可恢复」，硬删除后各页同步；项目状态可改为「已完成」或「停止」（停止后只读、为终态）。侧栏底部有版本号、「使用指引」与退出。点「完成」结束引导。',
   },
 ];
 
 export const DETAIL_EMPTY_TEXT =
-  '当前还没有项目：创建项目后，在总表点任一行即可进入详情查看自动条与 28 节点明细。';
+  '当前还没有项目：创建项目后，在总表点任一行即可进入详情查看项目信息、自动条与 28 节点明细。';
+export const GANTT_EMPTY_TEXT =
+  '当前还没有项目：创建项目后，甘特图会按计划日期显示项目与 28 节点时间轴。';
+export const EMPTY_STEP_TEXT: Record<number, string> = {
+  4: DETAIL_EMPTY_TEXT,
+  5: DETAIL_EMPTY_TEXT,
+  6: GANTT_EMPTY_TEXT,
+};
 
-export const TOUR_TARGET_TIMEOUT_MS = 3000;
+export const TOUR_PROJECT_STEPS = [4, 5, 6, 9];
+export const TOUR_TARGET_TIMEOUT_MS = 5000;
 const TOUR_POLL_MS = 60;
 export const TOUR_MARGIN = 12;
 const TOUR_GAP = 12;
 export const TOUR_BUBBLE_WIDTH = 320;
+
+export async function loadTourProjects(): Promise<TourProjectsInfo> {
+  try {
+    const result = await listProjects({});
+    return { empty: result.items.length === 0, firstProjectId: result.items[0]?.id };
+  } catch {
+    return { empty: true };
+  }
+}
+
+export function tourNavForStep(step: number, info: TourProjectsInfo): TourNav {
+  switch (step) {
+    case 0:
+      return { view: 'home', create: 'closed' };
+    case 1:
+      return { view: 'list', create: 'closed' };
+    case 2:
+      return { view: 'list', create: 'single' };
+    case 3:
+      return { view: 'list', create: 'import' };
+    case 4:
+    case 5:
+      if (info.empty || info.firstProjectId === undefined) {
+        return { view: 'list', create: 'closed' };
+      }
+      return { view: 'detail', projectId: info.firstProjectId, create: 'closed' };
+    case 6:
+      return { view: 'gantt', create: 'closed' };
+    case 7:
+    case 8:
+      return { view: 'home', create: 'closed' };
+    case 9:
+      return { view: 'list', create: 'closed' };
+    default:
+      return { view: 'home', create: 'closed' };
+  }
+}
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -145,14 +220,16 @@ export function attachTourListeners(
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
+    event.stopPropagation();
     handlers.onEscape();
   };
   const handleReposition = () => handlers.onReposition();
-  win.addEventListener('keydown', handleKeyDown);
+  // 捕获阶段抢占 Esc，避免弹层自己的 Esc 处理先把弹层关掉
+  win.addEventListener('keydown', handleKeyDown, true);
   win.addEventListener('resize', handleReposition);
   win.addEventListener('scroll', handleReposition, true);
   return () => {
-    win.removeEventListener('keydown', handleKeyDown);
+    win.removeEventListener('keydown', handleKeyDown, true);
     win.removeEventListener('resize', handleReposition);
     win.removeEventListener('scroll', handleReposition, true);
   };
@@ -163,7 +240,7 @@ export type TourViewProps = {
   targetRect: TourRect | null;
   viewport: TourSize;
   bubbleHeight: number;
-  detailEmpty: boolean;
+  empty: boolean;
   onPrev: () => void;
   onNext: () => void;
   onSkip: () => void;
@@ -176,7 +253,7 @@ export function TourView({
   targetRect,
   viewport,
   bubbleHeight,
-  detailEmpty,
+  empty,
   onPrev,
   onNext,
   onSkip,
@@ -186,9 +263,8 @@ export function TourView({
   const total = TOUR_STEPS.length;
   const current = TOUR_STEPS[step] ?? TOUR_STEPS[0];
   const isLast = step === total - 1;
-  const emptyDetail = step === total - 2 && detailEmpty;
-  const copy = emptyDetail ? DETAIL_EMPTY_TEXT : current.text;
-  const rect = emptyDetail ? null : visibleTourRect(targetRect, viewport);
+  const copy = (empty && EMPTY_STEP_TEXT[step]) || current.text;
+  const rect = empty ? null : visibleTourRect(targetRect, viewport);
   const bubbleWidth = Math.min(
     TOUR_BUBBLE_WIDTH,
     Math.max(200, viewport.width - TOUR_MARGIN * 2),
@@ -265,6 +341,7 @@ export function TourView({
         style={bubbleStyle}
         data-placement={position.placement}
       >
+        <h2 className="tour-title">{current.title}</h2>
         <p className="tour-copy" aria-live="polite">
           {copy}
         </p>
@@ -297,12 +374,11 @@ export type OnboardingTourProps = {
   open: boolean;
   replay?: boolean;
   onClose: (reason: 'done' | 'skip') => void;
-  onStepNavigate?: (step: number, projectId?: number) => void;
+  onStepNavigate?: (nav: TourNav) => void;
 };
 
-function sameRect(a: TourRect | null, b: TourRect): boolean {
+function sameRect(a: TourRect, b: TourRect): boolean {
   return (
-    a !== null &&
     a.left === b.left &&
     a.top === b.top &&
     a.right === b.right &&
@@ -317,9 +393,9 @@ export default function OnboardingTour({
   onStepNavigate,
 }: OnboardingTourProps) {
   const [step, setStep] = useState(0);
-  const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
-  const [targetRect, setTargetRect] = useState<TourRect | null>(null);
-  const [detailEmpty, setDetailEmpty] = useState(false);
+  const [target, setTarget] = useState<{ step: number; el: HTMLElement } | null>(null);
+  const [box, setBox] = useState<{ step: number; rect: TourRect } | null>(null);
+  const [emptyState, setEmptyState] = useState<{ step: number; value: boolean } | null>(null);
   const [viewport, setViewport] = useState<TourSize>(() => ({
     width: typeof window === 'undefined' ? 1440 : window.innerWidth,
     height: typeof window === 'undefined' ? 900 : window.innerHeight,
@@ -328,14 +404,19 @@ export default function OnboardingTour({
   const bubbleRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const repositionRef = useRef<() => void>(() => undefined);
+  const projectsRef = useRef<Promise<TourProjectsInfo> | null>(null);
   const closeRef = useRef(onClose);
   const navRef = useRef(onStepNavigate);
   closeRef.current = onClose;
   navRef.current = onStepNavigate;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      projectsRef.current = null;
+      return;
+    }
     setStep(0);
+    projectsRef.current = null;
   }, [open, replay]);
 
   useEffect(() => {
@@ -366,42 +447,43 @@ export default function OnboardingTour({
     if (!open) return;
     let cancelled = false;
     let timer: number | null = null;
-    const targetKey = TOUR_STEPS[step]?.target;
-    let started = Date.now();
-    setTargetEl(null);
-    setTargetRect(null);
-    setDetailEmpty(false);
+    let started = 0;
+    const currentStep = step;
+    const targetKey = TOUR_STEPS[currentStep]?.target;
+    setTarget(null);
+    setBox(null);
+    setEmptyState(null);
 
     const poll = () => {
       if (cancelled || !targetKey) return;
       const el = document.querySelector<HTMLElement>(`[data-tour="${targetKey}"]`);
       if (el) {
-        setTargetEl(el);
+        setTarget({ step: currentStep, el });
         return;
       }
       if (Date.now() - started >= TOUR_TARGET_TIMEOUT_MS) return;
       timer = window.setTimeout(poll, TOUR_POLL_MS);
     };
 
-    if (step === TOUR_STEPS.length - 2) {
-      listProjects({})
-        .then((result) => {
-          if (cancelled) return;
-          if (result.items.length === 0) {
-            setDetailEmpty(true);
-            return;
-          }
-          navRef.current?.(TOUR_STEPS.length - 1, result.items[0].id);
-          started = Date.now();
-          poll();
-        })
-        .catch(() => {
-          // 列表取不到时停留原地，气泡居中兜底
-          if (!cancelled) setDetailEmpty(true);
-        });
-    } else {
-      navRef.current?.(step + 1);
+    const startPolling = () => {
+      started = Date.now();
       poll();
+    };
+
+    if (TOUR_PROJECT_STEPS.includes(currentStep)) {
+      const pending = projectsRef.current ?? (projectsRef.current = loadTourProjects());
+      void pending.then((info) => {
+        if (cancelled) return;
+        navRef.current?.(tourNavForStep(currentStep, info));
+        if (info.empty) {
+          setEmptyState({ step: currentStep, value: true });
+          return;
+        }
+        startPolling();
+      });
+    } else {
+      navRef.current?.(tourNavForStep(currentStep, { empty: false }));
+      startPolling();
     }
 
     return () => {
@@ -410,9 +492,11 @@ export default function OnboardingTour({
     };
   }, [open, step]);
 
+  const activeTarget = target && target.step === step ? target.el : null;
+
   useEffect(() => {
-    if (!open || !targetEl) {
-      setTargetRect(null);
+    if (!open || !activeTarget) {
+      setBox(null);
       repositionRef.current = () => undefined;
       return;
     }
@@ -425,14 +509,18 @@ export default function OnboardingTour({
           ? prev
           : nextViewport,
       );
-      const rect = targetEl.getBoundingClientRect();
+      const rect = activeTarget.getBoundingClientRect();
       const nextRect = {
         left: rect.left,
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
       };
-      setTargetRect((prev) => (prev && sameRect(prev, nextRect) ? prev : nextRect));
+      setBox((prev) =>
+        prev && prev.step === step && sameRect(prev.rect, nextRect)
+          ? prev
+          : { step, rect: nextRect },
+      );
     };
     const schedule = () => {
       if (frame !== null) return;
@@ -443,7 +531,7 @@ export default function OnboardingTour({
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(schedule);
-      observer.observe(targetEl);
+      observer.observe(activeTarget);
       observer.observe(document.body);
     }
     return () => {
@@ -451,7 +539,9 @@ export default function OnboardingTour({
       if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
     };
-  }, [open, targetEl]);
+  }, [open, activeTarget, step]);
+
+  const empty = emptyState?.step === step ? emptyState.value : false;
 
   useEffect(() => {
     if (!open) return;
@@ -468,17 +558,17 @@ export default function OnboardingTour({
       observer.observe(el);
     }
     return () => observer?.disconnect();
-  }, [open, step, detailEmpty, viewport.width]);
+  }, [open, step, empty, viewport.width]);
 
   if (!open) return null;
 
   return (
     <TourView
       step={step}
-      targetRect={targetRect}
+      targetRect={box?.step === step ? box.rect : null}
       viewport={viewport}
       bubbleHeight={bubbleHeight}
-      detailEmpty={detailEmpty}
+      empty={empty}
       bubbleRef={bubbleRef}
       onPrev={() => setStep((current) => Math.max(0, current - 1))}
       onNext={() => setStep((current) => Math.min(TOUR_STEPS.length - 1, current + 1))}

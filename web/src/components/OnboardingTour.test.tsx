@@ -3,11 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import OnboardingTour, {
   DETAIL_EMPTY_TEXT,
+  EMPTY_STEP_TEXT,
+  GANTT_EMPTY_TEXT,
   TOUR_STEPS,
   TourView,
   attachTourListeners,
   computeTourPosition,
+  tourNavForStep,
   visibleTourRect,
+  type TourNav,
   type TourViewProps,
 } from './OnboardingTour';
 
@@ -36,7 +40,7 @@ function view(overrides: Partial<TourViewProps> = {}) {
     targetRect: null,
     viewport: { width: 1440, height: 900 },
     bubbleHeight: 170,
-    detailEmpty: false,
+    empty: false,
     onPrev: vi.fn(),
     onNext: vi.fn(),
     onSkip: vi.fn(),
@@ -52,39 +56,83 @@ function buttonByText(nodes: ReactElement<Record<string, unknown>>[], text: stri
   );
 }
 
+const titles = [
+  '欢迎＋侧栏导航',
+  '项目总表',
+  '创建项目·单个创建',
+  '创建项目·批量导入',
+  '项目详情·项目信息与状态',
+  '项目详情·28 节点维护',
+  '甘特图',
+  '首页概览',
+  '导出',
+  '完成与收尾',
+];
+
+const targets = [
+  'sidebar-nav',
+  'list-ledger',
+  'create-single',
+  'create-import',
+  'detail-info',
+  'detail-nodes',
+  'gantt-board',
+  'home-overview',
+  'export-area',
+  'list-ledger',
+];
+
 describe('onboarding tour steps and geometry', () => {
-  it('defines 8 steps with the required targets and copy', () => {
-    expect(TOUR_STEPS).toHaveLength(8);
-    expect(TOUR_STEPS.map((step) => step.target)).toEqual([
-      'sidebar-nav',
-      'home-kpis',
-      'home-calendar',
-      'home-cols',
-      'ledger-area',
-      'create-project',
-      'detail-area',
-      'gantt-board',
+  it('defines 10 lifecycle steps with required titles, targets, and copy', () => {
+    expect(TOUR_STEPS).toHaveLength(10);
+    expect(TOUR_STEPS.map((step) => step.title)).toEqual(titles);
+    expect(TOUR_STEPS.map((step) => step.target)).toEqual(targets);
+    expect(TOUR_STEPS[0].text).toContain('10 步');
+    expect(TOUR_STEPS[0].text).toContain('使用指引');
+    expect(TOUR_STEPS[1].text).toContain('批量删除');
+    expect(TOUR_STEPS[2].text).toContain('28 节点');
+    expect(TOUR_STEPS[3].text).toContain('.xlsx');
+    expect(TOUR_STEPS[4].text).toContain('当前阶段（最早未完成）');
+    expect(TOUR_STEPS[4].text).toContain('停止后只读');
+    expect(TOUR_STEPS[5].text).toContain('编辑节点');
+    expect(TOUR_STEPS[5].text).toContain('0–100');
+    expect(TOUR_STEPS[6].text).toContain('甘特图');
+    expect(TOUR_STEPS[7].text).toContain('日历热力');
+    expect(TOUR_STEPS[8].text).toContain('Excel(.xlsx)');
+    expect(TOUR_STEPS[8].text).toContain('CSV');
+    expect(TOUR_STEPS[8].text).toContain('0 行也输出表头');
+    expect(TOUR_STEPS[9].text).toContain('将删除 N 个项目、X 个节点，删除后不可恢复');
+    expect(TOUR_STEPS[9].text).toContain('已完成');
+    expect(TOUR_STEPS[9].text).toContain('停止');
+    expect(TOUR_STEPS[9].text).toContain('版本号');
+    expect(TOUR_STEPS.every((step) => !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(step.title + step.text))).toBe(true);
+  });
+
+  it('maps each step to its view, dialog tab, and first project (empty falls back to list)', () => {
+    const info = { empty: false, firstProjectId: 7 };
+    const navs: TourNav[] = TOUR_STEPS.map((_, step) => tourNavForStep(step, info));
+    expect(navs).toEqual([
+      { view: 'home', create: 'closed' },
+      { view: 'list', create: 'closed' },
+      { view: 'list', create: 'single' },
+      { view: 'list', create: 'import' },
+      { view: 'detail', projectId: 7, create: 'closed' },
+      { view: 'detail', projectId: 7, create: 'closed' },
+      { view: 'gantt', create: 'closed' },
+      { view: 'home', create: 'closed' },
+      { view: 'home', create: 'closed' },
+      { view: 'list', create: 'closed' },
     ]);
-    expect(TOUR_STEPS[0].text).toBe(
-      '欢迎使用项目跟踪汇报工具。跟着 8 步快速上手，随时可跳过；之后侧栏底部『使用指引』可重看。',
-    );
-    expect(TOUR_STEPS[1].text).toBe(
-      '首页概况：在跑项目、7 天内到期节点、需关注项目、整体完成率 4 张指标卡。',
-    );
-    expect(TOUR_STEPS[2].text).toBe(
-      '日历热力：蓝阶表示当天到期节点多少，红点表示有超期，周末浅灰；点某天查看当天到期节点。',
-    );
-    expect(TOUR_STEPS[3].text).toBe(
-      '左边『本周要交』，右边『项目进度』；下方还有筛选清单与导出。',
-    );
-    expect(TOUR_STEPS[4].text).toBe('项目总表：可按条件筛选、点某一行进详情、勾选可批量删除。');
-    expect(TOUR_STEPS[5].text).toBe('『创建项目』：在这里单个创建，或批量导入 Excel。');
-    expect(TOUR_STEPS[6].text).toBe(
-      '项目详情：自动条显示『当前阶段（最早未完成）』与三段进度（可点击筛选）；28 节点明细里点节点行或行尾『编辑』可修改。',
-    );
-    expect(TOUR_STEPS[7].text).toBe(
-      '甘特图：可切换月/季/年、回到今天、隐藏已完成、收起左表。侧栏底部可看版本号、『使用指引』重看与退出。点『完成』结束引导。',
-    );
+    // 回退步骤复用同一映射（上一步重新应用对应界面）
+    expect(tourNavForStep(3, info)).toEqual({ view: 'list', create: 'import' });
+    expect(tourNavForStep(2, info)).toEqual({ view: 'list', create: 'single' });
+    expect(tourNavForStep(4, info)).toEqual(navs[5]);
+    expect(tourNavForStep(9, info)).toEqual({ view: 'list', create: 'closed' });
+    const empty = tourNavForStep(4, { empty: true });
+    expect(empty).toEqual({ view: 'list', create: 'closed' });
+    expect(tourNavForStep(5, { empty: true })).toEqual({ view: 'list', create: 'closed' });
+    expect(tourNavForStep(2, { empty: true })).toEqual({ view: 'list', create: 'single' });
+    expect(tourNavForStep(3, { empty: true })).toEqual({ view: 'list', create: 'import' });
   });
 
   it('positions below, above, beside, or centered and clamps inside 1440 and 880 viewports', () => {
@@ -126,7 +174,7 @@ describe('onboarding tour steps and geometry', () => {
 });
 
 describe('TourView', () => {
-  it('renders step 1 with dialog semantics, disabled prev, counter, and target highlight', () => {
+  it('renders step 1 with dialog semantics, title, disabled prev, 1 / 10 counter, and target highlight', () => {
     const { tree } = view({
       targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
     });
@@ -135,6 +183,9 @@ describe('TourView', () => {
     expect(root.props['aria-modal']).toBe('true');
     expect(root.props['aria-label']).toBe('首次登录引导');
     expect(root.props['data-step']).toBe(1);
+    expect(textContent(tree.find((el) => el.props.className === 'tour-title')?.props.children as ReactNode)).toBe(
+      titles[0],
+    );
     const spotlight = tree.find((el) => el.props['data-tour-target'] === 'sidebar-nav');
     expect(spotlight?.props.className).toBe('tour-spotlight');
     expect((spotlight?.props.style as Record<string, unknown>).left).toBe(100);
@@ -143,12 +194,30 @@ describe('TourView', () => {
     expect(copy?.props['aria-live']).toBe('polite');
     expect(textContent(copy?.props.children as ReactNode)).toContain('欢迎使用项目跟踪汇报工具');
     const counter = tree.find((el) => el.props.className === 'tour-step-count');
-    expect(textContent(counter?.props.children as ReactNode)).toBe('1 / 8');
+    expect(textContent(counter?.props.children as ReactNode)).toBe('1 / 10');
     const prev = buttonByText(tree, '上一步');
     expect(prev?.props.type).toBe('button');
     expect(prev?.props.disabled).toBe(true);
     expect(buttonByText(tree, '跳过引导')?.props.type).toBe('button');
     expect(buttonByText(tree, '下一步')?.props.type).toBe('button');
+  });
+
+  it('renders N / 10 counters for all ten steps and 完成 only on the last step', () => {
+    for (let step = 0; step < 10; step += 1) {
+      const { tree } = view({ step });
+      const counter = tree.find((el) => el.props.className === 'tour-step-count');
+      expect(textContent(counter?.props.children as ReactNode)).toBe(`${step + 1} / 10`);
+      expect(
+        textContent(tree.find((el) => el.props.className === 'tour-title')?.props.children as ReactNode),
+      ).toBe(titles[step]);
+      if (step === 9) {
+        expect(buttonByText(tree, '下一步')).toBeUndefined();
+        expect(buttonByText(tree, '完成')).toBeDefined();
+      } else {
+        expect(buttonByText(tree, '下一步')).toBeDefined();
+        expect(buttonByText(tree, '完成')).toBeUndefined();
+      }
+    }
   });
 
   it('invokes skip, prev, next, and finish callbacks in order with expected controls', () => {
@@ -160,11 +229,10 @@ describe('TourView', () => {
     expect(props.onSkip).toHaveBeenCalledTimes(1);
     expect(props.onPrev).toHaveBeenCalledTimes(1);
     expect(props.onNext).toHaveBeenCalledTimes(1);
-    expect(textContent(tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe('2 / 8');
+    expect(textContent(tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe('2 / 10');
 
-    const last = view({ step: 7 });
-    expect(textContent(last.tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe('8 / 8');
-    expect(buttonByText(last.tree, '下一步')).toBeUndefined();
+    const last = view({ step: 9 });
+    expect(textContent(last.tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe('10 / 10');
     const finish = buttonByText(last.tree, '完成');
     expect(finish?.props.type).toBe('button');
     (finish?.props.onClick as () => void)();
@@ -179,20 +247,42 @@ describe('TourView', () => {
     expect(tree[0].props.onClick).toBeUndefined();
   });
 
-  it('falls back to centered detail-empty copy on step 7 without a target', () => {
-    const { props, tree } = view({
-      step: 6,
-      detailEmpty: true,
-      targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+  it('shows centered empty copy for steps 5, 6, 7 and centered full copy for step 10', () => {
+    const emptyCases: [number, string][] = [
+      [4, DETAIL_EMPTY_TEXT],
+      [5, DETAIL_EMPTY_TEXT],
+      [6, GANTT_EMPTY_TEXT],
+      [9, TOUR_STEPS[9].text],
+    ];
+    expect(EMPTY_STEP_TEXT).toEqual({
+      4: DETAIL_EMPTY_TEXT,
+      5: DETAIL_EMPTY_TEXT,
+      6: GANTT_EMPTY_TEXT,
     });
-    expect(textContent(tree.find((el) => el.props.className === 'tour-copy')?.props.children as ReactNode)).toBe(
-      DETAIL_EMPTY_TEXT,
-    );
-    expect(tree.find((el) => el.props.className === 'tour-spotlight')).toBeUndefined();
-    expect(tree.find((el) => el.props.className === 'tour-mask tour-mask-full')).toBeDefined();
-    expect(textContent(tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe('7 / 8');
-    (buttonByText(tree, '下一步')?.props.onClick as () => void)();
-    expect(props.onNext).toHaveBeenCalledTimes(1);
+    for (const [step, text] of emptyCases) {
+      const { tree } = view({ step, empty: true });
+      const copy = tree.find((el) => el.props.className === 'tour-copy');
+      expect(textContent(copy?.props.children as ReactNode)).toBe(text);
+      expect(tree.find((el) => el.props.className === 'tour-spotlight')).toBeUndefined();
+      expect(tree.find((el) => el.props.className === 'tour-mask tour-mask-full')).toBeDefined();
+      expect(tree.find((el) => el.props.className === 'tour-bubble')?.props['data-placement']).toBe('center');
+      expect(textContent(tree.find((el) => el.props.className === 'tour-step-count')?.props.children as ReactNode)).toBe(
+        `${step + 1} / 10`,
+      );
+    }
+  });
+
+  it('keeps normal copy and target highlight on steps 3 and 4 in an empty database', () => {
+    for (const step of [2, 3]) {
+      const { tree } = view({
+        step,
+        empty: false,
+        targetRect: { left: 100, top: 120, right: 300, bottom: 220 },
+      });
+      const copy = tree.find((el) => el.props.className === 'tour-copy');
+      expect(textContent(copy?.props.children as ReactNode)).toBe(TOUR_STEPS[step].text);
+      expect(tree.find((el) => el.props['data-tour-target'] === targets[step])).toBeDefined();
+    }
   });
 
   it('renders centered bubble when no target is available', () => {
@@ -212,12 +302,12 @@ describe('TourView', () => {
     expect(open).toContain('aria-modal="true"');
     expect(open).toContain('首次登录引导');
     expect(open).toContain('tour-step-count');
-    expect(open).toContain('1 / 8');
+    expect(open).toContain('1 / 10');
   });
 });
 
 describe('tour listeners cleanup', () => {
-  it('handles Escape and removes keydown, resize, and scroll listeners on cleanup', () => {
+  it('captures Escape in capture phase, stops propagation, and removes all listeners on cleanup', () => {
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     const win = {
       addEventListener: vi.fn((type: string, fn: (...args: unknown[]) => void) => {
@@ -233,15 +323,18 @@ describe('tour listeners cleanup', () => {
     const onEscape = vi.fn();
     const onReposition = vi.fn();
     const cleanup = attachTourListeners(win, { onEscape, onReposition });
-    expect(win.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+    expect(win.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function), true);
     expect(win.addEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
     expect(win.addEventListener).toHaveBeenCalledWith('scroll', expect.any(Function), true);
     const keydown = listeners.get('keydown')?.[0];
     const preventDefault = vi.fn();
-    keydown?.({ key: 'a', preventDefault });
+    const stopPropagation = vi.fn();
+    keydown?.({ key: 'a', preventDefault, stopPropagation });
     expect(onEscape).not.toHaveBeenCalled();
-    keydown?.({ key: 'Escape', preventDefault });
+    expect(stopPropagation).not.toHaveBeenCalled();
+    keydown?.({ key: 'Escape', preventDefault, stopPropagation });
     expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
     expect(onEscape).toHaveBeenCalledTimes(1);
     listeners.get('resize')?.[0]?.();
     listeners.get('scroll')?.[0]?.();
@@ -250,7 +343,7 @@ describe('tour listeners cleanup', () => {
     const resizeFn = listeners.get('resize')?.[0];
     const scrollFn = listeners.get('scroll')?.[0];
     cleanup();
-    expect(win.removeEventListener).toHaveBeenCalledWith('keydown', keydownFn);
+    expect(win.removeEventListener).toHaveBeenCalledWith('keydown', keydownFn, true);
     expect(win.removeEventListener).toHaveBeenCalledWith('resize', resizeFn);
     expect(win.removeEventListener).toHaveBeenCalledWith('scroll', scrollFn, true);
     expect(listeners.get('keydown')).toHaveLength(0);

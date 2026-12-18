@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, changePassword, completeOnboarding, login, logout, me } from './api/client';
 import type { AuthUser } from './api/types';
-import OnboardingTour from './components/OnboardingTour';
+import OnboardingTour, { type TourNav } from './components/OnboardingTour';
 import {
   changePasswordErrorMessage,
   loginErrorMessage,
@@ -90,6 +90,45 @@ export async function markOnboardingSeen(replay: boolean): Promise<void> {
   } catch {
     // 标记失败不阻塞关闭，下次登录再提示
   }
+}
+
+export type TourSnapshot = {
+  view: View;
+  createOpen: boolean;
+  createTab: CreateTab;
+};
+
+export type TourCloseResult = TourSnapshot & { markSeen: boolean };
+
+export function tourStepPatch(nav: TourNav): {
+  view: View;
+  createOpen: boolean;
+  createTab: CreateTab | null;
+} {
+  const view: View =
+    nav.view === 'detail'
+      ? nav.projectId !== undefined
+        ? { name: 'detail', projectId: nav.projectId }
+        : NAV_VIEWS.list
+      : NAV_VIEWS[nav.view];
+  return {
+    view,
+    createOpen: nav.create !== 'closed',
+    createTab: nav.create === 'closed' ? null : nav.create,
+  };
+}
+
+export function resolveTourClose(
+  snapshot: TourSnapshot | null,
+  reason: 'done' | 'skip',
+  replay: boolean,
+  fallbackView: View,
+): TourCloseResult {
+  const base = snapshot ?? { view: fallbackView, createOpen: false, createTab: 'single' as CreateTab };
+  if (reason === 'done') {
+    return { view: NAV_VIEWS.list, createOpen: false, createTab: base.createTab, markSeen: !replay };
+  }
+  return { ...base, markSeen: !replay };
 }
 
 export const SIDEBAR_STORAGE_KEY = 'pm-tracker.sidebar-collapsed';
@@ -570,6 +609,7 @@ export function ShellView({
       </div>
       {createOpen && (
         <CreateProjectDialog
+          key={createTab}
           initialTab={createTab}
           onClose={onCloseCreate}
           onChanged={bumpData}
@@ -601,6 +641,7 @@ export default function App() {
   const [tourOpen, setTourOpen] = useState(false);
   const [tourReplay, setTourReplay] = useState(false);
   const tourAutoShown = useRef(false);
+  const tourSnapshot = useRef<TourSnapshot | null>(null);
 
   function loadUser() {
     setScreen('loading');
@@ -632,9 +673,10 @@ export default function App() {
     if (tourOpen) return;
     if (!shouldAutoStartOnboarding(user, screen, view, tourAutoShown.current)) return;
     tourAutoShown.current = true;
+    tourSnapshot.current = { view, createOpen, createTab };
     setTourReplay(false);
     setTourOpen(true);
-  }, [screen, tourOpen, user, view]);
+  }, [createOpen, createTab, screen, tourOpen, user, view]);
 
   function handleLogin(username: string, password: string) {
     setError(null);
@@ -675,6 +717,7 @@ export default function App() {
     logout()
       .then(() => {
         tourAutoShown.current = false;
+        tourSnapshot.current = null;
         setTourOpen(false);
         setTourReplay(false);
         setUser(null);
@@ -691,31 +734,31 @@ export default function App() {
     if (name === 'home' || name === 'list' || name === 'gantt') setView(NAV_VIEWS[name]);
   }
 
-  function handleTourClose(_reason: 'done' | 'skip') {
+  function handleTourClose(reason: 'done' | 'skip') {
     const replay = tourReplay;
+    const result = resolveTourClose(tourSnapshot.current, reason, replay, view);
+    tourSnapshot.current = null;
     setTourOpen(false);
     setTourReplay(false);
-    if (replay) return;
+    setView(result.view);
+    setCreateOpen(result.createOpen);
+    setCreateTab(result.createTab);
+    if (!result.markSeen) return;
     setUser((prev) => (prev ? { ...prev, onboarding_completed: true } : prev));
     void markOnboardingSeen(false);
   }
 
   function handleReplayTour() {
-    setView(DEFAULT_VIEW);
+    tourSnapshot.current = { view, createOpen, createTab };
     setTourReplay(true);
     setTourOpen(true);
   }
 
-  function handleTourStepNavigate(step: number, projectId?: number) {
-    if (step >= 1 && step <= 4) {
-      setView(NAV_VIEWS.home);
-    } else if (step === 5 || step === 6) {
-      setView(NAV_VIEWS.list);
-    } else if (step === 7) {
-      if (projectId !== undefined) setView({ name: 'detail', projectId });
-    } else if (step === 8) {
-      setView(NAV_VIEWS.gantt);
-    }
+  function handleTourStepNavigate(nav: TourNav) {
+    const patch = tourStepPatch(nav);
+    setView(patch.view);
+    setCreateOpen(patch.createOpen);
+    if (patch.createTab) setCreateTab(patch.createTab);
   }
 
   if (screen === 'loading') {

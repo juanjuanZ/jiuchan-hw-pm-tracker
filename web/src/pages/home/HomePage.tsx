@@ -923,6 +923,7 @@ export default function HomePage({
             <div
               id="export-dd"
               className="dd"
+              data-tour="export-area"
               ref={ddRef}
               onBlur={(event) => {
                 const next = event.relatedTarget as Node | null;
@@ -990,6 +991,7 @@ export default function HomePage({
           </div>
         </div>
 
+        <div data-tour="home-overview">
         <HomeKpis kpis={overview?.kpis ?? null} loaded={overview !== null} />
 
         <CalendarHeat
@@ -1034,6 +1036,7 @@ export default function HomePage({
             onViewAll={onViewAll}
             onOpenProject={onOpenProject}
           />
+        </div>
         </div>
 
         <HomeListView
