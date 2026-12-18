@@ -1,0 +1,232 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, getProject, patchNode } from '../api/client';
+import type { ProjectDetail, ProjectNode, ProjectRow } from '../api/types';
+import {
+  GanttQuickPanel,
+  GanttRows,
+  applySavedGanttProject,
+  ganttNodeEditForm,
+  saveGanttNodeEdit,
+} from './GanttPage';
+import { gtView, initGanttUi, toGanttProject } from './gantt/logic';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return { ...actual, patchNode: vi.fn(), getProject: vi.fn() };
+});
+
+const mockedPatchNode = vi.mocked(patchNode);
+const mockedGetProject = vi.mocked(getProject);
+
+beforeEach(() => {
+  mockedPatchNode.mockReset();
+  mockedGetProject.mockReset();
+});
+
+function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
+  return {
+    id: 1,
+    project_no: 'DEMO-001',
+    name: '示例项目',
+    model: 'M-1',
+    status: '进行中',
+    owner: '王工',
+    owner_role: '产品经理',
+    plan_start_date: '2026-12-01',
+    plan_finish_date: '2026-12-31',
+    actual_finish_date: null,
+    risk_note: '',
+    next_follow_up: null,
+    current_stage: 'EVT',
+    progress_pct: 40,
+    lagging_nodes: 1,
+    node_count: 1,
+    phase_progress: {
+      立项: { completed: 3, applicable: 3 },
+      EVT: { completed: 0, applicable: 17 },
+      DVT: { completed: 0, applicable: 8 },
+    },
+    is_lagging: false,
+    is_overdue: false,
+    is_due_soon: false,
+    created_at: '2026-12-01T08:00:00',
+    updated_at: '2026-12-02T09:30:00',
+    ...overrides,
+  };
+}
+
+function projectNode(overrides: Partial<ProjectNode> = {}): ProjectNode {
+  return {
+    node_no: 4,
+    name: '结构设计',
+    phase: 'EVT',
+    owner_role: '结构工程师',
+    owner_name: '李工',
+    status: '进行中',
+    plan_start_date: '2026-12-01',
+    plan_date: '2026-12-22',
+    actual_date: null,
+    node_progress: 35,
+    ...overrides,
+  };
+}
+
+function detailWith(node: ProjectNode, row = projectRow()): ProjectDetail {
+  return { project: row, nodes: [node], status_logs: [] };
+}
+
+describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
+  it('ganttNodeEditForm 按当前节点身份与字段生成编辑表单', () => {
+    const node = {
+      seq: 4,
+      name: '结构设计',
+      phase: 'EVT' as const,
+      owner: '李工',
+      ownerRole: '结构工程师',
+      status: '进行中' as const,
+      plan: '2026-12-22',
+      actual: '',
+      pstart: '2026-12-01',
+      nodeProgress: 35,
+    };
+    expect(ganttNodeEditForm(node)).toEqual({
+      status: '进行中',
+      owner_name: '李工',
+      owner_role: '结构工程师',
+      node_progress: '35',
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-22',
+      actual_date: '',
+    });
+  });
+
+  it('保存调用 patchNode 并拉取最新详情，返回映射后的项目；面板、左表与条立即反映新值', async () => {
+    const form = {
+      ...ganttNodeEditForm({
+        seq: 4,
+        name: '结构设计',
+        phase: 'EVT',
+        owner: '李工',
+        ownerRole: '结构工程师',
+        status: '进行中',
+        plan: '2026-12-22',
+        actual: '',
+        pstart: '2026-12-01',
+        nodeProgress: 35,
+      }),
+      status: '已完成' as const,
+      node_progress: '100',
+      actual_date: '2026-12-18',
+    };
+    const updatedRow = projectRow({ progress_pct: 60, lagging_nodes: 0, current_stage: 'DVT' });
+    const updatedNode = projectNode({
+      status: '已完成',
+      owner_role: '测试工程师',
+      owner_name: '赵工',
+      node_progress: 100,
+      actual_date: '2026-12-18',
+    });
+    mockedPatchNode.mockResolvedValue(updatedNode);
+    mockedGetProject.mockResolvedValue(detailWith(updatedNode, updatedRow));
+
+    const result = await saveGanttNodeEdit(1, 4, form);
+
+    expect(mockedPatchNode).toHaveBeenCalledWith(1, 4, {
+      status: '已完成',
+      owner_name: '李工',
+      owner_role: '结构工程师',
+      node_progress: 100,
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-22',
+      actual_date: '2026-12-18',
+    });
+    expect(mockedGetProject).toHaveBeenCalledWith(1);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const before = toGanttProject(projectRow(), [projectNode()]);
+    const projects = applySavedGanttProject([before], result.project);
+    expect(projects[0].lag).toBe(0);
+    expect(projects[0].progressPct).toBe(60);
+    expect(projects[0].nodes[0]).toMatchObject({
+      seq: 4,
+      status: '已完成',
+      owner: '赵工',
+      ownerRole: '测试工程师',
+      nodeProgress: 100,
+      actual: '2026-12-18',
+    });
+
+    const rowsHtml = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true }}
+        hideDone={false}
+        today="2026-12-18"
+        V={gtView('month', '2026-12-01')}
+        closedGroups={{}}
+        selection={{ kind: 'node', projectId: 1, seq: 4 }}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rowsHtml).toContain('赵工');
+    expect(rowsHtml).toContain('2026-12-18');
+    expect(rowsHtml).toContain('已完成');
+    expect(rowsHtml).toContain('gt-nrow is-sel');
+    expect(rowsHtml).toContain('gt-nbar is-done is-sel');
+
+    const panelTree = GanttQuickPanel({
+      projects,
+      selection: { kind: 'node', projectId: 1, seq: 4 },
+      onOpenProject: () => undefined,
+      onEditNode: () => undefined,
+      onToggle: () => undefined,
+    });
+    const collect = (node: unknown, out: { props?: Record<string, any> }[] = []) => {
+      if (Array.isArray(node)) {
+        node.forEach((n) => collect(n, out));
+      } else if (node && typeof node === 'object' && 'props' in node) {
+        const el = node as { props?: Record<string, any> };
+        out.push(el);
+        collect(el.props?.children, out);
+      }
+      return out;
+    };
+    const textOf = (node: unknown): string => {
+      if (node === null || node === undefined || typeof node === 'boolean') return '';
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(textOf).join('');
+      if (typeof node === 'object' && 'props' in node) {
+        return textOf((node as { props?: { children?: unknown } }).props?.children);
+      }
+      return '';
+    };
+    const els = collect(panelTree);
+    expect(textOf(els.find((e) => e.props?.className === 'gt-qp-sub'))).toBe(
+      '#4 结构设计 · EVT · 测试工程师',
+    );
+    const dds = els
+      .filter((e) => (e as { type?: unknown }).type === 'dd')
+      .map((e) => textOf(e));
+    expect(dds).toEqual(['已完成', '赵工 · 测试工程师', '100%', '2026-12-01', '2026-12-22', '2026-12-18']);
+    const panelHtml = renderToStaticMarkup(panelTree);
+    expect(panelHtml).toContain('示例项目');
+  });
+
+  it('保存失败返回错误文案且不刷新项目', async () => {
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    const result = await saveGanttNodeEdit(1, 4, {
+      status: '进行中',
+      owner_name: '李工',
+      owner_role: '结构工程师',
+      node_progress: '35',
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-22',
+      actual_date: '',
+    });
+    expect(result).toEqual({ ok: false, error: '项目已停止，不能再修改' });
+    expect(mockedGetProject).not.toHaveBeenCalled();
+  });
+});
