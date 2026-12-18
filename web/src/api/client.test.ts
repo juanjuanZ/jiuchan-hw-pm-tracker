@@ -12,7 +12,6 @@ import {
   logout,
   me,
   patchNode,
-  patchNodeOwner,
   patchProject,
 } from './client';
 import type { ProjectDetail, ProjectNode, ProjectRow, ReportSummary } from './types';
@@ -439,48 +438,6 @@ describe('patchProject', () => {
       status: 422,
       body,
       message: '项目名称不能为空',
-    });
-  });
-});
-
-describe('patchNodeOwner', () => {
-  it('PATCHes /tracker/api/projects/{id}/nodes/{nodeNo} with owner_name and parses node', async () => {
-    const mock = stubFetch();
-    const node: ProjectNode = {
-      node_no: 7,
-      name: '设计图纸',
-      phase: 'EVT',
-      owner_role: '结构',
-      owner_name: '张三',
-      status: '未开始',
-      plan_start_date: null,
-      plan_date: null,
-      actual_date: null,
-      node_progress: null,
-    };
-    mock.mockResolvedValue(jsonResponse(node));
-
-    await expect(patchNodeOwner(5, 7, '张三')).resolves.toEqual(node);
-
-    const [url, init] = mock.mock.calls[0];
-    expect(url).toBe('/tracker/api/projects/5/nodes/7');
-    expect(init?.method).toBe('PATCH');
-    expect(init?.credentials).toBe('same-origin');
-    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
-    expect(JSON.parse(init?.body as string)).toEqual({ owner_name: '张三' });
-  });
-
-  it('throws ApiError for 409 project_stopped', async () => {
-    const mock = stubFetch();
-    mock.mockResolvedValue(jsonResponse({ detail: 'project_stopped' }, 409));
-
-    const error = await patchNodeOwner(5, 7, '张三').catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({
-      status: 409,
-      body: { detail: 'project_stopped' },
-      message: 'project_stopped',
     });
   });
 });

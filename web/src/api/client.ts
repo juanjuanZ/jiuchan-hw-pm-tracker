@@ -181,14 +181,6 @@ export function patchNode(
   );
 }
 
-export function patchNodeOwner(
-  projectId: number,
-  nodeNo: number,
-  ownerName: string,
-): Promise<ProjectNode> {
-  return patchNode(projectId, nodeNo, { owner_name: ownerName });
-}
-
 export function getHomeOverview(): Promise<HomeOverview> {
   return request<HomeOverview>('/api/home/overview');
 }
