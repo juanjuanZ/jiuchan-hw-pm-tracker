@@ -14,10 +14,41 @@ export type ChangePasswordRequest = {
   new_password: string;
 };
 
+export type Role = 'admin' | 'member';
+
 export type AuthUser = {
+  id: number;
   username: string;
+  display_name: string;
+  job_role: string;
+  role: Role;
   must_change_password: boolean;
   onboarding_completed: boolean;
+};
+
+export type Account = {
+  id: number;
+  username: string;
+  display_name: string;
+  job_role: string;
+  role: Role;
+  is_active: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+};
+
+export type AccountCreate = {
+  username: string;
+  display_name: string;
+  job_role: string;
+  role: Role;
+};
+
+export type AccountPatch = {
+  display_name?: string;
+  job_role?: string;
+  role?: Role;
+  is_active?: boolean;
 };
 
 export type LogoutResponse = {
@@ -74,6 +105,7 @@ export type ProjectRow = {
   status: ProjectStatus;
   owner: string;
   owner_role: string;
+  owner_account_id: number | null;
   plan_start_date: string | null;
   plan_finish_date: string | null;
   actual_finish_date: string | null;
@@ -97,6 +129,8 @@ export type ProjectNode = {
   phase: Phase;
   owner_role: string;
   owner_name: string;
+  owner_account_id: number | null;
+  updated_by: string | null;
   status: NodeStatus;
   plan_start_date: string | null;
   plan_date: string | null;
@@ -122,6 +156,7 @@ export type ProjectPatch = {
   name?: string;
   owner?: string | null;
   owner_role?: string;
+  owner_account_id?: number | null;
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
@@ -136,6 +171,7 @@ export type ProjectCreate = {
   model?: string;
   owner?: string;
   owner_role?: string;
+  owner_account_id?: number | null;
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
@@ -152,6 +188,7 @@ export type DeleteResult = {
 export type NodePatch = {
   owner_name?: string | null;
   owner_role?: string;
+  owner_account_id?: number | null;
   status?: NodeStatus;
   node_progress?: number | null;
   plan_start_date?: string | null;

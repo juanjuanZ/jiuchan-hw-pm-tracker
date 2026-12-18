@@ -31,6 +31,19 @@ class Admin(Base):
     onboarding_completed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("0")
     )
+    display_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    job_role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="产品经理", server_default="产品经理"
+    )
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="member", server_default="member"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("1")
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
@@ -56,6 +69,9 @@ class Project(Base):
     actual_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     risk_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_follow_up: Mapped[date | None] = mapped_column(Date, nullable=True)
+    owner_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("admin.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
@@ -83,6 +99,10 @@ class ProjectNode(Base):
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     node_progress: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("admin.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class StatusLog(Base):
@@ -107,4 +127,17 @@ class AuthSession(Base):
         ForeignKey("admin.id", ondelete="CASCADE"), nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class AccountLog(Base):
+    __tablename__ = "account_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("admin.id"), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[int] = mapped_column(ForeignKey("admin.id"), nullable=False)
+    target_username: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    detail: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

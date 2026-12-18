@@ -26,10 +26,10 @@ def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
     return ready_client.post("/api/projects", json=payload)
 
 
-def test_health_reports_version_0_11_0(ready_client):
+def test_health_reports_version_0_12_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.11.1"
+    assert resp.json()["version"] == "0.12.0"
 
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):
@@ -56,6 +56,8 @@ def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, setti
             "phase": template.phase,
             "owner_role": template.role,
             "owner_name": "",
+            "owner_account_id": None,
+            "updated_by": None,
             "status": "未开始",
             "plan_start_date": None,
             "plan_date": None,

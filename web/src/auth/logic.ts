@@ -1,5 +1,5 @@
 import { ApiError } from '../api/client';
-import type { AuthUser } from '../api/types';
+import type { AuthUser, Role } from '../api/types';
 
 export type AuthScreen = 'login' | 'change-password' | 'shell';
 
@@ -8,8 +8,21 @@ export function resolveAuthScreen(user: AuthUser | null): AuthScreen {
   return user.must_change_password ? 'change-password' : 'shell';
 }
 
+export const ROLE_LABELS: Record<Role, string> = { admin: '管理员', member: '成员' };
+
+export function roleLabel(role: Role): string {
+  return ROLE_LABELS[role] ?? role;
+}
+
+export function isAdmin(user: AuthUser | null): boolean {
+  return user?.role === 'admin';
+}
+
 export function loginErrorMessage(err: unknown): string {
-  if (err instanceof ApiError && err.status === 401) return '账号或密码不正确';
+  const detail = errorDetail(err);
+  if (detail === 'account_disabled') return '账号已停用，请联系管理员';
+  if (detail === 'invalid_credentials') return '用户名或口令错误';
+  if (err instanceof ApiError && err.status === 401) return '用户名或口令错误';
   return '登录失败，请重试';
 }
 

@@ -518,7 +518,11 @@ def _project_unchanged(
 
 
 def apply_import(
-    db: Session, projects: list[ParsedProject], *, now: datetime | None = None
+    db: Session,
+    projects: list[ParsedProject],
+    actor: str = "admin",
+    *,
+    now: datetime | None = None,
 ) -> ImportResult:
     now = now or utcnow()
     result = ImportResult()
@@ -537,6 +541,7 @@ def apply_import(
                     name=parsed.name,
                     owner=parsed.owner,
                     owner_role="产品经理",
+                    owner_account_id=None,
                     status=parsed.status,
                     plan_finish_date=None,
                     actual_finish_date=None,
@@ -556,6 +561,7 @@ def apply_import(
                             name=template.name,
                             owner_role=template.role,
                             owner_name=node.owner_name,
+                            owner_account_id=None,
                             status=node.status,
                             plan_date=node.plan_date,
                             actual_date=node.actual_date,
@@ -575,6 +581,7 @@ def apply_import(
             old_status = project.status
             project.name = parsed.name
             project.owner = parsed.owner
+            project.owner_account_id = None
             project.status = parsed.status
             project.updated_at = now
             for node in parsed.nodes:
@@ -587,6 +594,7 @@ def apply_import(
                         name=template.name,
                         owner_role=template.role,
                         owner_name=node.owner_name,
+                        owner_account_id=None,
                     )
                     db.add(row)
                 row.name = template.name
@@ -594,6 +602,7 @@ def apply_import(
                     row.owner_role = template.role
                 if template.role in ROLE_OWNER_COLUMNS:
                     row.owner_name = node.owner_name
+                row.owner_account_id = None
                 row.status = node.status
                 row.plan_date = node.plan_date
                 row.actual_date = node.actual_date
@@ -603,7 +612,7 @@ def apply_import(
                         project_id=project.id,
                         old_status=old_status,
                         new_status=parsed.status,
-                        operator="导入",
+                        operator=f"导入（{actor}）",
                         created_at=now,
                     )
                 )

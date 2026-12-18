@@ -466,7 +466,7 @@ def test_update_overwrites_sheet_fields_preserves_ui_fields_and_logs_status(
     assert log["project_no"] == "DEMO-001"
     assert log["old_status"] == "进行中"
     assert log["new_status"] == "已完成"
-    assert log["operator"] == "导入"
+    assert log["operator"] == "导入（admin）"
 
 
 def test_update_without_status_change_writes_no_status_log(settings, ready_client):

@@ -286,9 +286,25 @@
 
 .nodes-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 0 0 12px;
+}
+
+.only-mine-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.only-mine-toggle input {
+  margin: 0;
 }
 
 .node-group {
@@ -331,7 +347,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.node-table-wrap {
+  overflow-x: auto;
+}
+
 .node-table {
+  min-width: 1050px;
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;

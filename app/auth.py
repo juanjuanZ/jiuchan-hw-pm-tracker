@@ -81,11 +81,31 @@ def create_admin(db: Session, username: str = ADMIN_USERNAME) -> str:
             username=username,
             password_hash=hash_password(password),
             must_change_password=True,
+            display_name=username,
+            job_role="产品经理",
+            role="admin",
+            is_active=True,
             updated_at=utcnow(),
         )
     )
     db.commit()
     return password
+
+
+def actor_label(account: Admin) -> str:
+    return (account.display_name or "").strip() or account.username
+
+
+def auth_user_payload(admin: Admin) -> dict:
+    return {
+        "id": admin.id,
+        "username": admin.username,
+        "display_name": admin.display_name,
+        "job_role": admin.job_role,
+        "role": admin.role,
+        "must_change_password": admin.must_change_password,
+        "onboarding_completed": admin.onboarding_completed,
+    }
 
 
 def reset_admin_password(db: Session, admin: Admin) -> str:
@@ -133,7 +153,7 @@ def get_current_auth(
         db.commit()
         raise HTTPException(status_code=401, detail="not_authenticated")
     admin = db.get(Admin, session.admin_id)
-    if admin is None:
+    if admin is None or not admin.is_active:
         raise HTTPException(status_code=401, detail="not_authenticated")
     return AuthContext(admin=admin, session=session)
 
@@ -141,4 +161,10 @@ def get_current_auth(
 def require_active_auth(auth: AuthContext = Depends(get_current_auth)) -> AuthContext:
     if auth.admin.must_change_password:
         raise HTTPException(status_code=403, detail="password_change_required")
+    return auth
+
+
+def require_admin(auth: AuthContext = Depends(require_active_auth)) -> AuthContext:
+    if auth.admin.role != "admin":
+        raise HTTPException(status_code=403, detail="admin_required")
     return auth

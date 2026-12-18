@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getProject, patchNode } from '../api/client';
-import type { ProjectDetail, ProjectNode } from '../api/types';
+import type { AuthUser, ProjectDetail, ProjectNode } from '../api/types';
 import ProjectDetailPage, {
   AutoStrip,
   NODE_PLAN_LABEL,
@@ -20,6 +20,8 @@ import ProjectDetailPage, {
   draftDiffers,
   draftFromProject,
   editableProjectFields,
+  filterOnlyMineGroups,
+  MEMBER_PROJECT_FIELDS,
   filterNodeGroups,
   formatLogTime,
   friendlyDetailError,
@@ -64,6 +66,7 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     status: '进行中',
     owner: '张三',
     owner_role: '产品经理',
+    owner_account_id: null,
     plan_start_date: '2026-12-01',
     plan_finish_date: '2026-12-31',
     actual_finish_date: null,
@@ -94,6 +97,8 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
     phase,
     owner_role: '产品经理',
     owner_name: ownerName,
+    owner_account_id: null,
+    updated_by: null,
     status: '未开始',
     plan_start_date: null,
     plan_date: null,
@@ -442,6 +447,7 @@ describe('node edit form and patch', () => {
     status: '进行中',
     owner_name: ' 张三 ',
     owner_role: '产品经理',
+    owner_account_id: null,
     node_progress: '40',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
@@ -461,6 +467,7 @@ describe('node edit form and patch', () => {
       status: '进行中',
       owner_name: '张三',
       owner_role: '产品经理',
+      owner_account_id: null,
       node_progress: '40',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
@@ -499,6 +506,7 @@ describe('node edit form and patch', () => {
         status: '进行中',
         owner_name: '张三',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: 40,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -511,6 +519,7 @@ describe('node edit form and patch', () => {
         status: '已完成',
         owner_name: '   ',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: '15',
         plan_start_date: '',
         plan_date: '',
@@ -521,6 +530,7 @@ describe('node edit form and patch', () => {
         status: '已完成',
         owner_name: '',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: 100,
         plan_start_date: null,
         plan_date: null,
@@ -539,6 +549,7 @@ describe('node edit form and patch', () => {
         status: '不适用',
         owner_name: '张三',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: null,
         plan_start_date: null,
         plan_date: '2026-12-10',
@@ -550,6 +561,7 @@ describe('node edit form and patch', () => {
         status: '进行中',
         owner_name: '张三',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: null,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -586,6 +598,7 @@ describe('node edit form and patch', () => {
       status: '进行中',
       owner_name: '张三',
       owner_role: '产品经理',
+      owner_account_id: null,
       node_progress: 0,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
@@ -595,6 +608,7 @@ describe('node edit form and patch', () => {
       status: '进行中',
       owner_name: '张三',
       owner_role: '产品经理',
+      owner_account_id: null,
       node_progress: 100,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
@@ -635,6 +649,7 @@ describe('submitNodeEdit', () => {
     status: '进行中',
     owner_name: ' 张三 ',
     owner_role: '产品经理',
+    owner_account_id: null,
     node_progress: '40',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
@@ -667,6 +682,7 @@ describe('submitNodeEdit', () => {
       status: '进行中',
       owner_name: '张三',
       owner_role: '产品经理',
+      owner_account_id: null,
       node_progress: 40,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
@@ -713,6 +729,7 @@ function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {
         status: '进行中',
         owner_name: '张三',
         owner_role: node.owner_role,
+        owner_account_id: null,
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -735,6 +752,7 @@ describe('NodeEditDialog', () => {
         status: '进行中',
         owner_name: '张三',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -748,6 +766,7 @@ describe('NodeEditDialog', () => {
     expect(html).toContain('id="node-edit-title">编辑节点</h2>');
     for (const label of [
       '状态',
+      '负责人账号',
       '节点负责人',
       '岗位',
       '节点进度%',
@@ -757,7 +776,7 @@ describe('NodeEditDialog', () => {
     ]) {
       expect(html).toContain(`>${label}</label>`);
     }
-    expect(html.match(/<label /g)?.length).toBe(7);
+    expect(html.match(/<label /g)?.length).toBe(8);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');
@@ -791,6 +810,7 @@ describe('NodeEditDialog', () => {
         status: '进行中',
         owner_name: '张三',
         owner_role: '测试',
+        owner_account_id: null,
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -806,6 +826,7 @@ describe('NodeEditDialog', () => {
         status: '进行中',
         owner_name: '张三',
         owner_role: '',
+        owner_account_id: null,
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
@@ -821,6 +842,7 @@ describe('NodeEditDialog', () => {
         status: '已完成',
         owner_name: '',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: '40',
         plan_start_date: '',
         plan_date: '',
@@ -835,6 +857,7 @@ describe('NodeEditDialog', () => {
         status: '不适用',
         owner_name: '',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: '',
         plan_start_date: '',
         plan_date: '',
@@ -854,6 +877,7 @@ describe('NodeEditDialog', () => {
       status: '进行中',
       owner_name: '张三',
       owner_role: '产品经理',
+      owner_account_id: null,
       node_progress: '40',
       plan_start_date: '',
       plan_date: '',
@@ -888,6 +912,7 @@ describe('NodeEditDialog', () => {
           status: '进行中',
           owner_name: '',
           owner_role: '产品经理',
+          owner_account_id: null,
           node_progress: '',
           plan_start_date: '',
           plan_date: '',
@@ -961,6 +986,7 @@ describe('NodeEditDialog', () => {
         status: '进行中',
         owner_name: '',
         owner_role: '产品经理',
+        owner_account_id: null,
         node_progress: '',
         plan_start_date: '',
         plan_date: '',
@@ -1006,7 +1032,10 @@ function tableRows(
 ): TreeEl[] {
   const root = NodeTable(tableProps({ onEdit, stopped, ...(groups ? { groups } : {}) })) as unknown as TreeEl;
   const section = (root.props.children as TreeEl[])[0];
-  const table = (section.props.children as TreeEl[]).find((child) => child.type === 'table')!;
+  const wrap = (section.props.children as TreeEl[]).find(
+    (child) => child.props.className === 'node-table-wrap',
+  )!;
+  const table = wrap.props.children as TreeEl;
   const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
   const rows = tbody.props.children;
   return (Array.isArray(rows) ? rows : [rows]) as TreeEl[];
@@ -1025,6 +1054,7 @@ describe('NodeTable', () => {
     expect(html).not.toContain('<select');
     expect(html.match(/<button/g)?.length).toBe(1);
     expect(html).toContain('>编辑</button>');
+    expect(html).toContain('class="node-table-wrap"');
     expect(html).toContain('node-row is-clickable');
   });
 
@@ -1070,7 +1100,10 @@ describe('NodeTable', () => {
       tableProps({ groups: groupNodesByPhase([completed, na]), onEdit }),
     ) as unknown as TreeEl;
     const section = (root.props.children as TreeEl[])[0];
-    const table = (section.props.children as TreeEl[]).find((child) => child.type === 'table')!;
+    const wrap = (section.props.children as TreeEl[]).find(
+      (child) => child.props.className === 'node-table-wrap',
+    )!;
+    const table = wrap.props.children as TreeEl;
     const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
     const rows = tbody.props.children as TreeEl[];
     rows[0].props.onClick();
@@ -1216,5 +1249,189 @@ describe('auto-strip phase filter', () => {
     expect(onEdit).toHaveBeenLastCalledWith(realNode(8));
     const html8 = dialogHtml({ node: onEdit.mock.calls[1][0] });
     expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构</p>');
+  });
+});
+
+
+const memberUser: AuthUser = {
+  id: 2,
+  username: 'alice',
+  display_name: '爱丽丝',
+  job_role: '产品经理',
+  role: 'member',
+  must_change_password: false,
+  onboarding_completed: true,
+};
+
+describe('owner account payloads', () => {
+  it('submits owner_account_id plus snapshot when selecting an account', () => {
+    const project = projectRow({ owner: '爱丽丝', owner_role: '产品经理', owner_account_id: null });
+    const draft = {
+      ...draftFromProject(project),
+      owner_account_id: 2,
+      owner: '爱丽丝',
+      owner_role: '产品经理',
+    };
+    expect(buildDraftPatch(project, draft)).toEqual({
+      patch: { owner_account_id: 2, owner: '爱丽丝', owner_role: '产品经理' },
+    });
+  });
+
+  it('submits nullable owner_account_id and manual text/role when switching to manual', () => {
+    const project = projectRow({ owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 });
+    const draft = {
+      ...draftFromProject(project),
+      owner_account_id: null,
+      owner: '外部人员',
+      owner_role: '测试',
+    };
+    expect(buildDraftPatch(project, draft)).toEqual({
+      patch: { owner: '外部人员', owner_role: '测试', owner_account_id: null },
+    });
+  });
+
+  it('filters member project patches to allowed fields and excludes owner changes', () => {
+    const project = projectRow({ owner: '外部人员', owner_role: '产品经理', owner_account_id: null });
+    const draft = {
+      ...draftFromProject(project),
+      name: '改名',
+      risk_note: '新风险',
+      plan_start_date: '2026-12-05',
+      owner_account_id: 2,
+      owner: '爱丽丝',
+      owner_role: '测试',
+    };
+    expect(
+      buildDraftPatch(project, draft, {
+        allowedFields: MEMBER_PROJECT_FIELDS,
+        allowOwnerAccount: false,
+      }),
+    ).toEqual({
+      patch: { risk_note: '新风险', plan_start_date: '2026-12-05' },
+    });
+  });
+
+  it('member node patch omits owner fields while admin patch includes snapshot', () => {
+    const form: NodeEditForm = {
+      status: '进行中',
+      owner_name: '爱丽丝',
+      owner_role: '测试',
+      owner_account_id: 2,
+      node_progress: '55',
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: '2026-12-08',
+    };
+    expect(buildNodePatch(form, { member: true })).toEqual({
+      patch: {
+        status: '进行中',
+        node_progress: 55,
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: '2026-12-08',
+      },
+    });
+    expect(buildNodePatch(form)).toEqual({
+      patch: {
+        status: '进行中',
+        node_progress: 55,
+        plan_start_date: '2026-12-01',
+        plan_date: '2026-12-10',
+        actual_date: '2026-12-08',
+        owner_name: '爱丽丝',
+        owner_role: '测试',
+        owner_account_id: 2,
+      },
+    });
+  });
+});
+
+describe('filterOnlyMineGroups', () => {
+  it('keeps only nodes owned by the current account and drops empty phases', () => {
+    const mine = { ...node(4, 'EVT'), owner_account_id: 2 };
+    const other = { ...node(5, 'EVT'), owner_account_id: 3 };
+    const li = { ...node(1, '立项'), owner_account_id: 2 };
+    const groups = groupNodesByPhase([mine, other, li]);
+    expect(filterOnlyMineGroups(groups, 2)).toEqual([
+      { phase: '立项', nodes: [li] },
+      { phase: 'EVT', nodes: [mine] },
+    ]);
+    expect(filterOnlyMineGroups(groups, 99)).toEqual([]);
+    expect(filterOnlyMineGroups(groups, null)).toEqual([]);
+  });
+});
+
+describe('member node editing UI', () => {
+  it('member dialog disables owner account, owner text and role fields', () => {
+    const html = dialogHtml({
+      node: realNode(4),
+      user: memberUser,
+      accounts: [
+        {
+          id: 2,
+          username: 'alice',
+          display_name: '爱丽丝',
+          job_role: '产品经理',
+          role: 'member',
+          is_active: true,
+          must_change_password: false,
+          last_login_at: null,
+        },
+      ],
+    });
+    expect(html).not.toContain('n-edit-owner-account');
+    expect(html).toMatch(/id="n-edit-owner"[^>]*disabled=""/);
+    expect(html).toMatch(/id="n-edit-role"[^>]*disabled=""/);
+    expect(html).toContain('<option value="进行中" selected="">进行中</option>');
+    expect(html).not.toMatch(/id="n-edit-status"[^>]*disabled=""/);
+  });
+
+  it('admin dialog renders owner account select from active accounts', () => {
+    const html = dialogHtml({
+      user: { ...memberUser, id: 1, role: 'admin' },
+      accounts: [
+        {
+          id: 2,
+          username: 'alice',
+          display_name: '爱丽丝',
+          job_role: '产品经理',
+          role: 'member',
+          is_active: true,
+          must_change_password: false,
+          last_login_at: null,
+        },
+      ],
+    });
+    expect(html).toContain('n-edit-owner-account');
+    expect(html).toContain('爱丽丝 · 产品经理');
+    expect(html).toContain('手填其他人员');
+  });
+
+  it('NodeTable disables edit for nodes not owned by the member', () => {
+    const own = { ...node(4, 'EVT'), owner_account_id: 2 };
+    const other = { ...node(5, 'EVT'), owner_account_id: 3 };
+    const onEdit = vi.fn();
+    const root = NodeTable(
+      tableProps({
+        groups: groupNodesByPhase([own, other]),
+        onEdit,
+        canEditNode: (n) => n.owner_account_id === 2,
+      }),
+    ) as unknown as TreeEl;
+    const section = (root.props.children as TreeEl[])[0];
+    const wrap = (section.props.children as TreeEl[]).find(
+      (child) => child.props.className === 'node-table-wrap',
+    )!;
+    const table = wrap.props.children as TreeEl;
+    const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
+    const rows = tbody.props.children as TreeEl[];
+    expect(rows[0].props.className).toBe('node-row is-clickable');
+    expect(rows[1].props.className).toBe('node-row');
+    expect(rows[1].props.onClick).toBeUndefined();
+    const otherButton = (rows[1].props.children as TreeEl[])[8].props.children as TreeEl;
+    expect(otherButton.props.disabled).toBe(true);
+    expect(otherButton.props.onClick).toBeUndefined();
+    rows[0].props.onClick();
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 4 }));
   });
 });

@@ -30,6 +30,7 @@ export type GanttNode = {
   phase: Phase;
   owner: string;
   ownerRole: string;
+  ownerAccountId: number | null;
   status: NodeStatus;
   plan: string;
   actual: string;
@@ -95,6 +96,7 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     phase: node.phase,
     owner: (node.owner_name ?? '').trim(),
     ownerRole: node.owner_role,
+    ownerAccountId: node.owner_account_id ?? null,
     status: node.status,
     plan: node.plan_date ?? '',
     actual: node.actual_date ?? '',

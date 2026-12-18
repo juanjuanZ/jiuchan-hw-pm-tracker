@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, changePassword, completeOnboarding, login, logout, me } from './api/client';
-import type { AuthUser } from './api/types';
+import {
+  ApiError,
+  apiErrorMessage,
+  changePassword,
+  completeOnboarding,
+  listAccounts,
+  login,
+  logout,
+  me,
+} from './api/client';
+import type { Account, AuthUser } from './api/types';
 import OnboardingTour, { type TourNav } from './components/OnboardingTour';
 import {
   changePasswordErrorMessage,
+  isAdmin,
   loginErrorMessage,
   resolveAuthScreen,
+  roleLabel,
   validatePasswordChange,
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
+import AccountsPage from './pages/AccountsPage';
 import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { type CreateTab } from './pages/CreateProjectDialog';
 import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
@@ -20,11 +32,12 @@ export type View =
   | { name: 'list' }
   | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' }
   | { name: 'gantt' }
-  | { name: 'stats' };
+  | { name: 'stats' }
+  | { name: 'accounts' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'home' | 'list' | 'gantt' | 'stats';
+type NavName = 'home' | 'list' | 'gantt' | 'stats' | 'accounts';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'home', label: '首页' },
@@ -38,6 +51,7 @@ const NAV_VIEWS: Record<NavName, View> = {
   list: { name: 'list' },
   gantt: { name: 'gantt' },
   stats: { name: 'stats' },
+  accounts: { name: 'accounts' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
@@ -46,6 +60,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   detail: '项目详情',
   gantt: '甘特图',
   stats: '统计',
+  accounts: '账号管理',
 };
 
 export const DEFAULT_VIEW: View = { name: 'home' };
@@ -60,7 +75,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.11.1';
+export const APP_VERSION = '0.12.0';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };
@@ -156,6 +171,7 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
 
 export function activeNav(view: View): NavName {
   if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
+  if (view.name === 'accounts') return 'accounts';
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
   if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
   return 'list';
@@ -202,6 +218,25 @@ function NavIcon({ name }: { name: NavName }) {
         <path d="M10 20V4" />
         <path d="M16 20v-8" />
         <path d="M2 20h20" />
+      </svg>
+    );
+  }
+  if (name === 'accounts') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       </svg>
     );
   }
@@ -454,6 +489,10 @@ export function ShellView({
   createTab,
   loggingOut,
   logoutError,
+  accounts = [],
+  accountsError = null,
+  onRetryAccounts,
+  onAccountsChanged,
   onNavigate,
   onOpenCreate,
   onCloseCreate,
@@ -468,6 +507,10 @@ export function ShellView({
   createTab: CreateTab;
   loggingOut: boolean;
   logoutError: string | null;
+  accounts?: Account[];
+  accountsError?: string | null;
+  onRetryAccounts?: () => void;
+  onAccountsChanged?: () => void;
   onNavigate: (name: NavName) => void;
   onOpenCreate: (tab: CreateTab) => void;
   onCloseCreate: () => void;
@@ -477,10 +520,17 @@ export function ShellView({
   onReplayTour?: () => void;
 }) {
   const active = activeNav(view);
+  const admin = isAdmin(user);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [dataRefresh, setDataRefresh] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [pwdCurrent, setPwdCurrent] = useState('');
+  const [pwdNext, setPwdNext] = useState('');
+  const [pwdConfirm, setPwdConfirm] = useState('');
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [pwdSaving, setPwdSaving] = useState(false);
 
   useEffect(() => {
     document.body.classList.add('has-shell');
@@ -507,11 +557,52 @@ export function ShellView({
   const bumpData = () => setDataRefresh((n) => n + 1);
   const listProps = {
     onOpenProject,
-    onCreateProject: () => onOpenCreate('single'),
-    onOpenCreateImport: () => onOpenCreate('import'),
+    onCreateProject: admin ? () => onOpenCreate('single') : undefined,
+    onOpenCreateImport: admin ? () => onOpenCreate('import') : undefined,
     onChanged: bumpData,
     refreshKey: dataRefresh,
+    canManage: admin,
   };
+
+  function openPwdDialog() {
+    setPwdCurrent('');
+    setPwdNext('');
+    setPwdConfirm('');
+    setPwdError(null);
+    setPwdOpen(true);
+  }
+
+  function closePwdDialog() {
+    if (pwdSaving) return;
+    setPwdOpen(false);
+    setPwdError(null);
+  }
+
+  function submitPwd(e: FormEvent) {
+    e.preventDefault();
+    if (pwdSaving) return;
+    const validation = validatePasswordChange({
+      current: pwdCurrent,
+      next: pwdNext,
+      confirm: pwdConfirm,
+    });
+    if (validation) {
+      setPwdError(validation);
+      return;
+    }
+    setPwdError(null);
+    setPwdSaving(true);
+    changePassword({ current_password: pwdCurrent, new_password: pwdNext })
+      .then(() => {
+        setPwdOpen(false);
+        setPwdCurrent('');
+        setPwdNext('');
+        setPwdConfirm('');
+        showToast('密码已修改');
+      })
+      .catch((err: unknown) => setPwdError(changePasswordErrorMessage(err)))
+      .finally(() => setPwdSaving(false));
+  }
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' is-sb-collapsed' : ''}`}>
@@ -538,11 +629,27 @@ export function ShellView({
               </button>
             );
           })}
+          {admin && (
+            <button
+              type="button"
+              className={`sb-item${view.name === 'accounts' ? ' is-active' : ''}`}
+              aria-current={view.name === 'accounts' ? 'page' : undefined}
+              onClick={() => onNavigate('accounts')}
+            >
+              <NavIcon name="accounts" />
+              <span>账号管理</span>
+            </button>
+          )}
         </nav>
         <div className="sb-foot">
-          <span className="acct-pill">{user.username}</span>
+          <span className="acct-pill">
+            {user.display_name || user.username}（{roleLabel(user.role)}）
+          </span>
           <span className="sb-version">v{APP_VERSION}</span>
           <div className="sb-foot-actions">
+            <button type="button" className="sb-guide" onClick={openPwdDialog}>
+              <span>修改密码</span>
+            </button>
             {!sidebarCollapsed && (
               <GuideButton onClick={() => onReplayTour?.()} />
             )}
@@ -614,11 +721,25 @@ export function ShellView({
             />
           )}
           {view.name === 'list' && <ProjectListPage {...listProps} />}
+          {view.name === 'accounts' && admin && (
+            <AccountsPage
+              user={user}
+              accounts={accounts}
+              accountsError={accountsError}
+              onRetryAccounts={onRetryAccounts}
+              onAccountsChanged={onAccountsChanged}
+              onToast={showToast}
+            />
+          )}
           {view.name === 'detail' && (
             <ProjectDetailPage
               projectId={view.projectId}
               onBack={onBack}
               onChanged={bumpData}
+              user={user}
+              accounts={accounts}
+              accountsError={accountsError}
+              onRetryAccounts={onRetryAccounts}
               backLabel={
                 view.from === 'stats'
                   ? '‹ 返回统计'
@@ -631,14 +752,20 @@ export function ShellView({
             />
           )}
           {view.name === 'gantt' && (
-            <GanttPage onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')} />
+            <GanttPage
+              onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')}
+              user={user}
+              accounts={accounts}
+              accountsError={accountsError}
+              onRetryAccounts={onRetryAccounts}
+            />
           )}
           {view.name === 'stats' && (
             <StatsPage onOpenProject={(projectId) => onOpenProject(projectId, 'stats')} />
           )}
         </main>
       </div>
-      {createOpen && (
+      {createOpen && admin && (
         <CreateProjectDialog
           key={createTab}
           initialTab={createTab}
@@ -648,7 +775,78 @@ export function ShellView({
             bumpData();
             showToast('已创建');
           }}
+          accounts={accounts}
+          accountsError={accountsError}
+          onRetryAccounts={onRetryAccounts}
         />
+      )}
+      {pwdOpen && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="修改密码">
+          <div className="dialog dialog-sm">
+            <div className="dlg-hd">
+              <h2>修改密码</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="关闭"
+                onClick={closePwdDialog}
+                disabled={pwdSaving}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={submitPwd} noValidate>
+              <div className="dlg-bd">
+                <div className="fld">
+                  <label htmlFor="cp-old">当前密码</label>
+                  <input
+                    id="cp-old"
+                    type="password"
+                    autoComplete="current-password"
+                    value={pwdCurrent}
+                    onChange={(e) => setPwdCurrent(e.target.value)}
+                    disabled={pwdSaving}
+                  />
+                </div>
+                <div className="fld">
+                  <label htmlFor="cp-new">新密码</label>
+                  <input
+                    id="cp-new"
+                    type="password"
+                    autoComplete="new-password"
+                    value={pwdNext}
+                    onChange={(e) => setPwdNext(e.target.value)}
+                    disabled={pwdSaving}
+                  />
+                </div>
+                <div className="fld">
+                  <label htmlFor="cp-confirm">确认新密码</label>
+                  <input
+                    id="cp-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={pwdConfirm}
+                    onChange={(e) => setPwdConfirm(e.target.value)}
+                    disabled={pwdSaving}
+                  />
+                </div>
+                {pwdError && (
+                  <p className="form-err" role="alert" style={{ marginTop: 10 }}>
+                    {pwdError}
+                  </p>
+                )}
+              </div>
+              <div className="dlg-ft">
+                <button type="button" className="btn" onClick={closePwdDialog} disabled={pwdSaving}>
+                  取消
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={pwdSaving}>
+                  {pwdSaving ? '保存中…' : '保存'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
       {toast && (
         <div id="toast" role="status" aria-live="polite">
@@ -669,6 +867,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [accountsTick, setAccountsTick] = useState(0);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourReplay, setTourReplay] = useState(false);
   const tourAutoShown = useRef(false);
@@ -687,6 +888,26 @@ export default function App() {
         else setScreen('load-error');
       });
   }
+
+  useEffect(() => {
+    if (screen !== 'shell' || !user || !isAdmin(user)) {
+      setAccounts([]);
+      setAccountsError(null);
+      return;
+    }
+    let cancelled = false;
+    setAccountsError(null);
+    listAccounts()
+      .then((result) => {
+        if (!cancelled) setAccounts(result.items);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setAccountsError(apiErrorMessage(err, '账号列表加载失败，请重试'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screen, user, accountsTick]);
 
   useEffect(() => {
     const pathname = window.location.pathname;
@@ -754,6 +975,8 @@ export default function App() {
         setUser(null);
         setView(DEFAULT_VIEW);
         setCreateOpen(false);
+        setAccounts([]);
+        setAccountsError(null);
         setError(null);
         setScreen('login');
       })
@@ -762,8 +985,26 @@ export default function App() {
   }
 
   function handleNavigate(name: NavName) {
+    if (name === 'accounts') {
+      if (isAdmin(user)) setView(NAV_VIEWS.accounts);
+      return;
+    }
     if (name === 'home' || name === 'list' || name === 'gantt' || name === 'stats') {
       setView(NAV_VIEWS[name]);
+    }
+  }
+
+  function retryAccounts() {
+    setAccountsTick((n) => n + 1);
+  }
+
+  function handleAccountsChanged() {
+    setAccountsTick((n) => n + 1);
+    if (user) {
+      refreshAuthUser(user).then((next) => {
+        setUser(next);
+        if (!isAdmin(next)) setView((prev) => (prev.name === 'accounts' ? NAV_VIEWS.list : prev));
+      });
     }
   }
 
@@ -820,6 +1061,10 @@ export default function App() {
           createTab={createTab}
           loggingOut={loggingOut}
           logoutError={logoutError}
+          accounts={accounts}
+          accountsError={accountsError}
+          onRetryAccounts={retryAccounts}
+          onAccountsChanged={handleAccountsChanged}
           onNavigate={handleNavigate}
           onOpenCreate={(tab) => {
             setCreateTab(tab);

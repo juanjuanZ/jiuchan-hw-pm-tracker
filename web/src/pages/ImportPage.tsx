@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { ApiError, importProjects } from '../api/client';
+import { ApiError, apiErrorMessage, importProjects } from '../api/client';
 import type { ImportErrorItem, ImportResult } from '../api/types';
 import './ImportPage.css';
 
@@ -74,6 +74,8 @@ export function errorsFromApiError(err: unknown): ImportErrorResponse {
     if (err.status === 401) {
       return { result: null, message: '登录已失效，请重新登录' };
     }
+    const mapped = apiErrorMessage(err, '');
+    if (mapped) return { result: null, message: mapped };
   }
   return { result: null, message: '导入失败，请重试' };
 }

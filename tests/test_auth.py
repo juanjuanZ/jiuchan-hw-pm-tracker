@@ -86,7 +86,15 @@ def test_login_cookie_attributes_secure_and_custom_path(settings, initial_passwo
     client = TestClient(create_app(secure_settings))
     resp = _login(client, initial_password)
     assert resp.status_code == 200
-    assert resp.json() == {"username": "admin", "must_change_password": True}
+    assert resp.json() == {
+        "id": 1,
+        "username": "admin",
+        "display_name": "admin",
+        "job_role": "产品经理",
+        "role": "admin",
+        "must_change_password": True,
+        "onboarding_completed": False,
+    }
     attrs = [part.strip().lower() for part in resp.headers["set-cookie"].split(";")]
     assert "httponly" in attrs
     assert "samesite=lax" in attrs
@@ -165,7 +173,15 @@ def test_must_change_password_gate_and_change_flow(app, initial_password):
         json={"current_password": initial_password, "new_password": "New-Pass-1234"},
     )
     assert changed.status_code == 200
-    assert changed.json() == {"username": "admin", "must_change_password": False}
+    assert changed.json() == {
+        "id": 1,
+        "username": "admin",
+        "display_name": "admin",
+        "job_role": "产品经理",
+        "role": "admin",
+        "must_change_password": False,
+        "onboarding_completed": False,
+    }
     assert client.get("/api/auth/me").status_code == 200
     assert client.get("/api/auth/me").json()["must_change_password"] is False
     assert client.get("/api/_probe").status_code == 200

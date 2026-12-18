@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from app.auth import AuthContext, get_db, require_active_auth
+from app.auth import AuthContext, actor_label, get_db, require_active_auth, require_admin
 from app.nodes import NODE_ROLES
 from app.services import projects as project_service
 from app.services.projects import ProjectFilters
@@ -32,6 +32,7 @@ class ProjectCreate(BaseModel):
     actual_finish_date: date | None = None
     risk_note: str | None = None
     next_follow_up: date | None = None
+    owner_account_id: int | None = None
 
     @field_validator("project_no")
     @classmethod
@@ -112,6 +113,7 @@ class ProjectPatch(BaseModel):
     actual_finish_date: date | None = None
     risk_note: str | None = None
     next_follow_up: date | None = None
+    owner_account_id: int | None = None
 
     @field_validator("name")
     @classmethod
@@ -151,6 +153,7 @@ class NodePatch(BaseModel):
     plan_start_date: date | None = None
     plan_date: date | None = None
     actual_date: date | None = None
+    owner_account_id: int | None = None
 
     @field_validator("owner_name")
     @classmethod
@@ -190,8 +193,8 @@ class NodePatch(BaseModel):
     def _require_any_field(self) -> "NodePatch":
         if not self.model_fields_set:
             raise ValueError(
-                "至少提供一个可修改字段：owner_name、owner_role、status、node_progress、"
-                "plan_start_date、plan_date、actual_date"
+                "至少提供一个可修改字段：owner_name、owner_role、owner_account_id、"
+                "status、node_progress、plan_start_date、plan_date、actual_date"
             )
         return self
 
@@ -217,16 +220,18 @@ def list_projects(
 def create_project(
     payload: ProjectCreate,
     db: Session = Depends(get_db),
-    auth: AuthContext = Depends(require_active_auth),
+    auth: AuthContext = Depends(require_admin),
 ):
-    return project_service.create_project(db, payload.model_dump())
+    return project_service.create_project(
+        db, payload.model_dump(), explicit_fields=payload.model_fields_set
+    )
 
 
 @router.post("/api/projects/batch-delete")
 def batch_delete_projects(
     payload: ProjectBatchDelete,
     db: Session = Depends(get_db),
-    auth: AuthContext = Depends(require_active_auth),
+    auth: AuthContext = Depends(require_admin),
 ):
     return project_service.delete_projects(db, payload.ids)
 
@@ -235,7 +240,7 @@ def batch_delete_projects(
 def delete_project(
     project_id: int,
     db: Session = Depends(get_db),
-    auth: AuthContext = Depends(require_active_auth),
+    auth: AuthContext = Depends(require_admin),
 ):
     return project_service.delete_project(db, project_id)
 
@@ -261,7 +266,9 @@ def patch_project(
         db,
         project_id,
         payload.model_dump(exclude_unset=True),
-        operator=auth.admin.username,
+        operator=actor_label(auth.admin),
+        actor_id=auth.admin.id,
+        actor_role=auth.admin.role,
         confirm=confirm,
     )
 
@@ -275,5 +282,11 @@ def patch_node(
     auth: AuthContext = Depends(require_active_auth),
 ):
     return project_service.update_node(
-        db, project_id, node_no, payload.model_dump(exclude_unset=True)
+        db,
+        project_id,
+        node_no,
+        payload.model_dump(exclude_unset=True),
+        actor_id=auth.admin.id,
+        actor_role=auth.admin.role,
+        updated_by=actor_label(auth.admin),
     )
