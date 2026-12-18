@@ -9,7 +9,11 @@ def test_me_defaults_onboarding_not_completed(ready_client):
     resp = ready_client.get("/api/auth/me")
     assert resp.status_code == 200
     assert resp.json() == {
+        "id": 1,
         "username": "admin",
+        "display_name": "admin",
+        "job_role": "产品经理",
+        "role": "admin",
         "must_change_password": False,
         "onboarding_completed": False,
     }

@@ -4,6 +4,8 @@ import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import { NodeEditDialog, nodeEditFormFromNode, submitNodeEdit } from './ProjectDetailPage';
+import { apiErrorMessage } from '../api/client';
+import type { Account, AuthUser } from '../api/types';
 import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
@@ -65,7 +67,7 @@ const NODE_CLASS: Record<NodeStatus, string> = {
 
 export function ganttErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 401) return '登录已失效，请重新登录';
-  return '加载失败，请重试';
+  return apiErrorMessage(err, '加载失败，请重试');
 }
 
 export function GanttDateCell({
@@ -508,6 +510,8 @@ function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
     phase: node.phase,
     owner_role: node.ownerRole,
     owner_name: node.owner,
+    owner_account_id: node.ownerAccountId ?? null,
+    updated_by: null,
     status: node.status,
     plan_start_date: node.pstart || null,
     plan_date: node.plan || null,
@@ -528,8 +532,9 @@ export async function saveGanttNodeEdit(
   projectId: number,
   seq: number,
   form: NodeEditForm,
+  options?: { member?: boolean },
 ): Promise<GanttNodeEditResult> {
-  const result = await submitNodeEdit(projectId, seq, form);
+  const result = await submitNodeEdit(projectId, seq, form, options);
   return result.ok
     ? { ok: true, project: toGanttProject(result.detail.project, result.detail.nodes) }
     : result;
@@ -561,12 +566,14 @@ export function GanttQuickPanel({
   onOpenProject,
   onEditNode,
   onToggle,
+  canEditNode,
 }: {
   projects: GanttProject[];
   selection: GanttSelection | null;
   onOpenProject: (projectId: number) => void;
   onEditNode: (projectId: number, seq: number) => void;
   onToggle: () => void;
+  canEditNode?: (project: GanttProject, node: GanttNode) => boolean;
 }) {
   const target = findSelected(projects, selection);
   const project = target?.project ?? null;
@@ -649,8 +656,15 @@ export function GanttQuickPanel({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={project.status === '停止'}
-              onClick={() => onEditNode(project.id, node.seq)}
+              disabled={
+                project.status === '停止' || (canEditNode ? !canEditNode(project, node) : false)
+              }
+              onClick={() => {
+                if (project.status === '停止' || (canEditNode && !canEditNode(project, node))) {
+                  return;
+                }
+                onEditNode(project.id, node.seq);
+              }}
             >
               编辑节点
             </button>
@@ -749,12 +763,24 @@ export function GanttBoard({
   today,
   onOpenProject,
   onProjectSaved,
+  user = null,
+  accounts = [],
+  accountsError = null,
+  onRetryAccounts,
 }: {
   projects: GanttProject[];
   today: string;
   onOpenProject: (projectId: number) => void;
   onProjectSaved?: (project: GanttProject) => void;
+  user?: AuthUser | null;
+  accounts?: Account[];
+  accountsError?: string | null;
+  onRetryAccounts?: () => void;
 }) {
+  const member = user?.role === 'member';
+  const canEditNode = (project: GanttProject, node: GanttNode) =>
+    project.status !== '停止' &&
+    (!member || (user?.id !== undefined && node.ownerAccountId === user.id));
   const [ui, dispatch] = useReducer(ganttUiReducer, today, (t) =>
     initialGanttUi(t, loadGanttUi()),
   );
@@ -798,7 +824,7 @@ export function GanttBoard({
 
   const openEditNode = (projectId: number, seq: number) => {
     const target = findSelected(projects, { kind: 'node', projectId, seq });
-    if (!target || !target.node || target.project.status === '停止') return;
+    if (!target || !target.node || !canEditNode(target.project, target.node)) return;
     setEdit({
       projectId,
       node: target.node,
@@ -812,7 +838,9 @@ export function GanttBoard({
     if (!edit || edit.saving) return;
     const current = edit;
     setEdit({ ...current, saving: true, error: null });
-    const result = await saveGanttNodeEdit(current.projectId, current.node.seq, current.form);
+    const result = await saveGanttNodeEdit(current.projectId, current.node.seq, current.form, {
+      member,
+    });
     if (result.ok) {
       onProjectSaved?.(result.project);
       setEdit(null);
@@ -1005,6 +1033,7 @@ export function GanttBoard({
           onOpenProject={onOpenProject}
           onEditNode={openEditNode}
           onToggle={() => dispatch({ type: 'panel' })}
+          canEditNode={canEditNode}
         />
       ) : (
         <button
@@ -1033,6 +1062,10 @@ export function GanttBoard({
           }
           onCancel={() => setEdit((cur) => (cur && !cur.saving ? null : cur))}
           onSave={() => void saveEdit()}
+          user={user}
+          accounts={accounts}
+          accountsError={accountsError}
+          onRetryAccounts={onRetryAccounts}
         />
       )}
     </div>
@@ -1041,8 +1074,16 @@ export function GanttBoard({
 
 export default function GanttPage({
   onOpenProject,
+  user = null,
+  accounts = [],
+  accountsError = null,
+  onRetryAccounts,
 }: {
   onOpenProject: (projectId: number) => void;
+  user?: AuthUser | null;
+  accounts?: Account[];
+  accountsError?: string | null;
+  onRetryAccounts?: () => void;
 }) {
   const [today] = useState(() => todayShanghai());
   const [projects, setProjects] = useState<GanttProject[]>([]);
@@ -1111,6 +1152,10 @@ export default function GanttPage({
           onProjectSaved={(updated) =>
             setProjects((prev) => applySavedGanttProject(prev, updated))
           }
+          user={user}
+          accounts={accounts}
+          accountsError={accountsError}
+          onRetryAccounts={onRetryAccounts}
         />
       )}
     </div>

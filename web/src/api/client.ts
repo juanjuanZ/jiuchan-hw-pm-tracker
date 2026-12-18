@@ -1,4 +1,7 @@
 import type {
+  Account,
+  AccountCreate,
+  AccountPatch,
   ApiErrorBody,
   AuthUser,
   ChangePasswordRequest,
@@ -19,6 +22,37 @@ import type {
   ProjectRow,
   ReportSummary,
 } from './types';
+
+export const DETAIL_MESSAGES: Record<string, string> = {
+  invalid_credentials: '用户名或口令错误',
+  account_disabled: '账号已停用，请联系管理员',
+  admin_required: '无权限执行此操作',
+  forbidden: '无权限修改',
+  forbidden_fields: '当前账号不能修改这些字段',
+  project_stopped: '项目已终止，不能再修改',
+  cannot_disable_self: '不能停用自己',
+  cannot_demote_self: '不能把自己降级为成员',
+  last_admin_required: '至少保留一名启用的管理员',
+  cannot_reset_self: '修改自己的口令请用修改密码',
+  username_exists: '用户名已存在',
+  owner_account_not_found: '所选账号不存在',
+};
+
+export function errorDetail(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const body = error.body;
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string') return detail;
+  }
+  return null;
+}
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const code = errorDetail(error);
+  if (code && DETAIL_MESSAGES[code]) return DETAIL_MESSAGES[code];
+  return fallback;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -139,6 +173,35 @@ export function completeOnboarding(): Promise<{ onboarding_completed: boolean }>
   return request<{ onboarding_completed: boolean }>('/api/auth/onboarding/complete', {
     method: 'POST',
   });
+}
+
+export function listAccounts(): Promise<{ items: Account[] }> {
+  return request<{ items: Account[] }>('/api/accounts');
+}
+
+export function createAccount(
+  body: AccountCreate,
+): Promise<{ account: Account; initial_password: string }> {
+  return request<{ account: Account; initial_password: string }>(
+    '/api/accounts',
+    jsonInit('POST', body),
+  );
+}
+
+export function updateAccount(
+  id: number,
+  body: AccountPatch,
+): Promise<{ account: Account }> {
+  return request<{ account: Account }>(`/api/accounts/${id}`, jsonInit('PATCH', body));
+}
+
+export function resetAccountPassword(
+  id: number,
+): Promise<{ account: Account; initial_password: string }> {
+  return request<{ account: Account; initial_password: string }>(
+    `/api/accounts/${id}/reset-password`,
+    { method: 'POST' },
+  );
 }
 
 export function importProjects(file: File): Promise<ImportResult> {

@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Project, ProjectNode, StatusLog
+from app.models import Admin, Project, ProjectNode, StatusLog
 from app.nodes import NODE_TEMPLATE
 from app.services import metrics
 from app.services.metrics import today_shanghai
@@ -38,6 +38,7 @@ def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[s
         "status": project.status,
         "owner": project.owner,
         "owner_role": project.owner_role,
+        "owner_account_id": project.owner_account_id,
         "plan_start_date": _iso_date(project.plan_start_date),
         "plan_finish_date": _iso_date(project.plan_finish_date),
         "actual_finish_date": _iso_date(project.actual_finish_date),
@@ -139,6 +140,8 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "phase": PHASE_BY_NODE_NO.get(node.node_no, ""),
         "owner_role": node.owner_role,
         "owner_name": node.owner_name,
+        "owner_account_id": node.owner_account_id,
+        "updated_by": node.updated_by,
         "status": node.status,
         "plan_start_date": _iso_date(node.plan_start_date),
         "plan_date": _iso_date(node.plan_date),
@@ -188,6 +191,9 @@ def update_node(
     node_no: int,
     changes: dict[str, Any],
     *,
+    actor_id: int | None = None,
+    actor_role: str = "admin",
+    updated_by: str | None = None,
     now: datetime | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
@@ -203,14 +209,44 @@ def update_node(
     )
     if node is None:
         raise HTTPException(status_code=404, detail="node_not_found")
+    if actor_role != "admin":
+        if (
+            actor_id is None
+            or node.owner_account_id is None
+            or node.owner_account_id != actor_id
+        ):
+            raise HTTPException(status_code=403, detail="forbidden")
+        allowed = {
+            "status",
+            "node_progress",
+            "plan_start_date",
+            "plan_date",
+            "actual_date",
+        }
+        if set(changes) - allowed:
+            raise HTTPException(status_code=403, detail="forbidden_fields")
+    final_changes = dict(changes)
+    if actor_role == "admin":
+        if "owner_account_id" in final_changes:
+            account_id = final_changes["owner_account_id"]
+            if account_id is not None:
+                account = db.get(Admin, account_id)
+                if account is None:
+                    raise HTTPException(status_code=422, detail="owner_account_not_found")
+                final_changes["owner_name"] = account.display_name
+                if "owner_role" not in final_changes:
+                    final_changes["owner_role"] = account.job_role
+        elif "owner_name" in final_changes or "owner_role" in final_changes:
+            final_changes["owner_account_id"] = None
     final = {
-        "owner_name": changes.get("owner_name", node.owner_name),
-        "owner_role": changes.get("owner_role", node.owner_role),
-        "status": changes.get("status", node.status),
-        "node_progress": changes.get("node_progress", node.node_progress),
-        "plan_start_date": changes.get("plan_start_date", node.plan_start_date),
-        "plan_date": changes.get("plan_date", node.plan_date),
-        "actual_date": changes.get("actual_date", node.actual_date),
+        "owner_name": final_changes.get("owner_name", node.owner_name),
+        "owner_role": final_changes.get("owner_role", node.owner_role),
+        "owner_account_id": final_changes.get("owner_account_id", node.owner_account_id),
+        "status": final_changes.get("status", node.status),
+        "node_progress": final_changes.get("node_progress", node.node_progress),
+        "plan_start_date": final_changes.get("plan_start_date", node.plan_start_date),
+        "plan_date": final_changes.get("plan_date", node.plan_date),
+        "actual_date": final_changes.get("actual_date", node.actual_date),
     }
     if (
         final["plan_start_date"] is not None
@@ -224,6 +260,8 @@ def update_node(
         final["node_progress"] = None
     for field, value in final.items():
         setattr(node, field, value)
+    if updated_by is not None:
+        node.updated_by = updated_by
     try:
         db.commit()
     except Exception:
@@ -238,6 +276,8 @@ def update_project(
     changes: dict[str, Any],
     *,
     operator: str,
+    actor_id: int | None = None,
+    actor_role: str = "admin",
     confirm: bool = False,
     now: datetime | None = None,
     today: date | None = None,
@@ -247,14 +287,44 @@ def update_project(
         raise HTTPException(status_code=404, detail="project_not_found")
     if project.status == "停止":
         raise HTTPException(status_code=409, detail="project_stopped")
+    if actor_role != "admin":
+        if (
+            actor_id is None
+            or project.owner_account_id is None
+            or project.owner_account_id != actor_id
+        ):
+            raise HTTPException(status_code=403, detail="forbidden")
+        allowed = {
+            "plan_start_date",
+            "plan_finish_date",
+            "actual_finish_date",
+            "risk_note",
+            "next_follow_up",
+        }
+        if set(changes) - allowed:
+            raise HTTPException(status_code=403, detail="forbidden_fields")
     if changes.get("status") == "停止" and not confirm:
         raise HTTPException(status_code=422, detail="confirm_required")
+
+    final_changes = dict(changes)
+    if actor_role == "admin":
+        if "owner_account_id" in final_changes:
+            account_id = final_changes["owner_account_id"]
+            if account_id is not None:
+                account = db.get(Admin, account_id)
+                if account is None:
+                    raise HTTPException(status_code=422, detail="owner_account_not_found")
+                final_changes["owner"] = account.display_name
+                if "owner_role" not in final_changes:
+                    final_changes["owner_role"] = account.job_role
+        elif "owner" in final_changes or "owner_role" in final_changes:
+            final_changes["owner_account_id"] = None
 
     now = now or utcnow()
     old_status = project.status
     status_changed = False
     dirty = False
-    for field, value in changes.items():
+    for field, value in final_changes.items():
         if field == "status":
             if value != project.status:
                 project.status = value
@@ -270,7 +340,7 @@ def update_project(
             StatusLog(
                 project_id=project.id,
                 old_status=old_status,
-                new_status=changes["status"],
+                new_status=final_changes["status"],
                 operator=operator,
                 created_at=now,
             )
@@ -287,6 +357,7 @@ def create_project(
     db: Session,
     data: dict[str, Any],
     *,
+    explicit_fields: set[str] | None = None,
     now: datetime | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
@@ -297,13 +368,26 @@ def create_project(
     )
     if existing is not None:
         raise HTTPException(status_code=409, detail="duplicate_project")
+    owner = data["owner"]
+    owner_role = data.get("owner_role") or "产品经理"
+    owner_account_id = data.get("owner_account_id")
+    if owner_account_id is not None:
+        account = db.get(Admin, owner_account_id)
+        if account is None:
+            raise HTTPException(status_code=422, detail="owner_account_not_found")
+        owner = account.display_name
+        if explicit_fields is None or "owner_role" in explicit_fields:
+            owner_role = data.get("owner_role") or "产品经理"
+        else:
+            owner_role = account.job_role
     now = now or utcnow()
     project = Project(
         project_no=data["project_no"],
         model=data["model"],
         name=data["name"],
-        owner=data["owner"],
-        owner_role=data.get("owner_role") or "产品经理",
+        owner=owner,
+        owner_role=owner_role,
+        owner_account_id=owner_account_id,
         status=data["status"],
         plan_start_date=data["plan_start_date"],
         plan_finish_date=data["plan_finish_date"],

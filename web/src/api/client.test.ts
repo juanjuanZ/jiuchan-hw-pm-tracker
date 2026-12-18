@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   changePassword,
+  createAccount,
+  listAccounts,
+  resetAccountPassword,
+  updateAccount,
   completeOnboarding,
   exportReport,
   getHealth,
@@ -38,6 +42,7 @@ const row: ProjectRow = {
   status: '进行中',
   owner: '张三',
   owner_role: '产品经理',
+  owner_account_id: null,
   plan_start_date: '2026-12-01',
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,
@@ -68,6 +73,8 @@ const detail: ProjectDetail = {
       phase: '立项',
       owner_role: '产品经理',
       owner_name: '张三',
+      owner_account_id: null,
+      updated_by: null,
       status: '已完成',
       plan_start_date: '2026-11-20',
       plan_date: '2026-12-01',
@@ -476,6 +483,8 @@ describe('patchNode', () => {
       phase: 'EVT',
       owner_role: '结构',
       owner_name: '张三',
+      owner_account_id: null,
+      updated_by: null,
       status: '未开始',
       plan_start_date: '2026-12-10',
       plan_date: null,
@@ -646,5 +655,73 @@ describe('exportReport', () => {
       body: { detail: 'not_authenticated' },
       message: 'not_authenticated',
     });
+  });
+});
+
+
+describe('账号接口', () => {
+  const account = {
+    id: 2,
+    username: 'alice',
+    display_name: '爱丽丝',
+    job_role: '产品经理',
+    role: 'member' as const,
+    is_active: true,
+    must_change_password: true,
+    last_login_at: null,
+  };
+
+  it('listAccounts 读取 items', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ items: [account] }));
+    const result = await listAccounts();
+    expect(result.items).toEqual([account]);
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/accounts$/);
+    expect(mock.mock.calls[0][1]?.method).toBeUndefined();
+  });
+
+  it('createAccount 提交表单并返回初始口令', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ account, initial_password: 'Init12345' }));
+    const body = {
+      username: 'alice',
+      display_name: '爱丽丝',
+      job_role: '产品经理',
+      role: 'member' as const,
+    };
+    const result = await createAccount(body);
+    expect(result.initial_password).toBe('Init12345');
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/accounts$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+    expect(JSON.parse(String(mock.mock.calls[0][1]?.body))).toEqual(body);
+  });
+
+  it('updateAccount 发送 PATCH', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ account: { ...account, is_active: false } }));
+    const result = await updateAccount(2, { is_active: false });
+    expect(result.account.is_active).toBe(false);
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/accounts\/2$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('PATCH');
+    expect(JSON.parse(String(mock.mock.calls[0][1]?.body))).toEqual({ is_active: false });
+  });
+
+  it('resetAccountPassword 发送 POST 并返回初始口令', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(
+      jsonResponse({ account: { ...account, must_change_password: true }, initial_password: 'Reset1234' }),
+    );
+    const result = await resetAccountPassword(2);
+    expect(result.initial_password).toBe('Reset1234');
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/accounts\/2\/reset-password$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+  });
+
+  it('成员调用账号接口时暴露 admin_required 错误码', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ detail: 'admin_required' }, 403));
+    const error = await listAccounts().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 403, body: { detail: 'admin_required' } });
   });
 });

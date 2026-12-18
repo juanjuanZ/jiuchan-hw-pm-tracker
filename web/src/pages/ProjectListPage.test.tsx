@@ -42,6 +42,7 @@ const baseRow: ProjectRow = {
   status: '进行中',
   owner: '张三',
   owner_role: '产品经理',
+  owner_account_id: null,
   plan_start_date: null,
   plan_finish_date: '2026-12-31',
   actual_finish_date: null,

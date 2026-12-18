@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
-import { ApiError, batchDeleteProjects, deleteProject, listProjects } from '../api/client';
+import { ApiError, apiErrorMessage, batchDeleteProjects, deleteProject, listProjects } from '../api/client';
 import type {
   DeleteResult,
   FilterParam,
@@ -134,7 +134,7 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 401) {
     return '登录已失效，请重新登录';
   }
-  return '加载失败，请重试';
+  return apiErrorMessage(error, '加载失败，请重试');
 }
 
 export function statusBadgeClass(status: ProjectStatus): string {
@@ -253,7 +253,7 @@ export async function runDelete(
     return { kind: 'ok', deleted: result.deleted_projects };
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return { kind: 'not-found' };
-    return { kind: 'error', message: '删除失败，请重试' };
+    return { kind: 'error', message: apiErrorMessage(err, '删除失败，请重试') };
   }
 }
 
@@ -275,12 +275,14 @@ export function ProjectRowView({
   selected = false,
   onToggleSelect,
   onDelete,
+  showSelect = true,
 }: {
   row: ProjectRow;
   onOpenProject?: (projectId: number) => void;
   selected?: boolean;
   onToggleSelect?: (projectId: number) => void;
   onDelete?: (row: ProjectRow) => void;
+  showSelect?: boolean;
 }) {
   const interactive = Boolean(onOpenProject);
   const open = () => onOpenProject?.(row.id);
@@ -304,15 +306,17 @@ export function ProjectRowView({
       onClick={interactive ? open : undefined}
       onKeyDown={interactive ? handleKeyDown : undefined}
     >
-      <td className="c-check">
-        <input
-          type="checkbox"
-          aria-label={`选择 ${row.project_no} ${row.name}`}
-          checked={selected}
-          onClick={(event) => event.stopPropagation()}
-          onChange={() => onToggleSelect?.(row.id)}
-        />
-      </td>
+      {showSelect && (
+        <td className="c-check">
+          <input
+            type="checkbox"
+            aria-label={`选择 ${row.project_no} ${row.name}`}
+            checked={selected}
+            onClick={(event) => event.stopPropagation()}
+            onChange={() => onToggleSelect?.(row.id)}
+          />
+        </td>
+      )}
       <td>
         <span className="code" title={titleOf(row.project_no)}>
           {displayValue(row.project_no)}
@@ -413,6 +417,7 @@ export function ProjectTable({
   onDelete,
   id,
   wrapId,
+  canManage = true,
 }: {
   rows: ProjectRow[];
   ariaLabel: string;
@@ -423,6 +428,7 @@ export function ProjectTable({
   onDelete?: (row: ProjectRow) => void;
   id?: string;
   wrapId?: string;
+  canManage?: boolean;
 }) {
   const selected = selectedIds ?? new Set<number>();
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
@@ -431,23 +437,25 @@ export function ProjectTable({
     <div id={wrapId} className="table-wrap">
       <table id={id} className="data-table" aria-label={ariaLabel}>
         <colgroup>
-          {COLUMN_WIDTHS.map((width, index) => (
+          {(canManage ? COLUMN_WIDTHS : COLUMN_WIDTHS.slice(1)).map((width, index) => (
             <col key={index} style={{ width }} />
           ))}
         </colgroup>
         <thead>
           <tr>
-            <th scope="col" className="c-check">
-              <input
-                type="checkbox"
-                aria-label="全选当前筛选结果"
-                checked={allSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = !allSelected && someSelected;
-                }}
-                onChange={() => onToggleSelectAll?.()}
-              />
-            </th>
+            {canManage && (
+              <th scope="col" className="c-check">
+                <input
+                  type="checkbox"
+                  aria-label="全选当前筛选结果"
+                  checked={allSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !allSelected && someSelected;
+                  }}
+                  onChange={() => onToggleSelectAll?.()}
+                />
+              </th>
+            )}
             {TABLE_HEADERS.map((header, index) => (
               <th
                 key={header}
@@ -467,7 +475,8 @@ export function ProjectTable({
               onOpenProject={onOpenProject}
               selected={selected.has(row.id)}
               onToggleSelect={onToggleSelect}
-              onDelete={onDelete}
+              onDelete={canManage ? onDelete : undefined}
+              showSelect={canManage}
             />
           ))}
         </tbody>
@@ -481,12 +490,15 @@ export function LedgerHeadActions({
   deleting = false,
   onCreate,
   onBatchDelete,
+  canManage = true,
 }: {
   selectedCount: number;
   deleting?: boolean;
   onCreate?: () => void;
   onBatchDelete: () => void;
+  canManage?: boolean;
 }) {
+  if (!canManage) return null;
   return (
     <>
       {selectedCount > 0 && (
@@ -678,11 +690,13 @@ export function LedgerEmpty({
   onClear,
   onOpenCreateImport,
   id,
+  canManage = true,
 }: {
   active: boolean;
   onClear: () => void;
   onOpenCreateImport?: () => void;
   id?: string;
+  canManage?: boolean;
 }) {
   if (active) {
     return (
@@ -697,7 +711,7 @@ export function LedgerEmpty({
   return (
     <div id={id} className="state-box">
       <p className="state-title">还没有项目</p>
-      {onOpenCreateImport && (
+      {canManage && onOpenCreateImport && (
         <button type="button" className="btn btn-primary" onClick={onOpenCreateImport}>
           导入项目总览
         </button>
@@ -728,12 +742,14 @@ export default function ProjectListPage({
   onOpenCreateImport,
   onChanged,
   refreshKey = 0,
+  canManage = true,
 }: {
   onOpenProject: (projectId: number) => void;
   onCreateProject?: () => void;
   onOpenCreateImport?: () => void;
   onChanged?: () => void;
   refreshKey?: number;
+  canManage?: boolean;
 }) {
   const [filters, setFilters] = useState<ProjectFilters>(() => loadStoredFilters());
   const [rows, setRows] = useState<ProjectRow[]>([]);
@@ -886,6 +902,7 @@ export default function ProjectListPage({
             deleting={deleting}
             onCreate={onCreateProject}
             onBatchDelete={askBatchDelete}
+            canManage={canManage}
           />
         </div>
       </div>
@@ -923,13 +940,15 @@ export default function ProjectListPage({
           onToggleSelect={(id) => setSelectedIds((prev) => toggleSelectedId(prev, id))}
           onToggleSelectAll={() => setSelectedIds((prev) => toggleSelectedAll(prev, rows))}
           onDelete={askDeleteRow}
+          canManage={canManage}
         />
       ) : (
         <LedgerEmpty
           id="ledger-empty"
           active={active}
           onClear={() => setFilters({})}
-          onOpenCreateImport={onOpenCreateImport}
+          onOpenCreateImport={canManage ? onOpenCreateImport : undefined}
+          canManage={canManage}
         />
       )}
       </div>

@@ -13,17 +13,27 @@ describe('resolveAuthScreen', () => {
   });
 
   it('maps must_change_password to change-password and false to shell', () => {
-    expect(resolveAuthScreen({ username: 'admin', must_change_password: true, onboarding_completed: false })).toBe(
+    const base = {
+      id: 1,
+      username: 'admin',
+      display_name: '管理员',
+      job_role: '产品经理',
+      role: 'admin' as const,
+    };
+    expect(resolveAuthScreen({ ...base, must_change_password: true, onboarding_completed: false })).toBe(
       'change-password',
     );
-    expect(resolveAuthScreen({ username: 'admin', must_change_password: false, onboarding_completed: false })).toBe('shell');
+    expect(resolveAuthScreen({ ...base, must_change_password: false, onboarding_completed: false })).toBe('shell');
   });
 });
 
 describe('loginErrorMessage', () => {
   it('maps 401 to a friendly credential message', () => {
-    expect(loginErrorMessage(new ApiError(401, { detail: 'bad_credentials' }))).toBe(
-      '账号或密码不正确',
+    expect(loginErrorMessage(new ApiError(401, { detail: 'invalid_credentials' }))).toBe(
+      '用户名或口令错误',
+    );
+    expect(loginErrorMessage(new ApiError(403, { detail: 'account_disabled' }))).toBe(
+      '账号已停用，请联系管理员',
     );
   });
 

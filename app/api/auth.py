@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.auth import (
     COOKIE_NAME,
     AuthContext,
+    auth_user_payload,
     get_app_settings,
     get_current_auth,
     get_db,
@@ -44,7 +45,10 @@ def login(
     admin = db.scalar(select(Admin).where(Admin.username == payload.username))
     if admin is None or not verify_password(payload.password, admin.password_hash):
         raise HTTPException(status_code=401, detail="invalid_credentials")
+    if not admin.is_active:
+        raise HTTPException(status_code=403, detail="account_disabled")
     now = utcnow()
+    admin.last_login_at = now
     token = secrets.token_urlsafe(32)
     max_age = settings.tracker_session_ttl_hours * 3600
     db.add(
@@ -65,7 +69,7 @@ def login(
         httponly=True,
         samesite="lax",
     )
-    return {"username": admin.username, "must_change_password": admin.must_change_password}
+    return auth_user_payload(admin)
 
 
 @router.post("/api/auth/logout")
@@ -110,16 +114,12 @@ def change_password(
         )
     )
     db.commit()
-    return {"username": admin.username, "must_change_password": False}
+    return auth_user_payload(admin)
 
 
 @router.get("/api/auth/me")
 def me(auth: AuthContext = Depends(require_active_auth)):
-    return {
-        "username": auth.admin.username,
-        "must_change_password": auth.admin.must_change_password,
-        "onboarding_completed": auth.admin.onboarding_completed,
-    }
+    return auth_user_payload(auth.admin)
 
 
 @router.post("/api/auth/onboarding/complete")

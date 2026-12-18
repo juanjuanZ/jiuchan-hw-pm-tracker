@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, createProject } from '../api/client';
+import { ApiError, apiErrorMessage, createProject } from '../api/client';
 import { OWNER_ROLES, statusLabel } from '../api/types';
-import type { ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
+import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
+import OwnerPicker from '../components/OwnerPicker';
 import { ImportPanel } from './ImportPage';
 import { STATUS_OPTIONS } from './ProjectListPage';
 import './CreateProjectDialog.css';
@@ -15,6 +16,7 @@ export type CreateFormValues = {
   model: string;
   owner: string;
   owner_role: string;
+  owner_account_id: number | null;
   status: ProjectStatus;
   plan_start_date: string;
   plan_finish_date: string;
@@ -29,6 +31,7 @@ export const EMPTY_CREATE_FORM: CreateFormValues = {
   model: '',
   owner: '',
   owner_role: '产品经理',
+  owner_account_id: null,
   status: '进行中',
   plan_start_date: '',
   plan_finish_date: '',
@@ -77,6 +80,7 @@ export function buildCreatePayload(
     model: form.model.trim(),
     owner: form.owner.trim(),
     owner_role: form.owner_role,
+    owner_account_id: form.owner_account_id,
     status: form.status,
     plan_start_date: trimmedOrNull(form.plan_start_date),
     plan_finish_date: trimmedOrNull(form.plan_finish_date),
@@ -100,7 +104,7 @@ export function createErrorMessage(err: unknown): string {
     }
     if (err.status === 401) return '登录已失效，请重新登录';
   }
-  return '保存失败，请检查填写内容';
+  return apiErrorMessage(err, '保存失败，请检查填写内容');
 }
 
 export type CreateSubmitResult =
@@ -126,11 +130,17 @@ export default function CreateProjectDialog({
   onClose,
   onChanged,
   onCreated,
+  accounts = [],
+  accountsError = null,
+  onRetryAccounts,
 }: {
   initialTab?: CreateTab;
   onClose: () => void;
   onChanged: () => void;
   onCreated: () => void;
+  accounts?: Account[];
+  accountsError?: string | null;
+  onRetryAccounts?: () => void;
 }) {
   const [tab, setTab] = useState<CreateTab>(initialTab);
   const [form, setForm] = useState<CreateFormValues>(EMPTY_CREATE_FORM);
@@ -291,32 +301,28 @@ export default function CreateProjectDialog({
                       onChange={(event) => updateField('model', event.target.value)}
                     />
                   </div>
-                  <div className="fld">
-                    <label htmlFor="c-owner">项目负责人</label>
-                    <input
-                      id="c-owner"
-                      type="text"
-                      maxLength={20}
-                      value={form.owner}
-                      disabled={saving}
-                      onChange={(event) => updateField('owner', event.target.value)}
-                    />
-                  </div>
-                  <div className="fld">
-                    <label htmlFor="c-owner-role">岗位</label>
-                    <select
-                      id="c-owner-role"
-                      value={form.owner_role}
-                      disabled={saving}
-                      onChange={(event) => updateField('owner_role', event.target.value)}
-                    >
-                      {OWNER_ROLES.map((role) => (
-                        <option key={role} value={role}>
-                          {role}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <OwnerPicker
+                    accountId="c-owner-account"
+                    ownerId="c-owner"
+                    roleId="c-owner-role"
+                    value={{
+                      owner: form.owner,
+                      owner_role: form.owner_role,
+                      owner_account_id: form.owner_account_id,
+                    }}
+                    accounts={accounts}
+                    accountsError={accountsError}
+                    onRetryAccounts={onRetryAccounts}
+                    disabled={saving}
+                    onChange={(next) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        owner: next.owner,
+                        owner_role: next.owner_role,
+                        owner_account_id: next.owner_account_id,
+                      }))
+                    }
+                  />
                   <div className="fld">
                     <label htmlFor="c-status">项目状态</label>
                     <select

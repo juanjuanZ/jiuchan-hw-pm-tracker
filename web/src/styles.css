@@ -932,9 +932,43 @@ body.has-shell .app-shell.is-sb-collapsed #main {
   min-width: 0;
 }
 
-.fld input:hover,
-.fld select:hover {
+.fld input:hover:not(:disabled),
+.fld select:hover:not(:disabled) {
   border-color: #c9cdd4;
+}
+
+.btn:hover:disabled,
+.btn-primary:hover:disabled,
+.btn-danger:hover:disabled {
+  cursor: not-allowed;
+}
+
+.btn:hover:disabled {
+  background: var(--card);
+  border-color: var(--line);
+}
+
+.btn-primary:hover:disabled {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.btn-danger:hover:disabled {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.linkbtn:hover:disabled {
+  text-decoration: none;
+}
+
+.chip:hover:disabled,
+.sb-item:hover:disabled {
+  cursor: not-allowed;
+}
+
+.fld .field-err .linkbtn {
+  margin-left: 4px;
 }
 
 .fld input:focus,

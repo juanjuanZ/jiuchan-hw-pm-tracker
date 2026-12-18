@@ -25,6 +25,7 @@ import App, {
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
+import type { AuthUser } from './api/types';
 import OnboardingTour, {
   TOUR_STEPS,
   TourView,
@@ -35,6 +36,16 @@ import OnboardingTour, {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const adminUser: AuthUser = {
+  id: 1,
+  username: 'demo-admin',
+  display_name: 'demo-admin',
+  job_role: '产品经理',
+  role: 'admin',
+  must_change_password: false,
+  onboarding_completed: false,
+};
 
 const createCapture = vi.hoisted(() => ({
   props: null as {
@@ -50,6 +61,7 @@ const pageCapture = vi.hoisted(() => ({
     refreshKey?: number;
     onCreateProject?: () => void;
     onOpenCreateImport?: () => void;
+    canManage?: boolean;
     onChanged?: () => void;
   } | null,
   home: null as {
@@ -64,6 +76,7 @@ vi.mock('./pages/ProjectListPage', () => ({
     refreshKey?: number;
     onCreateProject?: () => void;
     onOpenCreateImport?: () => void;
+    canManage?: boolean;
     onChanged?: () => void;
   }) => {
     pageCapture.list = props;
@@ -171,7 +184,7 @@ describe('App shell views', () => {
   it('shell view renders sidebar nav, account, logout button and topbar title', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
+        user={adminUser}
         view={{ name: 'list' }}
         createOpen={false}
         createTab={'single'}
@@ -190,7 +203,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.11.1');
+    expect(APP_VERSION).toBe('0.12.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -198,7 +211,8 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(4);
+    expect(html.match(/class="sb-item/g)?.length).toBe(5);
+    expect(html).toContain('<span>账号管理</span>');
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
     const ganttIdx = html.indexOf('<span>甘特图</span>');
@@ -207,7 +221,7 @@ describe('App shell views', () => {
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
     expect(ganttIdx).toBeLessThan(statsIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.11\.1<\/span>[\s\S]*退出/);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.12\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -220,7 +234,7 @@ describe('App shell views', () => {
   it('shell view shows detail title, logout error and busy label', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
+        user={adminUser}
         view={{ name: 'detail', projectId: 7 }}
         createOpen={false}
         createTab={'single'}
@@ -246,7 +260,7 @@ describe('App shell views', () => {
   it('home view marks the home nav item active and renders HomePage', () => {
     const html = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false, onboarding_completed: false }}
+        user={adminUser}
         view={{ name: 'home' }}
         createOpen={false}
         createTab={'single'}
@@ -376,7 +390,7 @@ describe('App shell views', () => {
 
 function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
   return {
-    user: { username: 'demo-admin', must_change_password: false, onboarding_completed: false },
+    user: adminUser,
     view: { name: 'list' as const },
     createOpen: false,
     createTab: 'single' as const,
@@ -391,6 +405,68 @@ function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
     ...overrides,
   };
 }
+
+const memberUser: AuthUser = {
+  id: 2,
+  username: 'alice',
+  display_name: '爱丽丝',
+  job_role: '产品经理',
+  role: 'member',
+  must_change_password: false,
+  onboarding_completed: true,
+};
+
+describe('account display, password entry and admin-only accounts', () => {
+  it('admin sidebar shows display name with role, change password and accounts entry', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: adminUser, view: { name: 'list' } })} />,
+    );
+    expect(html).toContain('demo-admin（管理员）');
+    expect(html).toContain('修改密码');
+    expect(html).toContain('<span>账号管理</span>');
+    expect(pageCapture.list?.canManage).toBe(true);
+    expect(typeof pageCapture.list?.onCreateProject).toBe('function');
+    expect(typeof pageCapture.list?.onOpenCreateImport).toBe('function');
+  });
+
+  it('member sidebar shows member role and change password but no accounts entry', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'list' } })} />,
+    );
+    expect(html).toContain('爱丽丝（成员）');
+    expect(html).toContain('修改密码');
+    expect(html).not.toContain('账号管理');
+    expect(pageCapture.list?.canManage).toBe(false);
+    expect(pageCapture.list?.onCreateProject).toBeUndefined();
+    expect(pageCapture.list?.onOpenCreateImport).toBeUndefined();
+  });
+
+  it('member cannot render accounts view or create dialog', () => {
+    const accountsHtml = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'accounts' } })} />,
+    );
+    expect(accountsHtml).not.toContain('id="v-accounts"');
+    expect(accountsHtml).not.toContain('class="view accounts-page"');
+
+    createCapture.props = null;
+    const createHtml = renderToStaticMarkup(
+      <ShellView
+        {...shellProps({ user: memberUser, view: { name: 'list' }, createOpen: true })}
+      />,
+    );
+    expect(createHtml).not.toContain('创建项目弹层');
+    expect(createCapture.props).toBeNull();
+  });
+
+  it('admin renders accounts view when navigated', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: adminUser, view: { name: 'accounts' } })} />,
+    );
+    expect(html).toContain('id="v-accounts"');
+    expect(html).toContain('class="view accounts-page"');
+    expect(html).toContain('账号管理');
+  });
+});
 
 describe('gantt entry and detail return', () => {
   it('renders the gantt view with title and marks gantt nav active', () => {
@@ -532,8 +608,12 @@ describe('sidebar collapse', () => {
 });
 
 describe('onboarding auto-start and replay wiring', () => {
-  const unseenUser = {
+  const unseenUser: AuthUser = {
+    id: 1,
     username: 'demo-admin',
+    display_name: 'demo-admin',
+    job_role: '产品经理',
+    role: 'admin',
     must_change_password: false,
     onboarding_completed: false,
   };

@@ -78,6 +78,7 @@ function makeNode(overrides: Partial<GanttNode> = {}): GanttNode {
     phase: '立项',
     owner: '',
     ownerRole: '产品经理',
+    ownerAccountId: null,
     status: '未开始',
     plan: '',
     actual: '',
@@ -96,6 +97,7 @@ function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     status: '进行中',
     owner: '张三',
     owner_role: '产品经理',
+    owner_account_id: null,
     plan_start_date: null,
     plan_finish_date: '2026-12-20',
     actual_finish_date: null,
@@ -126,6 +128,8 @@ function makeRawNode(node_no: number, overrides: Partial<ProjectNode> = {}): Pro
     phase: node_no <= 3 ? '立项' : node_no <= 20 ? 'EVT' : 'DVT',
     owner_role: '',
     owner_name: '',
+    owner_account_id: null,
+    updated_by: null,
     status: '未开始',
     plan_start_date: null,
     plan_date: null,
@@ -407,6 +411,8 @@ describe('数据映射与节点分组', () => {
       makeRawNode(2, {
         name: '方案论证',
         owner_name: '  李思远  ',
+        owner_account_id: null,
+        updated_by: null,
         status: '进行中',
         plan_start_date: '2026-12-03',
         plan_date: '2026-12-10',
@@ -1722,6 +1728,7 @@ function panelFixture(): GanttProject[] {
           phase: 'EVT',
           owner: '李工',
           ownerRole: '结构工程师',
+          ownerAccountId: null,
           status: '进行中',
           nodeProgress: 35,
           pstart: '2026-12-01',
@@ -1908,6 +1915,7 @@ describe('速览面板：未选中与项目/节点选中', () => {
             phase: 'DVT',
             owner: '',
             ownerRole: '测试工程师',
+            ownerAccountId: null,
             status: '未开始',
             nodeProgress: null,
             pstart: '',
@@ -2064,6 +2072,7 @@ describe('速览选中状态、面板按钮与 Esc', () => {
       status: '进行中',
       owner_name: '',
       owner_role: '结构工程师',
+      owner_account_id: null,
       node_progress: '',
       plan_start_date: '',
       plan_date: '',
@@ -2304,5 +2313,67 @@ describe('速览选中状态、面板按钮与 Esc', () => {
     expect(plain).not.toContain('is-sel');
     expect(plain).not.toContain('aria-selected');
     expect(plain).not.toContain('aria-pressed');
+  });
+});
+
+
+describe('member gantt node edit gating', () => {
+  const member = {
+    id: 2,
+    username: 'alice',
+    display_name: '爱丽丝',
+    job_role: '产品经理',
+    role: 'member' as const,
+    must_change_password: false,
+    onboarding_completed: true,
+  };
+  const canEditNode = (project: GanttProject, node: GanttNode) =>
+    project.status !== '停止' && node.ownerAccountId === member.id;
+
+  it('quick panel edit is disabled for nodes not owned by the member', () => {
+    const other = makeNode({ seq: 4, name: '他人节点', ownerAccountId: 3 });
+    const own = makeNode({ seq: 5, name: '我的节点', ownerAccountId: 2 });
+    const project = makeProject({ id: 1, nodes: [other, own] });
+
+    const otherHtml = renderToStaticMarkup(
+      <GanttQuickPanel
+        projects={[project]}
+        selection={{ kind: 'node', projectId: 1, seq: 4 }}
+        onOpenProject={() => undefined}
+        onEditNode={() => undefined}
+        onToggle={() => undefined}
+        canEditNode={canEditNode}
+      />,
+    );
+    expect(otherHtml).toMatch(/<button[^>]*disabled=""[^>]*>编辑节点<\/button>/);
+
+    const ownHtml = renderToStaticMarkup(
+      <GanttQuickPanel
+        projects={[project]}
+        selection={{ kind: 'node', projectId: 1, seq: 5 }}
+        onOpenProject={() => undefined}
+        onEditNode={() => undefined}
+        onToggle={() => undefined}
+        canEditNode={canEditNode}
+      />,
+    );
+    expect(ownHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>编辑节点<\/button>/);
+    expect(ownHtml).toContain('>编辑节点</button>');
+  });
+
+  it('quick panel edit is disabled for stopped projects even when owned', () => {
+    const own = makeNode({ seq: 5, name: '我的节点', ownerAccountId: 2 });
+    const project = makeProject({ id: 1, status: '停止', nodes: [own] });
+    const html = renderToStaticMarkup(
+      <GanttQuickPanel
+        projects={[project]}
+        selection={{ kind: 'node', projectId: 1, seq: 5 }}
+        onOpenProject={() => undefined}
+        onEditNode={() => undefined}
+        onToggle={() => undefined}
+        canEditNode={canEditNode}
+      />,
+    );
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>编辑节点<\/button>/);
   });
 });
