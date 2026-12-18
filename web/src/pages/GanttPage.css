@@ -50,8 +50,12 @@
 .gt-lag{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;color:var(--danger);font-variant-numeric:tabular-nums}
 .gt-lag i{width:6px;height:6px;border-radius:50%;background:var(--danger);display:inline-block}
 .gt-grow .gt-l{background:#fafbfc}
-.gt-glabel{width:var(--lw,480px);padding-left:44px;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap}
-.gt-glabel span{margin-left:6px;font-size:11.5px;font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
+.gt-glabel{width:var(--lw,480px);height:100%;padding:0 8px 0 44px;border:0;background:transparent;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap;display:flex;align-items:center;gap:4px;text-align:left;transition:background .12s,color .12s}
+.gt-glabel:hover{background:var(--gray-soft);color:var(--ink)}
+.gt-glabel:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.gt-gchev{flex:none;font-style:normal;font-size:12px;line-height:1;color:var(--ink3)}
+.gt-gname{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gt-gspan{flex:none;font-size:11.5px;font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
 .gt-prow:hover .gt-l,.gt-nrow:hover .gt-l{background:#f8fbfd}
 .gt-prow:hover .gt-r,.gt-nrow:hover .gt-r{background:rgba(248,251,253,.88)}
 .gt-nrow:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
@@ -89,7 +93,7 @@
 .gt-grid.is-lhide .gt-lhead .gt-c-name,.gt-grid.is-lhide .gt-c-pname,.gt-grid.is-lhide .gt-c-nname{width:auto;flex:1 1 auto;min-width:0}
 .gt-grid.is-lhide .gt-c-pname{overflow:hidden}
 .gt-grid.is-lhide .gt-lag{display:none}
-.gt-grid.is-lhide .gt-glabel{padding-left:24px;overflow:hidden;text-overflow:ellipsis}
+.gt-grid.is-lhide .gt-glabel{padding-left:24px;overflow:hidden}
 .gt-rh-top{position:relative;height:20px;border-bottom:1px solid var(--line2)}
 .gt-rh-mo{position:absolute;top:0;height:20px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:500;color:var(--ink3);border-right:1px solid #eceef1;white-space:nowrap;box-sizing:border-box;overflow:hidden;font-variant-numeric:tabular-nums}
 .gt-rh-days.rh-abs{display:block;position:relative;height:28px;overflow:hidden}

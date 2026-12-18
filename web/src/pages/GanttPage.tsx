@@ -256,8 +256,10 @@ export function GanttRows({
   today,
   V,
   leftHidden = false,
+  closedGroups = {},
   onOpenProject,
   onToggleProject,
+  onToggleGroup,
 }: {
   projects: GanttProject[];
   open: Record<number, boolean>;
@@ -265,8 +267,10 @@ export function GanttRows({
   today: string;
   V: GanttView;
   leftHidden?: boolean;
+  closedGroups?: Record<string, boolean>;
   onOpenProject: (projectId: number) => void;
   onToggleProject: (projectId: number) => void;
+  onToggleGroup?: (key: string) => void;
 }) {
   const visible = visibleGanttProjects(projects, hideDone);
   if (visible.length === 0) {
@@ -354,17 +358,32 @@ export function GanttRows({
     );
     if (!isOpen) return;
     visibleGanttGroups(p.nodes, hideDone).forEach(({ stage, nodes }) => {
+      const groupKey = `${p.id}:${stage.key}`;
+      const closed = !!closedGroups[groupKey];
       rows.push(
         <div key={`g-${p.id}-${stage.key}`} className="gt-row gt-grow">
           <div className="gt-l">
-            <div className="gt-glabel">
-              {stage.name}
-              <span>{stage.span}</span>
-            </div>
+            <button
+              type="button"
+              className="gt-glabel"
+              aria-expanded={!closed}
+              aria-label={`${closed ? '展开' : '收起'} ${stage.name} 分组`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleGroup?.(groupKey);
+              }}
+            >
+              <i className="gt-gchev" aria-hidden="true">
+                {closed ? '▸' : '▾'}
+              </i>
+              <span className="gt-gname">{stage.name}</span>
+              <span className="gt-gspan">{stage.span}</span>
+            </button>
           </div>
           <div className="gt-r" />
         </div>,
       );
+      if (closed) return;
       nodes.forEach((n) => {
         const late = gtNodeOverdue(n, today);
         const ncls = nodeBarClass(n, late);
@@ -437,10 +456,11 @@ export function GanttBoard({
   useEffect(() => {
     saveGanttUi(ui);
   }, [ui]);
-  const { scale, anchor, open, leftHidden, hideDone } = ui;
+  const { scale, anchor, open, closedGroups, leftHidden, hideDone } = ui;
   const [scrollWidth, setScrollWidth] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
+  const toggleGroup = (key: string) => dispatch({ type: 'group', key });
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -619,8 +639,10 @@ export function GanttBoard({
               today={today}
               V={V}
               leftHidden={leftHidden}
+              closedGroups={closedGroups}
               onOpenProject={onOpenProject}
               onToggleProject={toggleProject}
+              onToggleGroup={toggleGroup}
             />
           </div>
         </div>

@@ -198,6 +198,7 @@ export type GanttUiState = {
   scale: GanttScale;
   anchor: string | null;
   open: Record<number, boolean>;
+  closedGroups: Record<string, boolean>;
   leftHidden: boolean;
   hideDone: boolean;
 };
@@ -208,13 +209,15 @@ export type GanttUiAction =
   | { type: 'today'; today: string }
   | { type: 'left' }
   | { type: 'hideDone'; checked: boolean }
-  | { type: 'project'; id: number };
+  | { type: 'project'; id: number }
+  | { type: 'group'; key: string };
 
 export function initGanttUi(today: string): GanttUiState {
   return {
     scale: 'month',
     anchor: null,
     open: {},
+    closedGroups: {},
     leftHidden: false,
     hideDone: false,
   };
@@ -223,11 +226,21 @@ export function initGanttUi(today: string): GanttUiState {
 let savedGanttUi: GanttUiState | null = null;
 
 export function saveGanttUi(state: GanttUiState): void {
-  savedGanttUi = { ...state, open: { ...state.open } };
+  savedGanttUi = {
+    ...state,
+    open: { ...state.open },
+    closedGroups: { ...state.closedGroups },
+  };
 }
 
 export function loadGanttUi(): GanttUiState | null {
-  return savedGanttUi ? { ...savedGanttUi, open: { ...savedGanttUi.open } } : null;
+  return savedGanttUi
+    ? {
+        ...savedGanttUi,
+        open: { ...savedGanttUi.open },
+        closedGroups: { ...savedGanttUi.closedGroups },
+      }
+    : null;
 }
 
 export function clearGanttUi(): void {
@@ -249,7 +262,8 @@ function isIsoDate(value: unknown): value is string {
 export function initialGanttUi(today: string, saved: unknown): GanttUiState {
   if (!saved || typeof saved !== 'object') return initGanttUi(today);
   const s = saved as Record<string, unknown>;
-  const { scale, anchor, open, leftHidden, hideDone } = s;
+  const { scale, anchor, open, closedGroups, leftHidden, hideDone } = s;
+  const groups = closedGroups === undefined ? {} : closedGroups;
   if (
     !isGanttScale(scale) ||
     (anchor !== null && !isIsoDate(anchor)) ||
@@ -258,7 +272,11 @@ export function initialGanttUi(today: string, saved: unknown): GanttUiState {
     !open ||
     typeof open !== 'object' ||
     Array.isArray(open) ||
-    !Object.values(open).every((v) => typeof v === 'boolean')
+    !Object.values(open).every((v) => typeof v === 'boolean') ||
+    !groups ||
+    typeof groups !== 'object' ||
+    Array.isArray(groups) ||
+    !Object.values(groups).every((v) => typeof v === 'boolean')
   ) {
     return initGanttUi(today);
   }
@@ -266,6 +284,7 @@ export function initialGanttUi(today: string, saved: unknown): GanttUiState {
     scale,
     anchor: anchor as string | null,
     open: { ...(open as Record<number, boolean>) },
+    closedGroups: { ...(groups as Record<string, boolean>) },
     leftHidden,
     hideDone,
   };
@@ -285,6 +304,14 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
       return { ...state, hideDone: action.checked };
     case 'project':
       return { ...state, open: { ...state.open, [action.id]: !state.open[action.id] } };
+    case 'group':
+      return {
+        ...state,
+        closedGroups: {
+          ...state.closedGroups,
+          [action.key]: !state.closedGroups[action.key],
+        },
+      };
   }
 }
 
