@@ -149,14 +149,15 @@ function realNode(nodeNo: number): ProjectNode {
 describe('friendlyDetailError', () => {
   it('maps project_stopped / 409 to Chinese', () => {
     expect(friendlyDetailError(new ApiError(409, { detail: 'project_stopped' }))).toBe(
-      '项目已停止，不能再修改',
+      '项目已终止，不能再修改',
     );
-    expect(friendlyDetailError(new ApiError(409, null))).toBe('项目已停止，不能再修改');
+    expect(friendlyDetailError(new ApiError(409, null))).toBe('项目已终止，不能再修改');
   });
 
   it('recognizes confirm_required and never leaks the code', () => {
     const message = friendlyDetailError(new ApiError(422, { detail: 'confirm_required' }));
     expect(message).toContain('确认');
+    expect(message).toBe('请再次确认是否终止项目');
     expect(message).not.toContain('confirm_required');
   });
 
@@ -390,6 +391,8 @@ describe('stopped project owner role readonly', () => {
     expect(html).toContain('项目负责人');
     expect(html).toContain('张三 · 结构');
     expect(html).not.toContain('d-owner-role');
+    expect(html).toContain('>终止<');
+    expect(html).not.toContain('>停止<');
     expect(html).not.toContain('<select');
 
     const empty = renderToStaticMarkup(
@@ -614,7 +617,7 @@ describe('node edit form and patch', () => {
       nodeSaveErrorMessage(new ApiError(422, { detail: '计划完成日不能早于计划开始日' })),
     ).toBe('计划完成日不能早于计划开始日');
     expect(nodeSaveErrorMessage(new ApiError(409, { detail: 'project_stopped' }))).toBe(
-      '项目已停止，不能再修改',
+      '项目已终止，不能再修改',
     );
     expect(nodeSaveErrorMessage(new ApiError(404, { detail: 'project_not_found' }))).toBe(
       '项目不存在',
@@ -688,7 +691,7 @@ describe('submitNodeEdit', () => {
     mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
     expect(await submitNodeEdit(7, 4, validForm)).toEqual({
       ok: false,
-      error: '项目已停止，不能再修改',
+      error: '项目已终止，不能再修改',
     });
 
     mockedPatchNode.mockRejectedValue(new Error('network down'));
@@ -1088,7 +1091,7 @@ describe('NodeTable', () => {
 describe('AutoStrip', () => {
   const noop = () => undefined;
 
-  it('labels current stage as 最早未完成 and shows 全部阶段完成 when all done', () => {
+  it('labels current stage as 最早未完成 and shows 结项 when all done', () => {
     const html = renderToStaticMarkup(
       <AutoStrip project={projectRow()} phaseFilter={null} onTogglePhase={noop} />,
     );
@@ -1106,7 +1109,8 @@ describe('AutoStrip', () => {
         onTogglePhase={noop}
       />,
     );
-    expect(doneHtml).toContain('<span class="auto-v">全部阶段完成</span>');
+    expect(doneHtml).toContain('<span class="auto-v">结项</span>');
+    expect(doneHtml).not.toContain('全部阶段完成');
   });
 
   it('renders three clickable phase buttons with aria-pressed and toggles on click', () => {

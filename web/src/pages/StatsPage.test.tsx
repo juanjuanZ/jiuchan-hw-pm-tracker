@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listProjects } from '../api/client';
+import { stageLabel, statusLabel } from '../api/types';
 import StatsPage, {
   DrillDialog,
   StatsContent,
@@ -67,6 +68,15 @@ function section(html: string, label: string): string {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('display labels', () => {
+  it('maps internal status/stage values to user-visible labels', () => {
+    expect(statusLabel('停止')).toBe('终止');
+    expect(statusLabel('进行中')).toBe('进行中');
+    expect(stageLabel('全部阶段完成')).toBe('结项');
+    expect(stageLabel('EVT')).toBe('EVT');
+  });
 });
 
 describe('S1 filters, ranges and options', () => {
@@ -353,8 +363,8 @@ describe('S4 human stats by person', () => {
   it('groups applicable nodes by owner and computes next due node', () => {
     const data = makeStatsProjects();
     const rows = computeHumanByPerson(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
-    expect(rows.map((r) => r.name)).toEqual(['赵工', '李工', '王工', '钱工', '未指派']);
-    expect(rows.reduce((sum, r) => sum + r.nodeCount, 0)).toBe(9);
+    expect(rows.map((r) => r.name)).toEqual(['赵工', '李工', '王工', '钱工']);
+    expect(rows.reduce((sum, r) => sum + r.nodeCount, 0)).toBe(7);
     const zhao = rows.find((r) => r.name === '赵工')!;
     expect(zhao).toMatchObject({
       projectIds: [3, 1],
@@ -379,22 +389,35 @@ describe('S4 human stats by person', () => {
     expect(li.nextDue?.nodeName).toBe('样机');
     const qian = rows.find((r) => r.name === '钱工')!;
     expect([...qian.projectIds].sort()).toEqual([1, 5]);
+    expect(qian.nodeCount).toBe(1);
     expect(qian.dueSoon).toBe(1);
-    const unassigned = rows.find((r) => r.name === '未指派')!;
-    expect(unassigned.key).toBe('');
-    expect(unassigned).toMatchObject({
-      nodeCount: 2,
-      notStarted: 1,
-      done: 1,
-      dueSoon: 1,
-    });
-    expect(unassigned.nextDue?.nodeName).toBe('软件联调');
+    expect(rows.some((r) => r.name === '未指派')).toBe(false);
+    const nodeNames = rows.flatMap((r) => r.nodes.map((n) => n.nodeName));
+    expect(nodeNames).not.toContain('软件联调');
+    expect(nodeNames).not.toContain('中试评审');
     expect(rows.some((r) => r.name === '孙工')).toBe(false);
     expect(metricNodes(zhao.nodes, 'overdue').map((n) => n.nodeName)).toEqual([
       '样机验证',
       '立项评审',
     ]);
     expect(metricNodes(zhao.nodes, 'running').map((n) => n.nodeName)).toEqual(['样机验证']);
+  });
+
+  it('excludes unassigned applicable nodes from person rows but keeps role unassigned counts', () => {
+    const data = makeStatsProjects();
+    const filters = { ...DEFAULT_STATS_FILTERS, role: '嵌入式' };
+    expect(computeHumanByPerson(data, filters, FIXED_TODAY)).toEqual([]);
+    const role = computeHumanByRole(data, filters, FIXED_TODAY);
+    expect(role).toHaveLength(1);
+    expect(role[0]).toMatchObject({
+      role: '嵌入式',
+      nodeCount: 1,
+      unassigned: 1,
+      peopleCount: 0,
+    });
+    expect(
+      computeHumanByPerson(data, { ...DEFAULT_STATS_FILTERS, owner: '孙工' }, FIXED_TODAY),
+    ).toEqual([]);
   });
 
   it('applies owner and role filters to person and role views', () => {
@@ -640,11 +663,17 @@ describe('S7 export generation', () => {
       '—',
     ]);
     expect(projects.rows[3][2]).toBe('—');
+    expect(projects.rows[1][4]).toBe('结项');
+    expect(projects.rows[4][3]).toBe('终止');
+    expect(projects.rows.flat()).not.toContain('停止');
+    expect(projects.rows.flat()).not.toContain('全部阶段完成');
 
     const persons = computeHumanByPerson(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
     const person = personTable(persons);
     expect(person.headers).toHaveLength(9);
-    expect(person.rows).toHaveLength(5);
+    expect(person.rows).toHaveLength(4);
+    expect(person.rows.map((r) => r[0])).toEqual(['赵工', '李工', '王工', '钱工']);
+    expect(person.rows.flat()).not.toContain('未指派');
     expect(person.rows[0][8]).toContain('DEMO-003 智能水杯C · #1 立项评审');
 
     const roles = computeHumanByRole(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
@@ -867,7 +896,7 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
       '口径：滞后＝筛选后逾期未完成节点，滞后项目＝有逾期节点的项目；按期＝已完成项目的实际完成日不晚于计划完成日。',
     );
     expect(html).toContain(
-      '口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。',
+      '口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。按人仅统计已填负责人的适用节点（未指派节点不计入）；按岗位保留「未指派节点数」列。',
     );
     expect(html).toContain(
       '口径：超期/临期均指未完成节点，逾期按今天（上海时区）算；点任一行打开项目详情。',
@@ -898,13 +927,19 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(progress).toContain('状态分布');
     expect(progress).toContain('当前阶段分布');
     expect(progress).toContain('aria-label="查看 暂停中 项目明细"');
+    expect(progress).toContain('aria-label="查看 终止 项目明细"');
+    expect(progress).toContain('>终止<');
+    expect(progress).not.toContain('>停止<');
+    expect(progress).toContain('>结项<');
+    expect(progress).not.toContain('全部阶段完成');
     expect(progress).not.toContain('NaN');
     expect(progress).not.toContain('Infinity');
 
     const human = section(html, '人力统计');
     expect(human).toContain('按人');
     expect(human).toContain('按岗位');
-    expect(human).toContain('未指派');
+    expect(human).not.toContain('>未指派<');
+    expect(human).toContain('未指派节点不计入');
     expect(human).toContain('DEMO-003 智能水杯C · #1 立项评审 · 2026-12-05');
 
     const risk = section(html, '风险与卡点');
@@ -1038,7 +1073,8 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(projectHtml).toContain('id="stats-drill-title">已完成 · 项目明细</h2>');
     expect(projectHtml).toContain('aria-label="关闭"');
     expect(projectHtml).toContain('aria-label="打开项目 DEMO-002 智能水杯B"');
-    expect(projectHtml).toContain('全部阶段完成');
+    expect(projectHtml).toContain('结项');
+    expect(projectHtml).not.toContain('全部阶段完成');
 
     const emptyNode = renderToStaticMarkup(
       <DrillDialog

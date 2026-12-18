@@ -215,6 +215,41 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
     expect(panelHtml).toContain('示例项目');
   });
 
+  it('项目状态与当前阶段按显示文案输出终止/结项', () => {
+    const projects = [
+      toGanttProject(projectRow({ status: '停止', current_stage: '全部阶段完成' }), []),
+    ];
+    const panelHtml = renderToStaticMarkup(
+      GanttQuickPanel({
+        projects,
+        selection: { kind: 'project', id: 1 },
+        onOpenProject: () => undefined,
+        onEditNode: () => undefined,
+        onToggle: () => undefined,
+      }),
+    );
+    expect(panelHtml).toContain('终止');
+    expect(panelHtml).not.toContain('停止');
+    expect(panelHtml).toContain('结项');
+    expect(panelHtml).not.toContain('全部阶段完成');
+    const rowsHtml = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{}}
+        hideDone={false}
+        today="2026-12-18"
+        V={gtView('month', '2026-12-01')}
+        closedGroups={{}}
+        selection={{ kind: 'project', id: 1 }}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(rowsHtml).toContain('终止');
+    expect(rowsHtml).not.toContain('停止');
+  });
+
   it('保存失败返回错误文案且不刷新项目', async () => {
     mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
     const result = await saveGanttNodeEdit(1, 4, {
@@ -226,7 +261,7 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_date: '',
     });
-    expect(result).toEqual({ ok: false, error: '项目已停止，不能再修改' });
+    expect(result).toEqual({ ok: false, error: '项目已终止，不能再修改' });
     expect(mockedGetProject).not.toHaveBeenCalled();
   });
 });

@@ -967,6 +967,33 @@ def test_project_status_red_fill_pause_text_and_empty_sheet(settings, ready_clie
     assert len(_snapshot(settings)["projects"]) == 2
 
 
+def test_project_status_accepts_terminated_and_legacy_stopped(settings, ready_client):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-001",
+                "name": "示例项目A",
+                "model": "M-100",
+                "owner": "张三",
+                "status_text": "终止",
+            },
+            {
+                "project_no": "DEMO-002",
+                "name": "示例项目B",
+                "model": "M-200",
+                "owner": "李四",
+                "status_text": "停止",
+            },
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 2
+    by_no = {p["project_no"]: p for p in _snapshot(settings)["projects"]}
+    assert by_no["DEMO-001"]["status"] == "停止"
+    assert by_no["DEMO-002"]["status"] == "停止"
+
+
 ROLE_EXPECTED_OWNER = {
     "产品经理": "产品甲",
     "结构": "结构乙",

@@ -93,7 +93,10 @@ describe('onboarding tour steps and geometry', () => {
     expect(TOUR_STEPS[2].text).toContain('28 节点');
     expect(TOUR_STEPS[3].text).toContain('.xlsx');
     expect(TOUR_STEPS[4].text).toContain('当前阶段（最早未完成）');
-    expect(TOUR_STEPS[4].text).toContain('停止后只读');
+    expect(TOUR_STEPS[4].text).toContain('终止后只读');
+    expect(TOUR_STEPS[4].text).toContain('全完成显示结项');
+    expect(TOUR_STEPS[4].text).not.toContain('停止');
+    expect(TOUR_STEPS[4].text).not.toContain('全部阶段完成');
     expect(TOUR_STEPS[5].text).toContain('编辑节点');
     expect(TOUR_STEPS[5].text).toContain('0–100');
     expect(TOUR_STEPS[6].text).toContain('甘特图');
@@ -103,7 +106,8 @@ describe('onboarding tour steps and geometry', () => {
     expect(TOUR_STEPS[8].text).toContain('0 行也输出表头');
     expect(TOUR_STEPS[9].text).toContain('将删除 N 个项目、X 个节点，删除后不可恢复');
     expect(TOUR_STEPS[9].text).toContain('已完成');
-    expect(TOUR_STEPS[9].text).toContain('停止');
+    expect(TOUR_STEPS[9].text).toContain('终止');
+    expect(TOUR_STEPS[9].text).not.toContain('停止');
     expect(TOUR_STEPS[9].text).toContain('版本号');
     expect(TOUR_STEPS.every((step) => !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(step.title + step.text))).toBe(true);
   });

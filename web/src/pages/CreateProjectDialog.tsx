@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, createProject } from '../api/client';
-import { OWNER_ROLES } from '../api/types';
+import { OWNER_ROLES, statusLabel } from '../api/types';
 import type { ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import { ImportPanel } from './ImportPage';
@@ -329,7 +329,7 @@ export default function CreateProjectDialog({
                     >
                       {STATUS_OPTIONS.map((status) => (
                         <option key={status} value={status}>
-                          {status}
+                          {statusLabel(status)}
                         </option>
                       ))}
                     </select>
