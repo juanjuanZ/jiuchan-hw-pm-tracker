@@ -237,6 +237,134 @@ def test_reimport_same_file_is_idempotent_all_skipped(settings, ready_client):
     assert _snapshot(settings) == before
 
 
+def test_import_accepts_empty_and_blank_model(settings, ready_client):
+    data = build_workbook(
+        [
+            _valid_row("DEMO-001", model=None),
+            _valid_row("DEMO-002", model=""),
+            _valid_row("DEMO-003", model="   "),
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "inserted": 3,
+        "updated": 0,
+        "skipped": 0,
+        "error_rows": 0,
+        "errors": [],
+    }
+    snapshot = _snapshot(settings)
+    assert [(p["project_no"], p["model"]) for p in snapshot["projects"]] == [
+        ("DEMO-001", ""),
+        ("DEMO-002", ""),
+        ("DEMO-003", ""),
+    ]
+
+    again = _upload(ready_client, data)
+    assert again.status_code == 200, again.text
+    assert again.json() == {
+        "inserted": 0,
+        "updated": 0,
+        "skipped": 3,
+        "error_rows": 0,
+        "errors": [],
+    }
+    assert _snapshot(settings) == snapshot
+
+
+def test_import_normalizes_slash_model_to_empty(settings, ready_client):
+    data = build_workbook([_valid_row("DEMO-001", model="/")])
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 1
+    assert [p["model"] for p in _snapshot(settings)["projects"]] == [""]
+
+
+def test_import_mixed_model_and_empty_model_created(settings, ready_client):
+    data = build_workbook(
+        [
+            _valid_row("DEMO-001", model="M-100"),
+            _valid_row("DEMO-002", model=None),
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 2
+    snapshot = _snapshot(settings)
+    assert [(p["project_no"], p["model"]) for p in snapshot["projects"]] == [
+        ("DEMO-001", "M-100"),
+        ("DEMO-002", ""),
+    ]
+
+
+def test_duplicate_empty_model_in_file_rejected(settings, ready_client):
+    data = build_workbook(
+        [
+            _valid_row("DEMO-001", model=None),
+            _valid_row("DEMO-001", model="   "),
+        ]
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 422, resp.text
+    errors = resp.json()["errors"]
+    assert any(
+        e["row"] == 11
+        and e["field"] == "项目编号+型号"
+        and "第 10 行" in e["message"]
+        for e in errors
+    ), errors
+    assert _snapshot(settings)["projects"] == []
+
+
+def test_same_project_no_empty_and_nonempty_model_coexist_and_update(
+    settings, ready_client
+):
+    first = build_workbook(
+        [
+            _valid_row("DEMO-001", model=None),
+            {**_valid_row("DEMO-001", model="M-100"), "name": "示例项目B"},
+        ]
+    )
+    resp = _upload(ready_client, first)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 2
+
+    second = build_workbook(
+        [{**_valid_row("DEMO-001", model=""), "name": "示例项目A改"}]
+    )
+    resp = _upload(ready_client, second)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "inserted": 0,
+        "updated": 1,
+        "skipped": 0,
+        "error_rows": 0,
+        "errors": [],
+    }
+    snapshot = _snapshot(settings)
+    assert [(p["project_no"], p["model"], p["name"]) for p in snapshot["projects"]] == [
+        ("DEMO-001", "", "示例项目A改"),
+        ("DEMO-001", "M-100", "示例项目B"),
+    ]
+
+
+def test_empty_model_returned_by_list_and_detail_api(ready_client):
+    data = build_workbook([_valid_row("DEMO-001", model=None)])
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+
+    listing = ready_client.get("/api/projects")
+    assert listing.status_code == 200, listing.text
+    items = listing.json()["items"]
+    assert len(items) == 1
+    assert items[0]["model"] == ""
+
+    detail = ready_client.get(f"/api/projects/{items[0]['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["project"]["model"] == ""
+
+
 def test_update_overwrites_sheet_fields_preserves_ui_fields_and_logs_status(
     settings, ready_client
 ):
@@ -656,15 +784,15 @@ def test_whole_batch_rejected_on_any_error(settings, ready_client):
                     _valid_row("DEMO-002"),
                     {
                         "project_no": "DEMO-003",
-                        "name": "示例项目C",
-                        "model": None,
+                        "name": None,
+                        "model": "M-300",
                         "owner": "张三",
                         "status_text": "进行中",
                     },
                 ]
             ),
             lambda errs: any(
-                e["row"] == 11 and e["column"] == "E" and e["field"] == "型号"
+                e["row"] == 11 and e["column"] == "D" and e["field"] == "项目名称"
                 for e in errs
             ),
         ),
@@ -697,7 +825,7 @@ def test_whole_batch_rejected_on_any_error(settings, ready_client):
             lambda errs: {
                 (e["row"], e["field"]) for e in errs
             }
-            == {(11, "项目编号"), (11, "项目名称"), (11, "型号"), (11, "总览")},
+            == {(11, "项目编号"), (11, "项目名称"), (11, "总览")},
         ),
         (
             "two_bad_rows",
@@ -707,8 +835,8 @@ def test_whole_batch_rejected_on_any_error(settings, ready_client):
                     _valid_row("DEMO-002"),
                     {
                         "project_no": "DEMO-003",
-                        "name": "示例项目C",
-                        "model": None,
+                        "name": None,
+                        "model": "M-300",
                         "owner": "张三",
                         "status_text": "进行中",
                     },
