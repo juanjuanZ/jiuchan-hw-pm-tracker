@@ -598,9 +598,9 @@ describe('隐藏已完成开关', () => {
         onToggleProject={() => undefined}
       />,
     );
-    expect(rows).toContain('gt-glabel">立项<span');
-    expect(rows).toContain('gt-glabel">EVT<span');
-    expect(rows).toContain('gt-glabel">DVT<span');
+    expect(rows).toContain('gt-gname">立项</span>');
+    expect(rows).toContain('gt-gname">EVT</span>');
+    expect(rows).toContain('gt-gname">DVT</span>');
     expect(rows).toContain('data-seq="4"');
     expect(rows).toContain('data-seq="21"');
     expect(rows).toContain('gt-pbar is-done');
@@ -633,9 +633,9 @@ describe('隐藏已完成开关', () => {
     expect(rows).toContain('data-seq="21"');
     expect(rows).toContain('gt-nbar is-idle');
     // 全被隐藏的立项/EVT 分组标题不渲染，DVT 保留
-    expect(rows).not.toContain('gt-glabel">立项<span');
-    expect(rows).not.toContain('gt-glabel">EVT<span');
-    expect(rows).toContain('gt-glabel">DVT<span');
+    expect(rows).not.toContain('gt-gname">立项</span>');
+    expect(rows).not.toContain('gt-gname">EVT</span>');
+    expect(rows).toContain('gt-gname">DVT</span>');
 
     const full = renderToStaticMarkup(
       <GanttRows
@@ -1151,6 +1151,7 @@ describe('甘特返回保留状态', () => {
     scale: 'quarter' as const,
     anchor: '2027-03-01',
     open: { 1: true },
+    closedGroups: { '1:dvt': true },
     leftHidden: true,
     hideDone: true,
   };
@@ -1159,13 +1160,19 @@ describe('甘特返回保留状态', () => {
     expect(initialGanttUi(today, null)).toEqual(initGanttUi(today));
   });
 
-  it('有合法快照时恢复 5 个字段，且不改原对象', () => {
-    const original = { ...saved, open: { ...saved.open } };
+  it('有合法快照时恢复全部字段（含分组收起），且不改原对象', () => {
+    const original = { ...saved, open: { ...saved.open }, closedGroups: { ...saved.closedGroups } };
     const restored = initialGanttUi(today, original);
     expect(restored).toEqual(saved);
     expect(restored.anchor).toBe('2027-03-01');
     restored.open[1] = false;
+    restored.closedGroups['1:dvt'] = false;
     expect(original).toEqual(saved);
+  });
+
+  it('缺 closedGroups 的旧快照恢复其余字段，分组默认全展开', () => {
+    const { closedGroups: _drop, ...legacy } = saved;
+    expect(initialGanttUi(today, legacy)).toEqual({ ...legacy, closedGroups: {} });
   });
 
   it('auto 快照（anchor: null）合法，恢复后仍为自动起点', () => {
@@ -1185,6 +1192,11 @@ describe('甘特返回保留状态', () => {
     expect(initialGanttUi(today, { ...saved, open: { 1: 'yes' } })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, leftHidden: 1 })).toEqual(fallback);
     expect(initialGanttUi(today, { ...saved, hideDone: 'true' })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, closedGroups: [] })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, closedGroups: null })).toEqual(fallback);
+    expect(initialGanttUi(today, { ...saved, closedGroups: { '1:evt': 'yes' } })).toEqual(
+      fallback,
+    );
     const oldShape = {
       scale: 'quarter',
       ganttMonth: '2027-03',
@@ -1201,7 +1213,9 @@ describe('甘特返回保留状态', () => {
     const loaded = loadGanttUi();
     expect(loaded).toEqual(saved);
     loaded!.open[1] = false;
+    loaded!.closedGroups['1:dvt'] = false;
     expect(loadGanttUi()!.open[1]).toBe(true);
+    expect(loadGanttUi()!.closedGroups['1:dvt']).toBe(true);
     clearGanttUi();
     expect(loadGanttUi()).toBeNull();
   });
@@ -1384,5 +1398,198 @@ describe('左表收起窄左表', () => {
     expect(full).toContain('>实际完成日</span>');
     expect(full).toContain('>进度%</span>');
     expect(full).toContain('>状态</span>');
+  });
+});
+
+describe('甘特分组标题收起/展开（G13）', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-17';
+  const V = gtView('month', '2026-12-01');
+  const count = (html: string, needle: string) => html.split(needle).length - 1;
+  const fullNodes = () =>
+    Array.from({ length: 28 }, (_, i) =>
+      makeNode({ seq: i + 1, name: `节点${i + 1}`, plan: '2026-12-20', pstart: '2026-12-18' }),
+    );
+  const fixture = () => [
+    makeProject({ id: 1, code: 'P-001', name: '项目A', nodes: fullNodes() }),
+    makeProject({
+      id: 2,
+      code: 'P-002',
+      name: '项目B',
+      progress: '80%',
+      progressPct: 80,
+      nodes: fullNodes(),
+    }),
+  ];
+  const renderRows = (
+    closedGroups: Record<string, boolean> = {},
+    open: Record<number, boolean> = { 1: true },
+  ) =>
+    renderToStaticMarkup(
+      <GanttRows
+        projects={fixture()}
+        open={open}
+        hideDone={false}
+        today={today}
+        V={V}
+        closedGroups={closedGroups}
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+        onToggleGroup={() => undefined}
+      />,
+    );
+
+  it('默认全部展开：三组标题为按钮、aria-expanded=true、▾，28 节点行齐全', () => {
+    const rows = renderRows();
+    for (const [name, span] of [
+      ['立项', '#1–3'],
+      ['EVT', '#4–20'],
+      ['DVT', '#21–28'],
+    ]) {
+      expect(rows).toContain(
+        `<button type="button" class="gt-glabel" aria-expanded="true" aria-label="收起 ${name} 分组">`,
+      );
+      expect(rows).toContain(
+        `<i class="gt-gchev" aria-hidden="true">▾</i><span class="gt-gname">${name}</span><span class="gt-gspan">${span}</span>`,
+      );
+    }
+    expect(count(rows, 'class="gt-row gt-grow"')).toBe(3);
+    expect(count(rows, 'class="gt-row gt-nrow"')).toBe(28);
+    expect(rows).toContain('data-seq="1"');
+    expect(rows).toContain('data-seq="28"');
+  });
+
+  it('收起 EVT：标题保留带 ▸/aria-expanded=false，EVT 节点行与条隐藏，其它组/项目不受影响', () => {
+    const rows = renderRows({ '1:evt': true });
+    expect(count(rows, 'class="gt-row gt-grow"')).toBe(3);
+    expect(count(rows, 'class="gt-row gt-nrow"')).toBe(11);
+    expect(rows).toContain(
+      '<button type="button" class="gt-glabel" aria-expanded="false" aria-label="展开 EVT 分组">',
+    );
+    expect(rows).toContain('<i class="gt-gchev" aria-hidden="true">▸</i><span class="gt-gname">EVT</span>');
+    for (let seq = 4; seq <= 20; seq++) {
+      expect(rows).not.toContain(`data-seq="${seq}"`);
+    }
+    for (const seq of [1, 2, 3, 21, 28]) {
+      expect(rows).toContain(`data-seq="${seq}"`);
+    }
+    expect(rows).toContain('aria-expanded="true" aria-label="收起 立项 分组"');
+    expect(rows).toContain('aria-expanded="true" aria-label="收起 DVT 分组"');
+
+    const both = renderRows({ '1:evt': true }, { 1: true, 2: true });
+    expect(both).not.toContain('data-code="P-001" data-seq="4"');
+    expect(both).toContain('data-code="P-001" data-seq="21"');
+    expect(both).toContain('data-code="P-002" data-seq="4"');
+    expect(both).toContain('data-code="P-002" data-seq="20"');
+  });
+
+  it('各组独立收起/展开，再点恢复全部 28 行', () => {
+    expect(count(renderRows({ '1:lx': true }), 'class="gt-row gt-nrow"')).toBe(25);
+    expect(count(renderRows({ '1:evt': true, '1:dvt': true }), 'class="gt-row gt-nrow"')).toBe(3);
+    const allClosed = renderRows({ '1:lx': true, '1:evt': true, '1:dvt': true });
+    expect(count(allClosed, 'class="gt-row gt-grow"')).toBe(3);
+    expect(count(allClosed, 'class="gt-row gt-nrow"')).toBe(0);
+    expect(count(renderRows({}), 'class="gt-row gt-nrow"')).toBe(28);
+  });
+
+  it('项目行收起再展开后分组收起状态保持', () => {
+    expect(renderRows({ '1:evt': true }, {})).not.toContain('gt-grow');
+    const reopened = renderRows({ '1:evt': true }, { 1: true });
+    expect(reopened).toContain('aria-expanded="false" aria-label="展开 EVT 分组"');
+    expect(count(reopened, 'class="gt-row gt-nrow"')).toBe(11);
+  });
+
+  it('reducer：分组收起状态跨尺度/翻页/今天/隐藏已完成/左右表/项目开合保持，再点恢复', () => {
+    let state = initGanttUi(today);
+    expect(state.closedGroups).toEqual({});
+    state = ganttUiReducer(state, { type: 'group', key: '1:evt' });
+    state = ganttUiReducer(state, { type: 'group', key: '1:dvt' });
+    expect(state.closedGroups).toEqual({ '1:evt': true, '1:dvt': true });
+    state = ganttUiReducer(state, { type: 'project', id: 1 });
+    state = ganttUiReducer(state, { type: 'project', id: 1 });
+    state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
+    state = ganttUiReducer(state, { type: 'shift', delta: 1, from: '2026-12-20' });
+    state = ganttUiReducer(state, { type: 'today', today });
+    state = ganttUiReducer(state, { type: 'hideDone', checked: true });
+    state = ganttUiReducer(state, { type: 'left' });
+    expect(state.open[1]).toBe(false);
+    expect(state.closedGroups).toEqual({ '1:evt': true, '1:dvt': true });
+    state = ganttUiReducer(state, { type: 'group', key: '1:evt' });
+    expect(state.closedGroups).toEqual({ '1:evt': false, '1:dvt': true });
+  });
+
+  it('GanttBoard 重新挂载保持分组收起，清空/初始快照默认全展开', () => {
+    saveGanttUi({ ...initGanttUi(today), open: { 1: true }, closedGroups: { '1:evt': true } });
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('aria-expanded="false" aria-label="展开 EVT 分组"');
+    expect(count(html, 'class="gt-row gt-nrow"')).toBe(11);
+    expect(html).not.toContain('data-code="P-001" data-seq="4"');
+
+    clearGanttUi();
+    expect(loadGanttUi()).toBeNull();
+    expect(initGanttUi(today).closedGroups).toEqual({});
+    saveGanttUi({ ...initGanttUi(today), open: { 1: true } });
+    const reopened = renderToStaticMarkup(
+      <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(count(reopened, 'class="gt-row gt-nrow"')).toBe(28);
+    expect(reopened).toContain('aria-expanded="true" aria-label="收起 EVT 分组"');
+  });
+
+  it('旧快照缺 closedGroups 仍恢复其余字段并默认全展开', () => {
+    const legacy = {
+      scale: 'quarter' as const,
+      anchor: '2027-03-01',
+      open: { 1: true },
+      leftHidden: false,
+      hideDone: false,
+    };
+    const restored = initialGanttUi(today, legacy);
+    expect(restored).toEqual({ ...legacy, closedGroups: {} });
+    saveGanttUi(restored);
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('aria-expanded="true" aria-label="收起 EVT 分组"');
+    expect(count(html, 'class="gt-row gt-nrow"')).toBe(28);
+  });
+
+  it('窄左表下分组标题仍为可点按钮且收起生效', () => {
+    saveGanttUi({
+      ...initGanttUi(today),
+      open: { 1: true },
+      leftHidden: true,
+      closedGroups: { '1:evt': true },
+    });
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('is-lhide');
+    expect(html).toContain(
+      '<button type="button" class="gt-glabel" aria-expanded="false" aria-label="展开 EVT 分组">',
+    );
+    expect(html).toContain('aria-expanded="true" aria-label="收起 立项 分组"');
+    expect(count(html, 'class="gt-row gt-nrow"')).toBe(11);
+    expect(html).not.toContain('data-code="P-001" data-seq="4"');
+  });
+
+  it('分组收起不改变顶部统计与项目行进度%', () => {
+    const renderBoard = (closedGroups: Record<string, boolean>) => {
+      saveGanttUi({ ...initGanttUi(today), open: { 1: true, 2: true }, closedGroups });
+      return renderToStaticMarkup(
+        <GanttBoard projects={fixture()} today={today} onOpenProject={() => undefined} />,
+      );
+    };
+    const full = renderBoard({});
+    const closed = renderBoard({ '1:evt': true, '2:dvt': true });
+    for (const id of ['gs-idle', 'gs-run', 'gs-done', 'gs-total', 'gs-rate', 'gs-late']) {
+      const rx = new RegExp(`id="${id}">([^<]*)<`);
+      expect(closed.match(rx)?.[1]).toBe(full.match(rx)?.[1]);
+    }
+    expect(closed).toContain('<span class="gt-c gt-c-pg num">50%</span>');
+    expect(closed).toContain('<span class="gt-c gt-c-pg num">80%</span>');
   });
 });
