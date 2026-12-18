@@ -1,0 +1,1079 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { listProjects } from '../api/client';
+import StatsPage, {
+  DrillDialog,
+  StatsContent,
+  TrendChart,
+  loadStatsData,
+} from './StatsPage';
+import {
+  CLEARED_STATS_FILTERS,
+  DEFAULT_STATS_FILTERS,
+  STATS_CAVEAT,
+  collectNodeDetails,
+  comparisonRanges,
+  computeDueSoonNodes,
+  computeHumanByPerson,
+  computeHumanByRole,
+  computeLaggingProjects,
+  computeOverdueNodes,
+  computeProjectProgress,
+  computeTrend,
+  diffLabel,
+  drillProjects,
+  filteredProjects,
+  formatAvgPct,
+  formatPct,
+  hasActiveStatsFilters,
+  isDueSoon,
+  metricNodes,
+  nextDueText,
+  overdueDays,
+  ownerOptions,
+  projectOptions,
+  rangeBounds,
+  recentPeriods,
+  roleOptions,
+  statsErrorMessage,
+} from './stats/logic';
+import {
+  CSV_BOM,
+  csvEscape,
+  dueSoonTable,
+  exportFileName,
+  exportTableFile,
+  laggingTable,
+  overdueTable,
+  personTable,
+  projectTable,
+  roleTable,
+  tableToCsv,
+  tableToXlsx,
+  toCsv,
+  trendTable,
+} from './stats/export';
+import { FIXED_TODAY, makeStatsProjects } from './stats/fixtures';
+
+function section(html: string, label: string): string {
+  const re = new RegExp(
+    `<section class="stats-block[^"]*" aria-label="${label}">([\\s\\S]*?)<\\/section>`,
+  );
+  const match = re.exec(html);
+  if (!match) throw new Error(`section not found: ${label}`);
+  return match[1];
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('S1 filters, ranges and options', () => {
+  it('defaults to this year and clears to all', () => {
+    expect(DEFAULT_STATS_FILTERS).toEqual({
+      range: 'year',
+      projectId: null,
+      owner: '',
+      role: '',
+      status: null,
+    });
+    expect(CLEARED_STATS_FILTERS).toEqual({
+      range: 'all',
+      projectId: null,
+      owner: '',
+      role: '',
+      status: null,
+    });
+    expect(hasActiveStatsFilters(DEFAULT_STATS_FILTERS)).toBe(true);
+    expect(hasActiveStatsFilters(CLEARED_STATS_FILTERS)).toBe(false);
+    expect(rangeBounds('year', FIXED_TODAY)).toEqual({
+      start: '2026-01-01',
+      end: '2026-12-31',
+    });
+    expect(rangeBounds('month', FIXED_TODAY)).toEqual({
+      start: '2026-12-01',
+      end: '2026-12-31',
+    });
+    expect(rangeBounds('quarter', FIXED_TODAY)).toEqual({
+      start: '2026-10-01',
+      end: '2026-12-31',
+    });
+    expect(rangeBounds('all', FIXED_TODAY)).toBeNull();
+    expect(comparisonRanges('month', FIXED_TODAY)).toMatchObject({
+      current: { start: '2026-12-01', end: '2026-12-31' },
+      previous: { start: '2026-11-01', end: '2026-11-30' },
+      currentLabel: '本月',
+      previousLabel: '上月',
+    });
+    expect(comparisonRanges('quarter', FIXED_TODAY).previous).toEqual({
+      start: '2026-07-01',
+      end: '2026-09-30',
+    });
+    expect(comparisonRanges('year', FIXED_TODAY).previous).toEqual({
+      start: '2025-01-01',
+      end: '2025-12-31',
+    });
+    expect(comparisonRanges('all', FIXED_TODAY)).toMatchObject({
+      current: null,
+      previous: null,
+    });
+  });
+
+  it('builds project, owner and role options from sanitized fixture data', () => {
+    const data = makeStatsProjects();
+    expect(projectOptions(data).map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(projectOptions(data)[0]).toEqual({ id: 1, label: 'DEMO-001 智能水杯A' });
+    const owners = ownerOptions(data);
+    expect(owners).toEqual(expect.arrayContaining(['王工', '李工', '赵工', '钱工', '孙工']));
+    expect(owners).not.toContain('');
+    expect(owners).not.toContain('—');
+    expect(roleOptions(data)).toContain('产品经理');
+    expect(roleOptions(data)).toContain('软件PM');
+    expect(roleOptions(data)).toHaveLength(10);
+  });
+});
+
+describe('S2 project progress block', () => {
+  it('matches project row fields for every metric', () => {
+    const data = makeStatsProjects();
+    const p = computeProjectProgress(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(p.total).toBe(5);
+    expect(p.avgCompletion).toBe('50%');
+    expect(p.avgCompletionValue).toBe(50);
+    expect(p.laggingProjects).toBe(2);
+    expect(p.laggingNodes).toBe(3);
+    expect(p.onTimeCount).toBe(1);
+    expect(p.onTimeTotal).toBe(1);
+    expect(p.onTimeRate).toBe('100%');
+    expect(p.periodNew).toBe(4);
+    expect(p.periodDone).toBe(1);
+    expect(p.statusCounts.map((s) => [s.status, s.count, s.pct])).toEqual([
+      ['进行中', 1, '20%'],
+      ['后续工作', 1, '20%'],
+      ['暂停中', 1, '20%'],
+      ['已完成', 1, '20%'],
+      ['停止', 1, '20%'],
+    ]);
+    expect(p.stageCounts).toEqual([
+      { stage: '立项', count: 3 },
+      { stage: 'EVT', count: 1 },
+      { stage: 'DVT', count: 0 },
+      { stage: '全部阶段完成', count: 1 },
+    ]);
+  });
+
+  it('applies the time range to period new/done only', () => {
+    const data = makeStatsProjects();
+    const month = computeProjectProgress(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'month' },
+      FIXED_TODAY,
+    );
+    expect(month.periodNew).toBe(1);
+    expect(month.periodDone).toBe(0);
+    const quarter = computeProjectProgress(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'quarter' },
+      FIXED_TODAY,
+    );
+    expect(quarter.periodNew).toBe(2);
+    expect(quarter.periodDone).toBe(1);
+    const all = computeProjectProgress(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'all' },
+      FIXED_TODAY,
+    );
+    expect(all.periodNew).toBe(5);
+    expect(all.periodDone).toBe(1);
+  });
+
+  it('drills down to matching project rows for each metric', () => {
+    const data = makeStatsProjects();
+    const ids = (kind: Parameters<typeof drillProjects>[2]) =>
+      drillProjects(data, DEFAULT_STATS_FILTERS, kind, FIXED_TODAY).map((r) => r.id);
+    expect(ids({ type: 'all' })).toEqual([1, 2, 3, 4, 5]);
+    expect(ids({ type: 'status', status: '暂停中' })).toEqual([3]);
+    expect(ids({ type: 'completion' })).toEqual([1, 2, 4]);
+    expect(ids({ type: 'stage', stage: '立项' })).toEqual([3, 4, 5]);
+    expect(ids({ type: 'lagging' })).toEqual([1, 3]);
+    expect(ids({ type: 'onTime' })).toEqual([2]);
+    expect(ids({ type: 'periodNew' })).toEqual([1, 2, 4, 5]);
+    expect(ids({ type: 'periodDone' })).toEqual([2]);
+  });
+
+  it('aligns lagging KPIs, project drill and risk lists under node filters', () => {
+    const data = makeStatsProjects();
+    const check = (filters: Parameters<typeof computeProjectProgress>[1]) => {
+      const progress = computeProjectProgress(data, filters, FIXED_TODAY);
+      const overdue = computeOverdueNodes(data, filters, FIXED_TODAY);
+      const lagging = computeLaggingProjects(data, filters, FIXED_TODAY);
+      const drillIds = drillProjects(data, filters, { type: 'lagging' }, FIXED_TODAY).map(
+        (r) => r.id,
+      );
+      expect(progress.laggingNodes).toBe(overdue.length);
+      expect(progress.laggingProjects).toBe(lagging.length);
+      expect(progress.laggingProjects).toBe(drillIds.length);
+      expect(progress.laggingNodes).toBe(
+        lagging.reduce((sum, p) => sum + p.laggingCount, 0),
+      );
+      return { progress, overdue, lagging, drillIds };
+    };
+
+    const qian = check({ ...DEFAULT_STATS_FILTERS, owner: '钱工' });
+    expect(qian.progress.laggingProjects).toBe(0);
+    expect(qian.progress.laggingNodes).toBe(0);
+    expect(qian.overdue).toEqual([]);
+    expect(qian.lagging).toEqual([]);
+    expect(qian.drillIds).toEqual([]);
+
+    const li = check({ ...DEFAULT_STATS_FILTERS, owner: '李工' });
+    expect(li.progress.laggingProjects).toBe(1);
+    expect(li.progress.laggingNodes).toBe(1);
+    expect(li.overdue.map((n) => `${n.projectNo}#${n.nodeNo}`)).toEqual(['DEMO-003#2']);
+    expect(li.drillIds).toEqual([3]);
+    expect(li.lagging.map((p) => [p.projectNo, p.laggingCount])).toEqual([['DEMO-003', 1]]);
+
+    const hardware = check({ ...DEFAULT_STATS_FILTERS, role: '硬件' });
+    expect(hardware.progress.laggingProjects).toBe(2);
+    expect(hardware.progress.laggingNodes).toBe(2);
+    expect(hardware.drillIds).toEqual([1, 3]);
+    expect(hardware.lagging.map((p) => [p.projectNo, p.laggingCount])).toEqual([
+      ['DEMO-003', 1],
+      ['DEMO-001', 1],
+    ]);
+  });
+
+  it('shows an em dash instead of NaN when denominators are zero', () => {
+    const data = makeStatsProjects();
+    const empty = computeProjectProgress(data, { ...DEFAULT_STATS_FILTERS, projectId: 999 }, FIXED_TODAY);
+    expect(empty.total).toBe(0);
+    expect(empty.avgCompletion).toBe('—');
+    expect(empty.onTimeRate).toBe('—');
+    expect(empty.statusCounts.every((s) => s.pct === '—')).toBe(true);
+    const noPct = computeProjectProgress(
+      data,
+      { ...DEFAULT_STATS_FILTERS, projectId: 3 },
+      FIXED_TODAY,
+    );
+    expect(noPct.avgCompletion).toBe('—');
+    expect(noPct.onTimeRate).toBe('—');
+    expect(formatPct(0, 0)).toBe('—');
+    expect(formatAvgPct(null)).toBe('—');
+  });
+});
+
+describe('S3 risk lists and sorting', () => {
+  it('computes overdue days and due-soon boundaries for unfinished nodes only', () => {
+    expect(overdueDays({ status: '进行中', plan_date: '2026-12-10' }, FIXED_TODAY)).toBe(8);
+    expect(overdueDays({ status: '未开始', plan_date: '2026-12-18' }, FIXED_TODAY)).toBe(0);
+    expect(overdueDays({ status: '已完成', plan_date: '2026-12-01' }, FIXED_TODAY)).toBe(0);
+    expect(overdueDays({ status: '不适用', plan_date: '2026-12-01' }, FIXED_TODAY)).toBe(0);
+    expect(isDueSoon({ status: '未开始', plan_date: '2026-12-18' }, FIXED_TODAY)).toBe(true);
+    expect(isDueSoon({ status: '未开始', plan_date: '2026-12-25' }, FIXED_TODAY)).toBe(true);
+    expect(isDueSoon({ status: '未开始', plan_date: '2026-12-26' }, FIXED_TODAY)).toBe(false);
+    expect(isDueSoon({ status: '已完成', plan_date: '2026-12-20' }, FIXED_TODAY)).toBe(false);
+  });
+
+  it('excludes 不适用 nodes and lists overdue, due-soon and lagging rows', () => {
+    const data = makeStatsProjects();
+    const details = collectNodeDetails(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(details).toHaveLength(11);
+    expect(details.filter((d) => d.applicable)).toHaveLength(9);
+    expect(details.find((d) => d.nodeName === '认证测试')?.applicable).toBe(false);
+    expect(details.find((d) => d.nodeName === '已取消')?.applicable).toBe(false);
+    const blank = details.find((d) => d.nodeName === '软件联调');
+    expect(blank?.ownerName).toBe('');
+    expect(blank?.owner).toBe('未指派');
+
+    const overdue = computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(
+      overdue.map((n) => [n.projectNo, n.nodeNo, n.overdueDays]),
+    ).toEqual([
+      ['DEMO-003', 2, 17],
+      ['DEMO-003', 1, 13],
+      ['DEMO-001', 3, 8],
+    ]);
+    expect(computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'owner').map((n) => n.nodeName)).toEqual([
+      '样机',
+      '立项评审',
+      '样机验证',
+    ]);
+    expect(computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'role').map((n) => n.nodeName)).toEqual([
+      '立项评审',
+      '样机',
+      '样机验证',
+    ]);
+    expect(computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'project').map((n) => n.nodeName)).toEqual([
+      '样机验证',
+      '立项评审',
+      '样机',
+    ]);
+
+    const dueSoon = computeDueSoonNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(dueSoon.map((n) => [n.nodeName, n.planDate, n.dueSoon])).toEqual([
+      ['软件联调', '2026-12-18', true],
+      ['试产准备', '2026-12-22', true],
+    ]);
+
+    const lagging = computeLaggingProjects(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(
+      lagging.map((p) => [p.projectNo, p.laggingCount, p.maxOverdueDays, p.owner]),
+    ).toEqual([
+      ['DEMO-003', 2, 17, '赵工 · 硬件'],
+      ['DEMO-001', 1, 8, '王工 · 产品经理'],
+    ]);
+  });
+
+  it('scopes risk lists by filters and handles empty results', () => {
+    const data = makeStatsProjects();
+    const owner = computeOverdueNodes(
+      data,
+      { ...DEFAULT_STATS_FILTERS, owner: '李工' },
+      FIXED_TODAY,
+    );
+    expect(owner.map((n) => `${n.projectNo}#${n.nodeNo}`)).toEqual(['DEMO-003#2']);
+    const project = computeOverdueNodes(
+      data,
+      { ...DEFAULT_STATS_FILTERS, projectId: 1 },
+      FIXED_TODAY,
+    );
+    expect(project.map((n) => n.nodeName)).toEqual(['样机验证']);
+    const status = {
+      ...DEFAULT_STATS_FILTERS,
+      status: '已完成' as const,
+    };
+    expect(computeOverdueNodes(data, status, FIXED_TODAY)).toEqual([]);
+    expect(computeDueSoonNodes(data, status, FIXED_TODAY)).toEqual([]);
+    expect(computeLaggingProjects(data, status, FIXED_TODAY)).toEqual([]);
+  });
+});
+
+describe('S4 human stats by person', () => {
+  it('groups applicable nodes by owner and computes next due node', () => {
+    const data = makeStatsProjects();
+    const rows = computeHumanByPerson(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(rows.map((r) => r.name)).toEqual(['赵工', '李工', '王工', '钱工', '未指派']);
+    expect(rows.reduce((sum, r) => sum + r.nodeCount, 0)).toBe(9);
+    const zhao = rows.find((r) => r.name === '赵工')!;
+    expect(zhao).toMatchObject({
+      projectIds: [3, 1],
+      projectCount: 2,
+      nodeCount: 2,
+      notStarted: 1,
+      running: 1,
+      done: 0,
+      overdue: 2,
+      dueSoon: 0,
+    });
+    expect(nextDueText(zhao.nextDue)).toBe('DEMO-003 智能水杯C · #1 立项评审 · 2026-12-05');
+    const li = rows.find((r) => r.name === '李工')!;
+    expect(li).toMatchObject({
+      projectIds: [2, 1, 3],
+      projectCount: 3,
+      nodeCount: 3,
+      notStarted: 1,
+      done: 2,
+      overdue: 1,
+    });
+    expect(li.nextDue?.nodeName).toBe('样机');
+    const qian = rows.find((r) => r.name === '钱工')!;
+    expect([...qian.projectIds].sort()).toEqual([1, 5]);
+    expect(qian.dueSoon).toBe(1);
+    const unassigned = rows.find((r) => r.name === '未指派')!;
+    expect(unassigned.key).toBe('');
+    expect(unassigned).toMatchObject({
+      nodeCount: 2,
+      notStarted: 1,
+      done: 1,
+      dueSoon: 1,
+    });
+    expect(unassigned.nextDue?.nodeName).toBe('软件联调');
+    expect(rows.some((r) => r.name === '孙工')).toBe(false);
+    expect(metricNodes(zhao.nodes, 'overdue').map((n) => n.nodeName)).toEqual([
+      '样机验证',
+      '立项评审',
+    ]);
+    expect(metricNodes(zhao.nodes, 'running').map((n) => n.nodeName)).toEqual(['样机验证']);
+  });
+
+  it('applies owner and role filters to person and role views', () => {
+    const data = makeStatsProjects();
+    const byOwner = computeHumanByPerson(
+      data,
+      { ...DEFAULT_STATS_FILTERS, owner: '李工' },
+      FIXED_TODAY,
+    );
+    expect(byOwner).toHaveLength(1);
+    expect(byOwner[0]).toMatchObject({
+      name: '李工',
+      projectCount: 3,
+      nodeCount: 3,
+      done: 2,
+      notStarted: 1,
+      overdue: 1,
+    });
+
+    const byRole = computeHumanByPerson(
+      data,
+      { ...DEFAULT_STATS_FILTERS, role: '硬件' },
+      FIXED_TODAY,
+    );
+    expect(byRole.map((r) => [r.name, r.nodeCount, r.overdue])).toEqual([
+      ['李工', 1, 1],
+      ['赵工', 1, 1],
+    ]);
+
+    const roleRows = computeHumanByRole(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(roleRows).toHaveLength(10);
+    const find = (role: string) => roleRows.find((r) => r.role === role)!;
+    expect(find('产品经理')).toMatchObject({
+      nodeCount: 2,
+      done: 1,
+      notStarted: 1,
+      overdue: 1,
+      unassigned: 0,
+      peopleCount: 2,
+    });
+    expect(find('结构')).toMatchObject({
+      nodeCount: 2,
+      done: 2,
+      notStarted: 0,
+      overdue: 0,
+      peopleCount: 1,
+    });
+    expect(find('嵌入式')).toMatchObject({
+      nodeCount: 1,
+      notStarted: 1,
+      dueSoon: 1,
+      unassigned: 1,
+      peopleCount: 0,
+    });
+    expect(find('软件PM')).toMatchObject({
+      nodeCount: 1,
+      done: 1,
+      unassigned: 1,
+      peopleCount: 0,
+    });
+    expect(find('测试').nodeCount).toBe(0);
+
+    const onlyHardware = computeHumanByRole(
+      data,
+      { ...DEFAULT_STATS_FILTERS, role: '硬件' },
+      FIXED_TODAY,
+    );
+    expect(onlyHardware).toHaveLength(1);
+    expect(onlyHardware[0]).toMatchObject({
+      role: '硬件',
+      nodeCount: 2,
+      running: 1,
+      notStarted: 1,
+      overdue: 2,
+      peopleCount: 2,
+    });
+
+    expect(computeHumanByPerson(data, { ...DEFAULT_STATS_FILTERS, projectId: 999 }, FIXED_TODAY)).toEqual([]);
+    expect(computeHumanByRole(data, { ...DEFAULT_STATS_FILTERS, projectId: 999 }, FIXED_TODAY)).toEqual([]);
+  });
+});
+
+describe('S6 trend block', () => {
+  it('builds 6/12 recent month and quarter periods', () => {
+    expect(recentPeriods(FIXED_TODAY, 'month', 6).map((p) => p.key)).toEqual([
+      '2026-07',
+      '2026-08',
+      '2026-09',
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
+    expect(recentPeriods(FIXED_TODAY, 'month', 12)[0].key).toBe('2026-01');
+    expect(recentPeriods(FIXED_TODAY, 'quarter', 6).map((p) => p.key)).toEqual([
+      '2025-Q3',
+      '2025-Q4',
+      '2026-Q1',
+      '2026-Q2',
+      '2026-Q3',
+      '2026-Q4',
+    ]);
+    expect(recentPeriods(FIXED_TODAY, 'quarter', 12)).toHaveLength(12);
+    expect(recentPeriods(FIXED_TODAY, 'quarter', 12)[0].key).toBe('2024-Q1');
+    expect(recentPeriods(FIXED_TODAY, 'quarter', 6)[5]).toMatchObject({
+      start: '2026-10-01',
+      end: '2026-12-31',
+      label: '2026年Q4',
+    });
+  });
+
+  it('counts projects and nodes per period, excluding 不适用 and undated done nodes', () => {
+    const data = makeStatsProjects();
+    const trend = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'month', 6);
+    expect(trend.points.map((p) => [p.key, p.newProjects, p.doneProjects, p.doneNodes, p.dueNodes])).toEqual([
+      ['2026-07', 0, 0, 0, 0],
+      ['2026-08', 1, 0, 0, 0],
+      ['2026-09', 0, 0, 0, 0],
+      ['2026-10', 0, 0, 0, 0],
+      ['2026-11', 1, 1, 2, 3],
+      ['2026-12', 1, 0, 1, 6],
+    ]);
+    expect(trend.points[5].label).toBe('2026年12月');
+    expect(trend.comparison.map((c) => [c.metric, c.current, c.previous, c.diff, c.arrow])).toEqual([
+      ['newProjects', 4, 1, 3, '▲'],
+      ['doneProjects', 1, 0, 1, '▲'],
+      ['doneNodes', 3, 0, 3, '▲'],
+      ['dueNodes', 9, 0, 9, '▲'],
+    ]);
+    expect(diffLabel(3)).toBe('▲ +3');
+    expect(diffLabel(-2)).toBe('▼ -2');
+    expect(diffLabel(0)).toBe('— 0');
+    expect(diffLabel(null)).toBe('—');
+
+    const quarter = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'quarter', 6);
+    expect(quarter.points[quarter.points.length - 1]).toMatchObject({
+      key: '2026-Q4',
+      newProjects: 2,
+      doneProjects: 1,
+      doneNodes: 3,
+      dueNodes: 9,
+    });
+    const projectOne = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, projectId: 1 },
+      FIXED_TODAY,
+      'month',
+      6,
+    );
+    expect(projectOne.points[5].doneNodes).toBe(1);
+    expect(projectOne.points[4].doneNodes).toBe(1);
+    const yearProjectOne = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, projectId: 1 },
+      FIXED_TODAY,
+    );
+    const doneYear = yearProjectOne.comparison.find((c) => c.metric === 'doneNodes')!;
+    expect(doneYear.current).toBe(2);
+  });
+
+  it('compares current vs previous period according to range and keeps trend filtered', () => {
+    const data = makeStatsProjects();
+    const month = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'month' },
+      FIXED_TODAY,
+    );
+    expect(month.comparison.map((c) => [c.metric, c.current, c.previous, c.diff])).toEqual([
+      ['newProjects', 1, 1, 0],
+      ['doneProjects', 0, 1, -1],
+      ['doneNodes', 1, 2, -1],
+      ['dueNodes', 6, 3, 3],
+    ]);
+    expect(month.currentLabel).toBe('本月');
+    expect(month.previousLabel).toBe('上月');
+    const quarter = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'quarter' },
+      FIXED_TODAY,
+    );
+    expect(quarter.comparison.map((c) => [c.metric, c.current, c.previous])).toEqual([
+      ['newProjects', 2, 1],
+      ['doneProjects', 1, 0],
+      ['doneNodes', 3, 0],
+      ['dueNodes', 9, 0],
+    ]);
+    const all = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, range: 'all' },
+      FIXED_TODAY,
+    );
+    expect(all.comparison.map((c) => [c.metric, c.current, c.previous, c.diff])).toEqual([
+      ['newProjects', 5, null, null],
+      ['doneProjects', 1, null, null],
+      ['doneNodes', 3, null, null],
+      ['dueNodes', 9, null, null],
+    ]);
+    const owner = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, owner: '李工' },
+      FIXED_TODAY,
+    );
+    expect(owner.comparison.map((c) => [c.metric, c.current])).toEqual([
+      ['newProjects', 2],
+      ['doneProjects', 1],
+      ['doneNodes', 2],
+      ['dueNodes', 3],
+    ]);
+    const status = computeTrend(
+      data,
+      { ...DEFAULT_STATS_FILTERS, status: '已完成' },
+      FIXED_TODAY,
+    );
+    expect(status.comparison.find((c) => c.metric === 'newProjects')?.current).toBe(1);
+    expect(status.comparison.find((c) => c.metric === 'dueNodes')?.current).toBe(1);
+  });
+});
+
+describe('S7 export generation', () => {
+  it('builds per-block tables with headers and row counts', () => {
+    const data = makeStatsProjects();
+    const projects = projectTable(filteredProjects(data, DEFAULT_STATS_FILTERS).map((p) => p.row));
+    expect(projects.headers).toEqual([
+      '编号',
+      '名称',
+      '型号',
+      '状态',
+      '当前阶段',
+      '负责人·岗位',
+      '完成率',
+      '计划完成日',
+      '实际完成日',
+    ]);
+    expect(projects.rows).toHaveLength(5);
+    expect(projects.rows[0]).toEqual([
+      'DEMO-001',
+      '智能水杯A',
+      'M-100',
+      '进行中',
+      'EVT',
+      '王工 · 产品经理',
+      '50%',
+      '2026-12-31',
+      '—',
+    ]);
+    expect(projects.rows[3][2]).toBe('—');
+
+    const persons = computeHumanByPerson(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    const person = personTable(persons);
+    expect(person.headers).toHaveLength(9);
+    expect(person.rows).toHaveLength(5);
+    expect(person.rows[0][8]).toContain('DEMO-003 智能水杯C · #1 立项评审');
+
+    const roles = computeHumanByRole(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(roleTable(roles).rows).toHaveLength(10);
+
+    const overdue = computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    const overdueData = overdueTable(overdue);
+    expect(overdueData.headers).toEqual([
+      '项目',
+      '节点',
+      '负责人·岗位',
+      '状态',
+      '计划完成日',
+      '逾期天数',
+    ]);
+    expect(overdueData.rows).toHaveLength(3);
+    expect(overdueData.rows[0]).toEqual([
+      'DEMO-003 智能水杯C',
+      '#2 样机 · 立项 · 硬件',
+      '李工 · 硬件',
+      '未开始',
+      '2026-12-01',
+      17,
+    ]);
+    expect(dueSoonTable(computeDueSoonNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)).rows).toHaveLength(2);
+    expect(laggingTable(computeLaggingProjects(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)).rows).toHaveLength(2);
+    const trend = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    const trendData = trendTable(trend);
+    expect(trendData.headers).toEqual(['周期', '新增项目', '完成项目', '完成节点', '到期节点']);
+    expect(trendData.rows).toHaveLength(6);
+  });
+
+  it('generates CSV with UTF-8 BOM, headers on zero rows and proper escaping', () => {
+    expect(CSV_BOM).toBe('\uFEFF');
+    const table = {
+      headers: ['名称', '备注'],
+      rows: [['演示,项目', '含"引号"\n与换行']],
+    };
+    const csv = tableToCsv(table);
+    expect(csv.startsWith('\uFEFF名称,备注\r\n')).toBe(true);
+    expect(csv).toContain('"演示,项目","含""引号""\n与换行"');
+    expect(csvEscape(null)).toBe('—');
+    expect(csvEscape(undefined)).toBe('—');
+    expect(csvEscape('a,b')).toBe('"a,b"');
+    expect(toCsv(['周期', '新增项目'], [])).toBe('\uFEFF周期,新增项目');
+    expect(tableToCsv({ headers: ['A', 'B'], rows: [] })).toBe('\uFEFFA,B');
+  });
+
+  it('generates zero-dependency xlsx with escaped values and headers on zero rows', () => {
+    const bytes = tableToXlsx('统计<&"', {
+      headers: ['名称', '数量'],
+      rows: [['A & B <C> "D" \'E\'', 3]],
+    });
+    expect(Array.from(bytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain('xl/worksheets/sheet1.xml');
+    expect(text).toContain('<sheet name="统计&lt;&amp;&quot;" sheetId="1"');
+    expect(text).toContain(
+      '<t xml:space="preserve">A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos;</t>',
+    );
+    expect(text).toContain('<v>3</v>');
+
+    const cleaned = new TextDecoder().decode(
+      tableToXlsx('[]:*?/\\统计', { headers: ['A'], rows: [] }),
+    );
+    expect(cleaned).toContain('<sheet name="统计"');
+    const truncated = new TextDecoder().decode(
+      tableToXlsx('x'.repeat(40), { headers: ['A'], rows: [] }),
+    );
+    expect(truncated).toContain(`<sheet name="${'x'.repeat(31)}"`);
+    const blank = new TextDecoder().decode(tableToXlsx('[]', { headers: ['A'], rows: [] }));
+    expect(blank).toContain('<sheet name="Sheet1"');
+
+    const empty = new TextDecoder().decode(
+      tableToXlsx('趋势', { headers: ['周期', '新增项目'], rows: [] }),
+    );
+    expect(empty).toContain('<t xml:space="preserve">周期</t>');
+    expect(empty).toContain('<t xml:space="preserve">新增项目</t>');
+    expect((empty.match(/<row r="/g) ?? []).length).toBe(1);
+
+    const cells = new TextDecoder().decode(
+      tableToXlsx('S', {
+        headers: ['A', 'B'],
+        rows: [[null, Number.NaN], ['a\x01b', undefined]],
+      }),
+    );
+    expect(cells).toContain('<t xml:space="preserve">—</t>');
+    expect(cells).toContain('<t xml:space="preserve">ab</t>');
+  });
+
+  it('names and downloads files with Blob while keeping zero-row headers', async () => {
+    expect(exportFileName('项目进度', 'csv', '2026-12-18')).toBe('统计-项目进度-20261218.csv');
+    expect(exportFileName('7天内到期', 'xlsx', '2026-12-18')).toBe('统计-7天内到期-20261218.xlsx');
+    expect(exportFileName('a/b:c', 'csv', '2026-12-18')).toBe('统计-a_b_c-20261218.csv');
+
+    const calls: { blob: Blob; filename: string }[] = [];
+    exportTableFile(
+      { headers: ['周期', '新增项目'], rows: [] },
+      '趋势',
+      '趋势',
+      'csv',
+      '2026-12-18',
+      (blob, filename) => calls.push({ blob, filename }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].filename).toBe('统计-趋势-20261218.csv');
+    expect(calls[0].blob.type).toBe('text/csv;charset=utf-8');
+    const bytes = new Uint8Array(await calls[0].blob.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(await calls[0].blob.text()).toBe('周期,新增项目');
+
+    exportTableFile(
+      { headers: ['名称'], rows: [['A']] },
+      '项目进度',
+      '项目进度',
+      'xlsx',
+      '2026-12-18',
+      (blob, filename) => calls.push({ blob, filename }),
+    );
+    expect(calls[1].filename).toBe('统计-项目进度-20261218.xlsx');
+    expect(calls[1].blob.type).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    const xlsxBytes = new Uint8Array(await calls[1].blob.arrayBuffer());
+    expect(Array.from(xlsxBytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect(new TextDecoder().decode(xlsxBytes)).toContain(
+      '<sheet name="项目进度" sheetId="1"',
+    );
+
+    const createObjectURL = vi.fn(() => 'blob:stats');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const anchor = {
+      href: '',
+      download: '',
+      style: {} as Record<string, string>,
+      click: vi.fn(),
+      remove: vi.fn(),
+    };
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => anchor),
+      body: { appendChild: vi.fn() },
+    });
+    exportTableFile(
+      { headers: ['A'], rows: [] },
+      '趋势',
+      '趋势',
+      'csv',
+      '2026-12-18',
+    );
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(anchor.download).toBe('统计-趋势-20261218.csv');
+    expect(anchor.href).toBe('blob:stats');
+    expect(anchor.click).toHaveBeenCalledTimes(1);
+    expect(anchor.remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('S8 read-only data loading', () => {
+  it('calls listProjects once and getProject once per project without any write request', async () => {
+    const data = makeStatsProjects();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const list = vi.fn(async (_filters: Record<string, never>) => ({
+      items: data.map((p) => p.row),
+    }));
+    const get = vi.fn(async (id: number) => {
+      const found = data.find((p) => p.row.id === id)!;
+      return { project: found.row, nodes: found.nodes, status_logs: [] };
+    });
+    const loaded = await loadStatsData(
+      list as unknown as typeof listProjects,
+      get as unknown as Parameters<typeof loadStatsData>[1],
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith({});
+    expect(get).toHaveBeenCalledTimes(5);
+    expect(get.mock.calls.map((c) => c[0])).toEqual([1, 2, 3, 4, 5]);
+    expect(loaded.map((p) => p.row.project_no)).toEqual([
+      'DEMO-001',
+      'DEMO-002',
+      'DEMO-003',
+      'DEMO-004',
+      'DEMO-005',
+    ]);
+    expect(loaded[0].nodes).toHaveLength(7);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('maps auth and generic load errors to friendly text', () => {
+    expect(statsErrorMessage({ status: 401 })).toBe('登录已失效，请重新登录');
+    expect(statsErrorMessage(new Error('boom'))).toBe('加载失败，请重试');
+  });
+});
+
+describe('S9-S10 page rendering, empty states and dialogs', () => {
+  it('renders the loading shell for StatsPage', () => {
+    const html = renderToStaticMarkup(<StatsPage onOpenProject={() => {}} />);
+    expect(html).toContain('class="view stats-page" aria-label="统计"');
+    expect(html).toContain('统计加载中…');
+    expect(html).toContain('role="status"');
+  });
+
+  it('renders four blocks, filters, export buttons and口径 text with data', () => {
+    const data = makeStatsProjects();
+    const html = renderToStaticMarkup(
+      <StatsContent data={data} today={FIXED_TODAY} onOpenProject={() => {}} />,
+    );
+    expect(html).toContain('aria-label="项目进度"');
+    expect(html).toContain('aria-label="人力统计"');
+    expect(html).toContain('aria-label="风险与卡点"');
+    expect(html).toContain('aria-label="趋势"');
+    expect(html).toContain(
+      '时间范围影响「本期新增/完成」与趋势对比；项目、负责人、岗位、状态筛选影响四块数据范围。',
+    );
+    expect(html).not.toContain('默认时间范围「本年」，清空恢复全部');
+    expect(html).toContain(
+      '口径：滞后＝筛选后逾期未完成节点，滞后项目＝有逾期节点的项目；按期＝已完成项目的实际完成日不晚于计划完成日。',
+    );
+    expect(html).toContain(
+      '口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。',
+    );
+    expect(html).toContain(
+      '口径：超期/临期均指未完成节点，逾期按今天（上海时区）算；点任一行打开项目详情。',
+    );
+    expect(html).toContain(
+      '口径：按各日期字段（created_at／actual_finish_date／actual_date／plan_date）分周期统计；不适用节点不计，未填实际完成日不计完成。',
+    );
+    expect(html).toContain('口径限制：历史超期无留痕不还原');
+    expect(html).toContain(STATS_CAVEAT);
+    expect(html).toContain('aria-label="时间范围"');
+    expect(html).toContain('<option value="year" selected="">本年</option>');
+    expect(html).toContain('全部项目');
+    expect(html).toContain('全部负责人');
+    expect(html).toContain('全部岗位');
+    expect(html).toContain('全部状态');
+    expect(html).toContain('aria-label="超期节点排序"');
+    for (const label of ['项目进度', '人力统计-按人', '超期节点', '7天内到期', '滞后项目', '趋势']) {
+      expect(html).toContain(`aria-label="导出${label} CSV"`);
+      expect(html).toContain(`aria-label="导出${label} Excel"`);
+    }
+    expect((html.match(/aria-label="导出[^"]* CSV"/g) ?? []).length).toBe(6);
+    const progress = section(html, '项目进度');
+    expect(progress).toContain('aria-label="查看项目数明细"');
+    expect(progress).toContain('>5</button>');
+    expect(progress).toContain('50%');
+    expect(progress).toContain('100%');
+    expect(progress).toContain('本年新增项目');
+    expect(progress).toContain('状态分布');
+    expect(progress).toContain('当前阶段分布');
+    expect(progress).toContain('aria-label="查看 暂停中 项目明细"');
+    expect(progress).not.toContain('NaN');
+    expect(progress).not.toContain('Infinity');
+
+    const human = section(html, '人力统计');
+    expect(human).toContain('按人');
+    expect(human).toContain('按岗位');
+    expect(human).toContain('未指派');
+    expect(human).toContain('DEMO-003 智能水杯C · #1 立项评审 · 2026-12-05');
+
+    const risk = section(html, '风险与卡点');
+    expect(risk).toContain('超期节点排行');
+    expect(risk).toContain('7 天内到期');
+    expect(risk).toContain('滞后项目清单');
+    expect(risk).toContain('DEMO-003');
+    expect(risk).toContain('17 天');
+    expect(risk).toContain('aria-label="打开项目 DEMO-003 智能水杯C"');
+    expect(risk).toContain('tabindex="0"');
+
+    const trend = section(html, '趋势');
+    expect(trend).toContain('本期 vs 上期（本年 vs 上年）');
+    expect(trend).toContain('趋势柱状图');
+    expect(trend).toContain('<rect');
+    expect(trend).toContain('2026年12月');
+    expect(trend).not.toContain('2026年1月');
+    expect((trend.match(/class="stats-bar-rect/g) ?? []).length).toBe(24);
+  });
+
+  it('renders filtered data synchronously across all four blocks', () => {
+    const data = makeStatsProjects();
+    const ownerHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialFilters={{
+          ...DEFAULT_STATS_FILTERS,
+          range: 'all',
+          owner: '李工',
+        }}
+      />,
+    );
+    expect(ownerHtml).toContain('<option value="all" selected="">全部</option>');
+    const risk = section(ownerHtml, '风险与卡点');
+    expect(risk).toContain('DEMO-003');
+    expect(risk).not.toContain('DEMO-001');
+    expect(risk).toContain('17 天');
+    const human = section(ownerHtml, '人力统计');
+    expect(human).toContain('李工');
+    expect(human).not.toContain('王工');
+    expect(human).not.toContain('赵工');
+
+    const statusHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialFilters={{ ...DEFAULT_STATS_FILTERS, status: '已完成' }}
+      />,
+    );
+    const emptyRisk = section(statusHtml, '风险与卡点');
+    expect(emptyRisk).toContain('暂无数据');
+    expect(emptyRisk).not.toContain('aria-label="打开项目');
+    const statusTrend = section(statusHtml, '趋势');
+    expect(statusTrend).toContain('趋势柱状图');
+    expect(statusTrend).toContain('2026年11月');
+
+    const roleHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialHumanView="role"
+      />,
+    );
+    const roleHuman = section(roleHtml, '人力统计');
+    expect(roleHuman).toContain('未指派节点数');
+    expect(roleHuman).toContain('涉及人数');
+    expect(roleHuman).toContain('嵌入式');
+    expect(roleHuman).toContain('测试');
+    expect(roleHtml).toContain('aria-pressed="true">按岗位</button>');
+
+    const quarterHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialTrendMode="quarter"
+        initialTrendSpan={12}
+      />,
+    );
+    const quarterTrend = section(quarterHtml, '趋势');
+    expect(quarterTrend).toContain('2024年Q1');
+    expect(quarterTrend).toContain('2026年Q4');
+    expect(quarterTrend).toContain('aria-pressed="true">近 12 季</button>');
+  });
+
+  it('renders empty states with no NaN/Infinity and exports zero-row headers', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const html = renderToStaticMarkup(
+      <StatsContent data={[]} today={FIXED_TODAY} />,
+    );
+    expect((html.match(/暂无数据/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(html).toContain(STATS_CAVEAT);
+    expect(html).toContain('aria-label="导出项目进度 CSV"');
+    expect(html).toContain('aria-label="导出趋势 Excel"');
+    expect(html).not.toContain('NaN');
+    expect(html).not.toContain('Infinity');
+    expect(consoleError).not.toHaveBeenCalled();
+
+    const defaultClear = renderToStaticMarkup(
+      <StatsContent data={makeStatsProjects()} today={FIXED_TODAY} />,
+    );
+    expect(defaultClear).not.toContain('disabled="">清空</button>');
+    const cleared = renderToStaticMarkup(
+      <StatsContent
+        data={makeStatsProjects()}
+        today={FIXED_TODAY}
+        initialFilters={CLEARED_STATS_FILTERS}
+      />,
+    );
+    expect(cleared).toContain('disabled="">清空</button>');
+  });
+
+  it('renders drill dialogs and trend chart with accessible markup', () => {
+    const data = makeStatsProjects();
+    const project = data[1].row;
+    const projectHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialDrill={{
+          kind: 'projects',
+          title: '已完成 · 项目明细',
+          rows: [project],
+        }}
+        onOpenProject={() => {}}
+      />,
+    );
+    expect(projectHtml).toContain('role="dialog"');
+    expect(projectHtml).toContain('aria-modal="true"');
+    expect(projectHtml).toContain('aria-labelledby="stats-drill-title"');
+    expect(projectHtml).toContain('id="stats-drill-title">已完成 · 项目明细</h2>');
+    expect(projectHtml).toContain('aria-label="关闭"');
+    expect(projectHtml).toContain('aria-label="打开项目 DEMO-002 智能水杯B"');
+    expect(projectHtml).toContain('全部阶段完成');
+
+    const emptyNode = renderToStaticMarkup(
+      <DrillDialog
+        drill={{ kind: 'nodes', title: '超期节点 · 节点明细', nodes: [] }}
+        onClose={() => {}}
+      />,
+    );
+    expect(emptyNode).toContain('暂无数据');
+    expect(emptyNode).toContain('role="dialog"');
+    expect(emptyNode).toContain('>关闭</button>');
+
+    const nodeHtml = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        initialDrill={{
+          kind: 'nodes',
+          title: '负责人 · 赵工 · 超期节点',
+          nodes: computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'overdue').filter(
+            (n) => n.ownerName === '赵工',
+          ),
+        }}
+      />,
+    );
+    expect(nodeHtml).toContain('负责人 · 赵工 · 超期节点');
+    expect(nodeHtml).toContain('样机验证');
+    expect(nodeHtml).toContain('8 天');
+
+    const trend = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    const chart = renderToStaticMarkup(<TrendChart points={trend.points} />);
+    expect(chart).toContain('role="img"');
+    expect(chart).toContain('aria-label="趋势柱状图"');
+    expect((chart.match(/<rect/g) ?? []).length).toBe(24);
+    expect(chart).toContain('stats-bar-rect tc-new');
+    expect(chart).toContain('stats-bar-rect tc-due');
+    expect(chart).toContain('2026年12月 新增项目：1');
+  });
+});

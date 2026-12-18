@@ -13,27 +13,31 @@ import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { type CreateTab } from './pages/CreateProjectDialog';
 import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
+import StatsPage from './pages/StatsPage';
 
 export type View =
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' }
-  | { name: 'gantt' };
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' }
+  | { name: 'gantt' }
+  | { name: 'stats' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'home' | 'list' | 'gantt';
+type NavName = 'home' | 'list' | 'gantt' | 'stats';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'home', label: '首页' },
   { name: 'list', label: '项目总表' },
   { name: 'gantt', label: '甘特图' },
+  { name: 'stats', label: '统计' },
 ];
 
-const NAV_VIEWS: Record<'home' | 'list' | 'gantt', View> = {
+const NAV_VIEWS: Record<NavName, View> = {
   home: { name: 'home' },
   list: { name: 'list' },
   gantt: { name: 'gantt' },
+  stats: { name: 'stats' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
@@ -41,6 +45,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   list: '项目总表',
   detail: '项目详情',
   gantt: '甘特图',
+  stats: '统计',
 };
 
 export const DEFAULT_VIEW: View = { name: 'home' };
@@ -55,7 +60,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.11.0';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };
@@ -150,12 +155,14 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
 }
 
 export function activeNav(view: View): NavName {
+  if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
   if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
   return 'list';
 }
 
 export function detailBackView(view: View): View {
+  if (view.name === 'detail' && view.from === 'stats') return { name: 'stats' };
   if (view.name === 'detail' && view.from === 'gantt') return { name: 'gantt' };
   if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
   return { name: 'list' };
@@ -176,6 +183,25 @@ function NavIcon({ name }: { name: NavName }) {
       >
         <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         <polyline points="9 22 9 12 15 12 15 22" />
+      </svg>
+    );
+  }
+  if (name === 'stats') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 20V10" />
+        <path d="M10 20V4" />
+        <path d="M16 20v-8" />
+        <path d="M2 20h20" />
       </svg>
     );
   }
@@ -445,7 +471,7 @@ export function ShellView({
   onNavigate: (name: NavName) => void;
   onOpenCreate: (tab: CreateTab) => void;
   onCloseCreate: () => void;
-  onOpenProject: (projectId: number, from?: 'gantt' | 'home') => void;
+  onOpenProject: (projectId: number, from?: 'gantt' | 'home' | 'stats') => void;
   onBack: () => void;
   onLogout: () => void;
   onReplayTour?: () => void;
@@ -594,16 +620,21 @@ export function ShellView({
               onBack={onBack}
               onChanged={bumpData}
               backLabel={
-                view.from === 'gantt'
-                  ? '‹ 返回甘特图'
-                  : view.from === 'home'
-                    ? '‹ 返回首页'
-                    : undefined
+                view.from === 'stats'
+                  ? '‹ 返回统计'
+                  : view.from === 'gantt'
+                    ? '‹ 返回甘特图'
+                    : view.from === 'home'
+                      ? '‹ 返回首页'
+                      : undefined
               }
             />
           )}
           {view.name === 'gantt' && (
             <GanttPage onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')} />
+          )}
+          {view.name === 'stats' && (
+            <StatsPage onOpenProject={(projectId) => onOpenProject(projectId, 'stats')} />
           )}
         </main>
       </div>
@@ -731,7 +762,9 @@ export default function App() {
   }
 
   function handleNavigate(name: NavName) {
-    if (name === 'home' || name === 'list' || name === 'gantt') setView(NAV_VIEWS[name]);
+    if (name === 'home' || name === 'list' || name === 'gantt' || name === 'stats') {
+      setView(NAV_VIEWS[name]);
+    }
   }
 
   function handleTourClose(reason: 'done' | 'skip') {
@@ -795,11 +828,13 @@ export default function App() {
           onCloseCreate={() => setCreateOpen(false)}
           onOpenProject={(projectId, from) =>
             setView(
-              from === 'gantt'
-                ? { name: 'detail', projectId, from: 'gantt' }
-                : from === 'home'
-                  ? { name: 'detail', projectId, from: 'home' }
-                  : { name: 'detail', projectId },
+              from === 'stats'
+                ? { name: 'detail', projectId, from: 'stats' }
+                : from === 'gantt'
+                  ? { name: 'detail', projectId, from: 'gantt' }
+                  : from === 'home'
+                    ? { name: 'detail', projectId, from: 'home' }
+                    : { name: 'detail', projectId },
             )
           }
           onBack={() => setView(detailBackView(view))}
