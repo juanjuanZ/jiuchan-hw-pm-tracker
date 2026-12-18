@@ -4,6 +4,7 @@ import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectStatus } from '../api/types';
 import {
   GT_LW,
+  GT_LW_NARROW,
   GT_WD,
   addDays,
   dayNum,
@@ -15,6 +16,7 @@ import {
   gtNodeOverdue,
   gtPlacement,
   ganttUiReducer,
+  ganttViewForWidth,
   gtStats,
   gtView,
   initialGanttUi,
@@ -253,6 +255,7 @@ export function GanttRows({
   hideDone,
   today,
   V,
+  leftHidden = false,
   onOpenProject,
   onToggleProject,
 }: {
@@ -261,6 +264,7 @@ export function GanttRows({
   hideDone: boolean;
   today: string;
   V: GanttView;
+  leftHidden?: boolean;
   onOpenProject: (projectId: number) => void;
   onToggleProject: (projectId: number) => void;
 }) {
@@ -328,16 +332,20 @@ export function GanttRows({
               </span>
             )}
           </span>
-          <span className="gt-c gt-c-pe">
-            <GanttDateCell value={p.planEnd} flag={planFlag(p, today)} />
-          </span>
-          <span className="gt-c gt-c-ae">
-            {p.actual ? p.actual : <span className="muted">—</span>}
-          </span>
-          <span className="gt-c gt-c-pg num">{p.progress}</span>
-          <span className="gt-c gt-c-st">
-            <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{p.status}</span>
-          </span>
+          {!leftHidden && (
+            <>
+              <span className="gt-c gt-c-pe">
+                <GanttDateCell value={p.planEnd} flag={planFlag(p, today)} />
+              </span>
+              <span className="gt-c gt-c-ae">
+                {p.actual ? p.actual : <span className="muted">—</span>}
+              </span>
+              <span className="gt-c gt-c-pg num">{p.progress}</span>
+              <span className="gt-c gt-c-st">
+                <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{p.status}</span>
+              </span>
+            </>
+          )}
         </div>
         <div className="gt-r">
           <GanttBar placement={pPlacement} cls={pcls} onOpen={() => onOpenProject(p.id)} />
@@ -382,20 +390,26 @@ export function GanttRows({
               <span className="gt-c gt-c-arrow" />
               <span className="gt-c gt-c-seq">#{n.seq}</span>
               <span className="gt-c gt-c-nname">{n.name}</span>
-              <span className={`gt-c gt-c-owner${n.owner ? '' : ' muted'}`}>
-                {n.owner || '—'}
-              </span>
-              <span className={`gt-c gt-c-pe${late ? ' date-overdue' : ''}`}>
-                {late && <i className="gt-late-dot" aria-hidden="true" />}
-                {n.plan ? n.plan : <span className="muted">—</span>}
-              </span>
-              <span className="gt-c gt-c-ae">
-                {n.actual ? n.actual : <span className="muted">—</span>}
-              </span>
-              <span className="gt-c gt-c-pg num">{formatNodeProgress(n)}</span>
-              <span className="gt-c gt-c-st">
-                <span className={`nbadge ${NODE_CLASS[n.status] ?? 'nd-idle'}`}>{n.status}</span>
-              </span>
+              {!leftHidden && (
+                <>
+                  <span className={`gt-c gt-c-owner${n.owner ? '' : ' muted'}`}>
+                    {n.owner || '—'}
+                  </span>
+                  <span className={`gt-c gt-c-pe${late ? ' date-overdue' : ''}`}>
+                    {late && <i className="gt-late-dot" aria-hidden="true" />}
+                    {n.plan ? n.plan : <span className="muted">—</span>}
+                  </span>
+                  <span className="gt-c gt-c-ae">
+                    {n.actual ? n.actual : <span className="muted">—</span>}
+                  </span>
+                  <span className="gt-c gt-c-pg num">{formatNodeProgress(n)}</span>
+                  <span className="gt-c gt-c-st">
+                    <span className={`nbadge ${NODE_CLASS[n.status] ?? 'nd-idle'}`}>
+                      {n.status}
+                    </span>
+                  </span>
+                </>
+              )}
             </div>
             <div className="gt-r">
               <GanttBar placement={nPlacement} cls={ncls} onOpen={() => onOpenProject(p.id)} />
@@ -441,12 +455,10 @@ export function GanttBoard({
 
   const dataRange = ganttDataRange(projects, hideDone);
   const baseV = gtView(scale, anchor ?? dataRange.first ?? today, dataRange.last);
-  const V =
-    leftHidden && scrollWidth > baseV.gw
-      ? { ...baseV, px: scrollWidth / baseV.span, gw: scrollWidth }
-      : baseV;
+  const V = ganttViewForWidth(baseV, leftHidden, scrollWidth);
   const stats = gtStats(projects);
-  const leftOff = leftHidden ? 0 : GT_LW;
+  const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
+  const leftOff = leftW;
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
@@ -455,7 +467,8 @@ export function GanttBoard({
   const nextLabel =
     scale === 'quarter' ? '后一个季度' : scale === 'year' ? '后一年' : '后一个月';
   const gridStyle = {
-    width: `${GT_LW + V.gw}px`,
+    width: `${leftW + V.gw}px`,
+    '--lw': `${leftW}px`,
     '--gw': `${V.gw}px`,
     '--dw': `${V.px}px`,
   } as CSSProperties;
@@ -578,11 +591,15 @@ export function GanttBoard({
               <span className="gt-c gt-c-arrow" />
               <span className="gt-c gt-c-seq">序号</span>
               <span className="gt-c gt-c-name">名称</span>
-              <span className="gt-c gt-c-owner">负责人</span>
-              <span className="gt-c gt-c-pe">计划完成日</span>
-              <span className="gt-c gt-c-ae">实际完成日</span>
-              <span className="gt-c gt-c-pg">进度%</span>
-              <span className="gt-c gt-c-st">状态</span>
+              {!leftHidden && (
+                <>
+                  <span className="gt-c gt-c-owner">负责人</span>
+                  <span className="gt-c gt-c-pe">计划完成日</span>
+                  <span className="gt-c gt-c-ae">实际完成日</span>
+                  <span className="gt-c gt-c-pg">进度%</span>
+                  <span className="gt-c gt-c-st">状态</span>
+                </>
+              )}
             </div>
             <GanttHead V={V} today={today} />
           </div>
@@ -601,6 +618,7 @@ export function GanttBoard({
               hideDone={hideDone}
               today={today}
               V={V}
+              leftHidden={leftHidden}
               onOpenProject={onOpenProject}
               onToggleProject={toggleProject}
             />

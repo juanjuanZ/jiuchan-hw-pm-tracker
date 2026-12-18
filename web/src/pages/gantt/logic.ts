@@ -4,6 +4,7 @@ export type GanttScale = 'month' | 'quarter' | 'year';
 
 export const DUE_SOON_DAYS = 7;
 export const GT_LW = 480;
+export const GT_LW_NARROW = 220;
 export const GT_DW = 30;
 export const GT_WD = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -344,6 +345,17 @@ export function gtView(scale: GanttScale, startIso: string, lastData?: string | 
     gw: scale === 'year' ? 720 : span * px,
     span,
   };
+}
+
+export function ganttViewForWidth(
+  baseV: GanttView,
+  leftHidden: boolean,
+  scrollWidth: number,
+): GanttView {
+  const avail = scrollWidth - (leftHidden ? GT_LW_NARROW : GT_LW);
+  return leftHidden && avail > baseV.gw
+    ? { ...baseV, px: avail / baseV.span, gw: avail }
+    : baseV;
 }
 
 export type GanttStats = {
