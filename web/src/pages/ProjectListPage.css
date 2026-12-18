@@ -11,3 +11,60 @@
   font-size: 12px;
   color: var(--ink3);
 }
+
+.c-check {
+  width: 34px;
+  padding-left: 8px;
+  padding-right: 4px;
+}
+
+.c-check input {
+  margin: 0;
+  vertical-align: middle;
+}
+
+.row-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-del {
+  color: var(--ink2);
+}
+
+.row-del:hover {
+  color: var(--danger);
+}
+
+.btn-danger-soft {
+  background: var(--card);
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+.btn-danger-soft:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+}
+
+.sel-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sel-count {
+  font-size: 12px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.del-desc {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dlg-bd .del-desc + .form-err {
+  margin: 10px 0 0;
+}

@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, importProjects } from '../api/client';
 import type { ImportResult } from '../api/types';
-import ImportPage, {
+import {
+  ImportPanel,
   errorRowLabel,
   errorsFromApiError,
   isXlsxFile,
@@ -162,18 +163,17 @@ describe('errorsFromApiError', () => {
   });
 });
 
-describe('ImportPage rendering', () => {
-  it('renders the dialog shell with upload input and close button', () => {
-    const html = renderToStaticMarkup(<ImportPage onClose={() => undefined} />);
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
-    expect(html).toContain('aria-labelledby="imp-title"');
-    expect(html).toContain('导入项目总览');
+describe('ImportPanel rendering', () => {
+  it('renders the embeddable upload panel without its own dialog shell, title or close button', () => {
+    const html = renderToStaticMarkup(<ImportPanel />);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('aria-modal');
+    expect(html).not.toContain('导入项目总览');
+    expect(html).not.toContain('关闭导入弹窗');
+    expect(html).not.toContain('>关闭<');
     expect(html).toContain('accept=".xlsx"');
     expect(html).toContain('选择 .xlsx 文件');
     expect(html).toContain('未选择文件');
-    expect(html).toContain('关闭导入弹窗');
-    expect(html).toContain('关闭');
     expect(html).not.toContain('校验并导入中');
   });
 });
