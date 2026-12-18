@@ -10,7 +10,7 @@
 .gt-scroll{--gw:930px;overflow:auto;max-height:calc(100vh - 176px);min-height:320px;border:1px solid var(--line);border-radius:6px;background:var(--card);position:relative}
 .gt-grid{position:relative}
 .gt-head{position:sticky;top:0;z-index:7;display:flex;height:48px;background:#fafbfc;border-bottom:1px solid var(--line2)}
-.gt-lhead{position:sticky;left:0;z-index:8;width:480px;flex:none;display:flex;align-items:flex-end;background:#fafbfc;border-right:1px solid var(--line)}
+.gt-lhead{position:sticky;left:0;z-index:8;width:var(--lw,480px);flex:none;display:flex;align-items:flex-end;background:#fafbfc;border-right:1px solid var(--line)}
 .gt-lhead .gt-c{display:flex;align-items:center;height:28px;padding:0 6px;font-size:12px;font-weight:600;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gt-lhead .gt-c-arrow{padding:0}
 .gt-lhead .gt-c-pe,.gt-lhead .gt-c-ae,.gt-lhead .gt-c-pg{padding:0 4px;font-size:12px}
@@ -30,7 +30,7 @@
 .gt-prow{height:44px;cursor:pointer}
 .gt-grow{height:28px}
 .gt-nrow{height:40px;cursor:pointer}
-.gt-l{position:sticky;left:0;z-index:5;width:480px;flex:none;display:flex;align-items:center;height:100%;background:var(--card);border-right:1px solid var(--line)}
+.gt-l{position:sticky;left:0;z-index:5;width:var(--lw,480px);flex:none;display:flex;align-items:center;height:100%;background:var(--card);border-right:1px solid var(--line)}
 .gt-r{position:relative;width:var(--gw);flex:none;height:100%}
 .gt-c{flex:none;min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
 .gt-c-arrow{width:20px;padding:0;display:flex;align-items:center;justify-content:center}
@@ -50,7 +50,7 @@
 .gt-lag{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;color:var(--danger);font-variant-numeric:tabular-nums}
 .gt-lag i{width:6px;height:6px;border-radius:50%;background:var(--danger);display:inline-block}
 .gt-grow .gt-l{background:#fafbfc}
-.gt-glabel{width:480px;padding-left:44px;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.gt-glabel{width:var(--lw,480px);padding-left:44px;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap}
 .gt-glabel span{margin-left:6px;font-size:11.5px;font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
 .gt-prow:hover .gt-l,.gt-nrow:hover .gt-l{background:#f8fbfd}
 .gt-prow:hover .gt-r,.gt-nrow:hover .gt-r{background:rgba(248,251,253,.88)}
@@ -86,9 +86,10 @@
 .gt-seg button:hover{background:#f8fbfd;color:var(--ink)}
 .gt-seg button.is-on,.gt-seg button.is-on:hover{background:var(--brand);color:#fff}
 .gt-seg button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.gt-grid.is-lhide{width:100% !important;min-width:var(--gw)}
-.gt-grid.is-lhide .gt-lhead,.gt-grid.is-lhide .gt-l{display:none}
-.gt-grid.is-lhide .gt-r,.gt-grid.is-lhide .gt-rhead{width:100%}
+.gt-grid.is-lhide .gt-lhead .gt-c-name,.gt-grid.is-lhide .gt-c-pname,.gt-grid.is-lhide .gt-c-nname{width:auto;flex:1 1 auto;min-width:0}
+.gt-grid.is-lhide .gt-c-pname{overflow:hidden}
+.gt-grid.is-lhide .gt-lag{display:none}
+.gt-grid.is-lhide .gt-glabel{padding-left:24px;overflow:hidden;text-overflow:ellipsis}
 .gt-rh-top{position:relative;height:20px;border-bottom:1px solid var(--line2)}
 .gt-rh-mo{position:absolute;top:0;height:20px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:500;color:var(--ink3);border-right:1px solid #eceef1;white-space:nowrap;box-sizing:border-box;overflow:hidden;font-variant-numeric:tabular-nums}
 .gt-rh-days.rh-abs{display:block;position:relative;height:28px;overflow:hidden}

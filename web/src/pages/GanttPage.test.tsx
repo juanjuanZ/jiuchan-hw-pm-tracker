@@ -11,9 +11,11 @@ import GanttPage, {
 } from './GanttPage';
 import {
   GT_LW,
+  GT_LW_NARROW,
   GANTT_STAGES,
   clearGanttUi,
   ganttDataRange,
+  ganttViewForWidth,
   ganttUiReducer,
   formatNodeProgress,
   gtNodeOverdue,
@@ -1212,6 +1214,11 @@ describe('甘特返回保留状态', () => {
     expect(html).toContain('2027年Q1');
     expect(html).toContain('is-lhide');
     expect(html).toContain('aria-label="展开左表"');
+    expect(html).toContain('>序号</span>');
+    expect(html).toContain('>名称</span>');
+    expect(html).not.toContain('gt-c-owner');
+    expect(html).not.toContain('负责人');
+    expect(html).toContain(`--lw:${GT_LW_NARROW}px`);
     expect(html).not.toContain('data-code="P-002"');
     expect(html).toContain('aria-label="收起 项目A 节点"');
     expect(html).toContain('aria-expanded="true"');
@@ -1226,7 +1233,156 @@ describe('甘特返回保留状态', () => {
     expect(html).toContain('2026年12月');
     expect(html).not.toContain('is-lhide');
     expect(html).toContain('aria-label="收起左表"');
+    expect(html).toContain('>负责人</span>');
+    expect(html).toContain('>状态</span>');
+    expect(html).toContain(`--lw:${GT_LW}px`);
     expect(html).toContain('data-code="P-002"');
     expect(html).toContain('aria-expanded="false"');
+  });
+});
+
+describe('左表收起窄左表', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-17';
+  const V12 = gtView('month', '2026-12-01');
+
+  it('收起态只渲染箭头＋序号＋名称，其余列不出现', () => {
+    saveGanttUi({ ...initGanttUi(today), leftHidden: true, open: { 1: true } });
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('is-lhide');
+    expect(html).toContain('aria-label="展开左表"');
+    expect(html).toContain('>序号</span>');
+    expect(html).toContain('>名称</span>');
+    expect(html).toContain('项目A');
+    expect(html).toContain('DVT未开始');
+    expect(html).toContain('aria-label="收起 项目A 节点"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html.match(/<div class="gt-lhead">.*?<\/div>/)?.[0]).toBe(
+      '<div class="gt-lhead"><span class="gt-c gt-c-arrow"></span><span class="gt-c gt-c-seq">序号</span><span class="gt-c gt-c-name">名称</span></div>',
+    );
+    for (const cls of ['gt-c-owner', 'gt-c-pe', 'gt-c-ae', 'gt-c-pg', 'gt-c-st']) {
+      expect(html).not.toContain(cls);
+    }
+    for (const text of ['负责人', '计划完成日', '实际完成日', '进度%', '状态']) {
+      expect(html).not.toContain(text);
+    }
+  });
+
+  it('窄左表宽在 220–240px 且窄于完整左表', () => {
+    expect(GT_LW_NARROW).toBeGreaterThanOrEqual(220);
+    expect(GT_LW_NARROW).toBeLessThanOrEqual(240);
+    expect(GT_LW_NARROW).toBeLessThan(GT_LW);
+  });
+
+  it('收起态时间轴左移到窄左表之后、网格宽度按窄左表宽计算且时间轴占比更大', () => {
+    const projects = [
+      makeProject({
+        id: 1,
+        code: 'P-001',
+        name: '项目A',
+        status: '进行中',
+        planStart: '2026-12-01',
+        planEnd: '2027-05-01',
+      }),
+    ];
+    const render = (leftHidden: boolean) => {
+      saveGanttUi({ ...initGanttUi(today), leftHidden });
+      return renderToStaticMarkup(
+        <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+      );
+    };
+    const narrow = render(true);
+    const full = render(false);
+    const gw = 152 * 30;
+    expect(narrow).toContain(`width:${GT_LW_NARROW + gw}px`);
+    expect(narrow).toContain(`--lw:${GT_LW_NARROW}px`);
+    expect(narrow).toContain(`style="left:${GT_LW_NARROW}px;width:${gw}px"`);
+    const dayDiff = 16;
+    expect(narrow).toContain(`style="left:${GT_LW_NARROW + dayDiff * 30 + 15}px"`);
+    expect(full).toContain(`width:${GT_LW + gw}px`);
+    expect(full).toContain(`style="left:${GT_LW}px;width:${gw}px"`);
+    expect(full).toContain('gt-c-owner');
+    const narrowW = GT_LW_NARROW + gw;
+    const fullW = GT_LW + gw;
+    expect((narrowW - GT_LW_NARROW) / narrowW).toBeGreaterThan((fullW - GT_LW) / fullW);
+  });
+
+  it('ganttViewForWidth：时间轴可视宽＝容器宽−左表宽，宽容器拉满、窄容器保持滚动', () => {
+    const baseV = gtView('month', '2026-12-01');
+    expect(baseV.gw).toBe(930);
+    const wide = ganttViewForWidth(baseV, true, 1440);
+    expect(wide.gw).toBe(1440 - GT_LW_NARROW);
+    expect(wide.px).toBeCloseTo((1440 - GT_LW_NARROW) / baseV.span);
+    expect(GT_LW_NARROW + wide.gw).toBe(1440);
+    expect(ganttViewForWidth(baseV, true, 880)).toEqual(baseV);
+    expect(ganttViewForWidth(baseV, false, 1440)).toEqual(baseV);
+  });
+
+  it('窄态表头、项目行、节点行列序一致：箭头→序号→名称', () => {
+    const rows = renderToStaticMarkup(
+      <GanttRows
+        projects={hideFixture()}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V12}
+        leftHidden
+        onOpenProject={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    const classes = [...rows.matchAll(/class="gt-c ([^"]+)"/g)].map((m) => m[1].split(' ')[0]);
+    expect(classes.length).toBeGreaterThan(0);
+    expect(classes.length % 3).toBe(0);
+    for (let i = 0; i < classes.length; i += 3) {
+      expect(classes[i]).toBe('gt-c-arrow');
+      expect(classes[i + 1]).toBe('gt-c-seq');
+      expect(classes[i + 2]).toMatch(/^gt-c-(pname|nname)$/);
+    }
+    expect(rows).toContain('gt-c-pname');
+    expect(rows).toContain('gt-c-nname');
+    expect(rows).not.toContain('gt-c-owner');
+    expect(rows).not.toContain('gt-c-pe');
+    expect(rows).not.toContain('gt-c-ae');
+    expect(rows).not.toContain('gt-c-pg');
+    expect(rows).not.toContain('gt-c-st');
+  });
+
+  it('收起/展开切换后窄左表与完整左表互切，状态保持', () => {
+    let state = initGanttUi(today);
+    state = ganttUiReducer(state, { type: 'left' });
+    state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
+    state = ganttUiReducer(state, { type: 'shift', delta: 1, from: today });
+    state = ganttUiReducer(state, { type: 'hideDone', checked: true });
+    expect(state.leftHidden).toBe(true);
+    saveGanttUi(state);
+    const narrow = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    const V = gtView('quarter', state.anchor!, ganttDataRange(hideFixture(), true).last);
+    expect(narrow).toContain('is-lhide');
+    expect(narrow).toContain(`width:${GT_LW_NARROW + V.gw}px`);
+    expect(narrow).toContain(`style="left:${GT_LW_NARROW}px;width:${V.gw}px"`);
+    expect(narrow).toContain('>序号</span>');
+    expect(narrow).toContain('>名称</span>');
+    expect(narrow).not.toContain('gt-c-owner');
+
+    state = ganttUiReducer(state, { type: 'left' });
+    expect(state.leftHidden).toBe(false);
+    saveGanttUi(state);
+    const full = renderToStaticMarkup(
+      <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(full).not.toContain('is-lhide');
+    expect(full).toContain(`width:${GT_LW + V.gw}px`);
+    expect(full).toContain(`style="left:${GT_LW}px;width:${V.gw}px"`);
+    expect(full).toContain('>负责人</span>');
+    expect(full).toContain('>计划完成日</span>');
+    expect(full).toContain('>实际完成日</span>');
+    expect(full).toContain('>进度%</span>');
+    expect(full).toContain('>状态</span>');
   });
 });
