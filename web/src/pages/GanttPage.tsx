@@ -7,8 +7,11 @@ import {
   GT_WD,
   addDays,
   dayNum,
+  daysInMonth,
   formatNodeProgress,
+  ganttDataRange,
   gtDate,
+  gtDow,
   gtNodeOverdue,
   gtPlacement,
   ganttUiReducer,
@@ -105,56 +108,75 @@ export function GanttBar({
   );
 }
 
-function GanttHead({ V, today, monthKey }: { V: GanttView; today: string; monthKey: string }) {
+type GanttMonthSeg = { key: string; y: number; m: number; start: string; end: string };
+
+function ganttMonths(first: string, last: string): GanttMonthSeg[] {
+  const out: GanttMonthSeg[] = [];
+  let y = Number(first.slice(0, 4));
+  let m = Number(first.slice(5, 7));
+  const endKey = last.slice(0, 7);
+  for (;;) {
+    const ms = gtDate(y, m, 1);
+    const me = gtDate(y, m, daysInMonth(y, m));
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    out.push({
+      key,
+      y,
+      m,
+      start: ms < first ? first : ms,
+      end: me > last ? last : me,
+    });
+    if (key === endKey) break;
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return out;
+}
+
+function GanttHead({ V, today }: { V: GanttView; today: string }) {
+  const x = (iso: string) => Math.round((dayNum(iso) - dayNum(V.first)) * V.px);
+  const w = (s: string, e: string) => Math.round((dayNum(e) - dayNum(s) + 1) * V.px);
+  const months = ganttMonths(V.first, V.last);
+  const monthHeads = months.map((mo) => (
+    <div key={mo.key} className="gt-rh-mo" style={{ left: x(mo.start), width: w(mo.start, mo.end) }}>
+      {mo.y}年{mo.m}月
+    </div>
+  ));
   if (V.scale === 'month') {
     const days: ReactNode[] = [];
-    for (let d = 1; d <= (V.days ?? 0); d++) {
-      const iso = `${monthKey}-${String(d).padStart(2, '0')}`;
-      const wd = GT_WD[new Date(dayNum(iso) * 86400000).getUTCDay()];
+    for (let i = 0; i < V.span; i++) {
+      const iso = addDays(V.first, i);
       days.push(
-        <div key={d} className={`gt-rh-day${iso === today ? ' is-today' : ''}`}>
-          <b>{d}</b>
-          <span>{wd}</span>
+        <div key={iso} className={`gt-rh-day${iso === today ? ' is-today' : ''}`}>
+          <b>{Number(iso.slice(8, 10))}</b>
+          <span>{GT_WD[gtDow(iso)]}</span>
         </div>,
       );
     }
     return (
       <div className="gt-rhead" id="gt-rhead">
-        <div className="gt-rh-month">
-          {V.y}年{V.m}月
-        </div>
+        <div className="gt-rh-top">{monthHeads}</div>
         <div className="gt-rh-days">{days}</div>
       </div>
     );
   }
   if (V.scale === 'quarter') {
-    const gs = V.start;
-    const sm = V.sm ?? 0;
-    const top: ReactNode[] = [];
-    for (let mi = 0; mi < 3; mi++) {
-      const mm = sm + mi;
-      const ms = mi === 0 ? V.first : gtDate(V.y, mm, 1);
-      const meNext = mi === 2 ? addDays(V.last, 1) : gtDate(V.y, mm + 1, 1);
-      const ml = Math.round((dayNum(ms) - dayNum(gs)) * V.px);
-      const mw = Math.round((dayNum(meNext) - dayNum(ms)) * V.px);
-      top.push(
-        <div key={mi} className="gt-rh-mo" style={{ left: ml, width: mw }}>
-          {V.y}年{mm}月
-        </div>,
-      );
-    }
-    const weeks = V.weeks ?? 0;
+    const weeks = Math.ceil(V.span / 7);
     const wks: ReactNode[] = [];
     for (let wi = 0; wi < weeks; wi++) {
-      const w0 = addDays(gs, wi * 7);
-      const w1 = addDays(w0, 6);
+      const w0 = addDays(V.first, wi * 7);
+      const w1raw = addDays(w0, 6);
+      const w1 = w1raw > V.last ? V.last : w1raw;
       const isT = today >= w0 && today <= w1;
       const lab = `${Number(w0.slice(5, 7))}/${Number(w0.slice(8, 10))}`;
       wks.push(
         <div
           key={wi}
           className={`gt-rh-wk${isT ? ' is-today' : ''}`}
-          style={{ left: wi * 7 * V.px, width: 7 * V.px }}
+          style={{ left: x(w0), width: w(w0, w1) }}
         >
           {lab}
         </div>,
@@ -162,26 +184,26 @@ function GanttHead({ V, today, monthKey }: { V: GanttView; today: string; monthK
     }
     return (
       <div className="gt-rhead" id="gt-rhead">
-        <div className="gt-rh-top">{top}</div>
+        <div className="gt-rh-top">{monthHeads}</div>
         <div className="gt-rh-days rh-abs">{wks}</div>
       </div>
     );
   }
-  const yf = V.start;
-  const cells: ReactNode[] = [];
-  for (let ym = 1; ym <= 12; ym++) {
-    const b0 = Math.round((dayNum(gtDate(V.y, ym, 1)) - dayNum(yf)) * V.px);
-    const b1 = ym === 12 ? V.gw : Math.round((dayNum(gtDate(V.y, ym + 1, 1)) - dayNum(yf)) * V.px);
-    const isTm = `${V.y}-${String(ym).padStart(2, '0')}` === today.slice(0, 7);
-    cells.push(
-      <div key={ym} className={`gt-rh-mo2${isTm ? ' is-today' : ''}`} style={{ left: b0, width: b1 - b0 }}>
-        {ym}月
-      </div>,
+  const cells: ReactNode[] = months.map((mo) => {
+    const isTm = mo.key === today.slice(0, 7);
+    return (
+      <div
+        key={mo.key}
+        className={`gt-rh-mo2${isTm ? ' is-today' : ''}`}
+        style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
+      >
+        {mo.m}月
+      </div>
     );
-  }
+  });
   return (
     <div className="gt-rhead" id="gt-rhead">
-      <div className="gt-rh-month">{V.y}年</div>
+      <div className="gt-rh-month">{V.label}</div>
       <div className="gt-rh-days rh-abs">{cells}</div>
     </div>
   );
@@ -190,44 +212,28 @@ function GanttHead({ V, today, monthKey }: { V: GanttView; today: string; monthK
 function GanttLines({ V, leftOff }: { V: GanttView; leftOff: number }) {
   const lines: ReactNode[] = [];
   let isAbs = false;
+  const monthLines = () =>
+    ganttMonths(V.first, V.last)
+      .filter((mo) => mo.start > V.first)
+      .map((mo) => (
+        <i
+          key={`m-${mo.key}`}
+          className="mo"
+          style={{ left: Math.round((dayNum(mo.start) - dayNum(V.first)) * V.px) }}
+        />
+      ));
   if (V.scale === 'month') {
-    const days = V.days ?? 0;
-    for (let li = 0; li < days; li++) lines.push(<i key={li} />);
+    for (let li = 0; li < V.span; li++) lines.push(<i key={li} />);
   } else if (V.scale === 'quarter') {
     isAbs = true;
-    const gs = V.start;
-    const sm = V.sm ?? 0;
-    lines.push(
-      <i
-        key="qs"
-        className="mo"
-        style={{ left: Math.round((dayNum(V.first) - dayNum(gs)) * V.px) }}
-      />,
-      <i
-        key="qe"
-        className="mo"
-        style={{ left: Math.round((dayNum(addDays(V.last, 1)) - dayNum(gs)) * V.px) }}
-      />,
-    );
-    for (let qm = 1; qm < 3; qm++) {
-      lines.push(
-        <i
-          key={`m${qm}`}
-          className="mo"
-          style={{ left: Math.round((dayNum(gtDate(V.y, sm + qm, 1)) - dayNum(gs)) * V.px) }}
-        />,
-      );
-    }
-    for (let qi = 1; qi < (V.weeks ?? 0); qi++) {
+    lines.push(...monthLines());
+    const weeks = Math.ceil(V.span / 7);
+    for (let qi = 1; qi < weeks; qi++) {
       lines.push(<i key={`w${qi}`} style={{ left: qi * 7 * V.px }} />);
     }
   } else {
     isAbs = true;
-    const yf = V.start;
-    for (let ym = 2; ym <= 12; ym++) {
-      const b0 = Math.round((dayNum(gtDate(V.y, ym, 1)) - dayNum(yf)) * V.px);
-      lines.push(<i key={ym} className="mo" style={{ left: b0 }} />);
-    }
+    lines.push(...monthLines());
   }
   return (
     <div
@@ -417,7 +423,7 @@ export function GanttBoard({
   useEffect(() => {
     saveGanttUi(ui);
   }, [ui]);
-  const { scale, ganttMonth, open, leftHidden, hideDone } = ui;
+  const { scale, anchor, open, leftHidden, hideDone } = ui;
   const [scrollWidth, setScrollWidth] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
@@ -433,14 +439,14 @@ export function GanttBoard({
     return () => ro.disconnect();
   }, []);
 
-  const baseV = gtView(scale, ganttMonth);
+  const dataRange = ganttDataRange(projects, hideDone);
+  const baseV = gtView(scale, anchor ?? dataRange.first ?? today, dataRange.last);
   const V =
     leftHidden && scrollWidth > baseV.gw
       ? { ...baseV, px: scrollWidth / baseV.span, gw: scrollWidth }
       : baseV;
   const stats = gtStats(projects);
   const leftOff = leftHidden ? 0 : GT_LW;
-  const monthKey = V.first.slice(0, 7);
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
@@ -501,7 +507,7 @@ export function GanttBoard({
             id="gt-prev"
             className="btn gt-arrow"
             aria-label={prevLabel}
-            onClick={() => dispatch({ type: 'shift', delta: -1 })}
+            onClick={() => dispatch({ type: 'shift', delta: -1, from: V.first })}
           >
             ◀
           </button>
@@ -513,7 +519,7 @@ export function GanttBoard({
             id="gt-next"
             className="btn gt-arrow"
             aria-label={nextLabel}
-            onClick={() => dispatch({ type: 'shift', delta: 1 })}
+            onClick={() => dispatch({ type: 'shift', delta: 1, from: V.first })}
           >
             ▶
           </button>
@@ -578,7 +584,7 @@ export function GanttBoard({
               <span className="gt-c gt-c-pg">进度%</span>
               <span className="gt-c gt-c-st">状态</span>
             </div>
-            <GanttHead V={V} today={today} monthKey={monthKey} />
+            <GanttHead V={V} today={today} />
           </div>
           <GanttLines V={V} leftOff={leftOff} />
           <div
