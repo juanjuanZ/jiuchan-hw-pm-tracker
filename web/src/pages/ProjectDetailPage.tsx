@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ApiError, getProject, patchNode, patchNodeOwner, patchProject } from '../api/client';
+import { ApiError, getProject, patchNode, patchProject } from '../api/client';
 import type {
   ApiErrorBody,
   NodePatch,
@@ -45,6 +45,7 @@ const NODE_CLASS: Record<NodeStatus, string> = {
 };
 
 export const TOAST_MS = 3200;
+export const NODE_SAVED_TOAST = '已保存';
 
 const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
   { key: 'name', label: '项目名称' },
@@ -183,21 +184,7 @@ export function buildDraftPatch(
 
 export const NODE_PLAN_LABEL = '计划开始日';
 
-export function nodePlanAriaLabel(nodeNo: number): string {
-  return `节点 ${nodeNo} 计划开始日`;
-}
-
-export function nodePlanDisplay(node: ProjectNode): string {
-  return displayText(node.plan_start_date);
-}
-
-export function buildNodePlanPatch(raw: string): { patch?: NodePatch; error?: string } {
-  const trimmed = raw.trim();
-  if (trimmed && !isValidIsoDate(trimmed)) {
-    return { error: '计划开始日格式应为 YYYY-MM-DD' };
-  }
-  return { patch: { plan_start_date: fromDateInputValue(raw) } };
-}
+export const NODE_STATUSES: NodeStatus[] = ['未开始', '进行中', '已完成', '不适用'];
 
 export function nodeProgressDisplay(
   node: Pick<ProjectNode, 'status' | 'node_progress'>,
@@ -207,85 +194,261 @@ export function nodeProgressDisplay(
   return node.node_progress != null ? `${node.node_progress}%` : '—';
 }
 
-export function buildNodeProgressPatch(raw: string): { patch?: NodePatch; error?: string } {
-  const trimmed = raw.trim();
-  if (trimmed === '') return { patch: { node_progress: null } };
-  if (!/^\d+$/.test(trimmed) || Number(trimmed) > 100) {
-    return { error: '节点进度需为 0–100 的整数' };
-  }
-  return { patch: { node_progress: Number(trimmed) } };
+export type NodeEditForm = {
+  status: NodeStatus;
+  owner_name: string;
+  node_progress: string;
+  plan_start_date: string;
+  plan_date: string;
+  actual_date: string;
+};
+
+export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
+  const progress =
+    node.status === '已完成'
+      ? '100'
+      : node.status === '不适用'
+        ? ''
+        : node.node_progress != null
+          ? String(node.node_progress)
+          : '';
+  return {
+    status: node.status,
+    owner_name: normalizeOwnerInput(node.owner_name === '—' ? '' : node.owner_name),
+    node_progress: progress,
+    plan_start_date: toDateInputValue(node.plan_start_date),
+    plan_date: toDateInputValue(node.plan_date),
+    actual_date: toDateInputValue(node.actual_date),
+  };
 }
 
-export function NodeProgressCell({
-  node,
-  stopped,
-  editing,
-  inputValue,
+export function applyNodeStatus(form: NodeEditForm, status: NodeStatus): NodeEditForm {
+  if (status === '已完成') return { ...form, status, node_progress: '100' };
+  if (status === '不适用') return { ...form, status, node_progress: '' };
+  return { ...form, status };
+}
+
+export function nodeProgressInputValue(form: Pick<NodeEditForm, 'status' | 'node_progress'>): string {
+  if (form.status === '已完成') return '100';
+  if (form.status === '不适用') return '—';
+  return form.node_progress;
+}
+
+export function buildNodePatch(form: NodeEditForm): { patch?: NodePatch; error?: string } {
+  const planStart = form.plan_start_date.trim();
+  const planDate = form.plan_date.trim();
+  const actualDate = form.actual_date.trim();
+  for (const [raw, label] of [
+    [planStart, '计划开始日'],
+    [planDate, '计划完成日'],
+    [actualDate, '实际完成日'],
+  ] as const) {
+    if (raw && !isValidIsoDate(raw)) {
+      return { error: `${label}格式应为 YYYY-MM-DD` };
+    }
+  }
+  if (planStart && planDate && planDate < planStart) {
+    return { error: '计划完成日不能早于计划开始日' };
+  }
+  let nodeProgress: number | null;
+  if (form.status === '已完成') {
+    nodeProgress = 100;
+  } else if (form.status === '不适用') {
+    nodeProgress = null;
+  } else {
+    const trimmed = form.node_progress.trim();
+    if (trimmed === '') {
+      nodeProgress = null;
+    } else if (!/^\d+$/.test(trimmed) || Number(trimmed) > 100) {
+      return { error: '进度请填 0–100 整数' };
+    } else {
+      nodeProgress = Number(trimmed);
+    }
+  }
+  return {
+    patch: {
+      status: form.status,
+      owner_name: form.owner_name.trim(),
+      node_progress: nodeProgress,
+      plan_start_date: planStart || null,
+      plan_date: planDate || null,
+      actual_date: actualDate || null,
+    },
+  };
+}
+
+export function nodeSaveErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409 || detailCode(err.body) === 'project_stopped') {
+      return '项目已停止，不能再修改';
+    }
+    if (err.status === 422) {
+      const messages = readableMessages(err.body);
+      if (messages.length > 0) return messages.join('；');
+    }
+    if (err.status === 404) return '项目不存在';
+    if (err.status === 401) return '登录已失效，请重新登录';
+  }
+  return '保存失败，请检查填写内容';
+}
+
+export type NodeEditSubmitResult =
+  | { ok: true; detail: ProjectDetail }
+  | { ok: false; error: string };
+
+export async function submitNodeEdit(
+  projectId: number,
+  nodeNo: number,
+  form: NodeEditForm,
+): Promise<NodeEditSubmitResult> {
+  const built = buildNodePatch(form);
+  if (!built.patch) {
+    return { ok: false, error: built.error ?? '保存失败，请检查填写内容' };
+  }
+  try {
+    await patchNode(projectId, nodeNo, built.patch);
+    const detail = await getProject(projectId);
+    return { ok: true, detail };
+  } catch (err: unknown) {
+    return { ok: false, error: nodeSaveErrorMessage(err) };
+  }
+}
+
+export function NodeEditDialog({
+  nodeNo,
+  form,
   error,
-  disabled,
-  onStart,
+  saving,
   onChange,
-  onBlur,
-  onSaveKey,
-  onCancelKey,
+  onCancel,
+  onSave,
 }: {
-  node: ProjectNode;
-  stopped: boolean;
-  editing: boolean;
-  inputValue: string;
-  error?: string;
-  disabled: boolean;
-  onStart: () => void;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  onSaveKey: () => void;
-  onCancelKey: () => void;
+  nodeNo: number;
+  form: NodeEditForm;
+  error: string | null;
+  saving: boolean;
+  onChange: (next: NodeEditForm) => void;
+  onCancel: () => void;
+  onSave: () => void;
 }) {
-  const display = nodeProgressDisplay(node);
-  const readonly = stopped || node.status === '已完成' || node.status === '不适用';
+  const progressDisabled =
+    saving || form.status === '已完成' || form.status === '不适用';
   return (
-    <td className="n-progress-cell">
-      {editing && !readonly ? (
-        <input
-          className="n-owner-input"
-          type="text"
-          inputMode="numeric"
-          aria-label={`节点 ${node.node_no} 节点进度%`}
-          value={inputValue}
-          autoFocus
-          onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              onSaveKey();
-            } else if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              onCancelKey();
-            }
-          }}
-        />
-      ) : readonly ? (
-        <span className={display === '—' ? 'muted' : 'n-date'}>{display}</span>
-      ) : (
-        <button
-          type="button"
-          className="n-owner is-edit"
-          aria-label={`节点 ${node.node_no} 节点进度%`}
-          disabled={disabled}
-          onClick={onStart}
-        >
-          <span className="n-owner-v">{display}</span>
-        </button>
-      )}
-      {error && (
-        <span className="node-error" role="alert">
-          {error}
-        </span>
-      )}
-    </td>
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="node-edit-title"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        if (!saving) onCancel();
+      }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !saving) onCancel();
+      }}
+    >
+      <div className="dialog node-edit-dialog">
+        <div className="dlg-hd">
+          <h2 id="node-edit-title">编辑节点</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="关闭编辑节点弹窗"
+            disabled={saving}
+            onClick={onCancel}
+          >
+            ×
+          </button>
+        </div>
+        <div className="dlg-bd">
+          <div className="fields-grid node-edit-fields">
+            <div className="fld">
+              <label htmlFor="n-edit-status">状态</label>
+              <select
+                id="n-edit-status"
+                value={form.status}
+                disabled={saving}
+                onChange={(event) =>
+                  onChange(applyNodeStatus(form, event.target.value as NodeStatus))
+                }
+              >
+                {NODE_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-owner">节点负责人</label>
+              <input
+                id="n-edit-owner"
+                type="text"
+                maxLength={64}
+                value={form.owner_name}
+                disabled={saving}
+                onChange={(event) => onChange({ ...form, owner_name: event.target.value })}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-progress">节点进度%</label>
+              <input
+                id="n-edit-progress"
+                type="text"
+                inputMode="numeric"
+                value={nodeProgressInputValue(form)}
+                disabled={progressDisabled}
+                onChange={(event) => onChange({ ...form, node_progress: event.target.value })}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-plan-start">计划开始日</label>
+              <DateField
+                id="n-edit-plan-start"
+                ariaLabel={`节点 ${nodeNo} 计划开始日`}
+                value={form.plan_start_date}
+                disabled={saving}
+                onChange={(value) => onChange({ ...form, plan_start_date: value })}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-plan">计划完成日</label>
+              <DateField
+                id="n-edit-plan"
+                ariaLabel={`节点 ${nodeNo} 计划完成日`}
+                value={form.plan_date}
+                disabled={saving}
+                onChange={(value) => onChange({ ...form, plan_date: value })}
+              />
+            </div>
+            <div className="fld">
+              <label htmlFor="n-edit-actual">实际完成日</label>
+              <DateField
+                id="n-edit-actual"
+                ariaLabel={`节点 ${nodeNo} 实际完成日`}
+                value={form.actual_date}
+                disabled={saving}
+                onChange={(value) => onChange({ ...form, actual_date: value })}
+              />
+            </div>
+          </div>
+          {error && (
+            <p className="form-err node-edit-err" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="dlg-ft">
+          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+            取消
+          </button>
+          <button type="button" className="btn btn-primary" disabled={saving} onClick={onSave}>
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -402,14 +565,143 @@ export function isNodeOverdue(node: ProjectNode, today: string): boolean {
   return node.plan_date < today;
 }
 
+export function NodeTable({
+  groups,
+  phaseProgress,
+  stopped,
+  today,
+  onEdit,
+}: {
+  groups: { phase: Phase; nodes: ProjectNode[] }[];
+  phaseProgress: Record<Phase, { completed: number; applicable: number }>;
+  stopped: boolean;
+  today: string;
+  onEdit: (node: ProjectNode) => void;
+}) {
+  return (
+    <div>
+      {groups.map((group) => {
+        const progress = phaseProgress[group.phase] ?? {
+          completed: 0,
+          applicable: 0,
+        };
+        return (
+          <section className="node-group" key={group.phase} aria-label={`${group.phase}节点组`}>
+            <div className="ng-head">
+              <span className="ng-name">{group.phase}</span>
+              <span className="ng-meta">{PHASE_SPAN[group.phase]}</span>
+              <span className="ng-count">
+                已完成 {progress.completed}／{progress.applicable}
+              </span>
+            </div>
+            <table className="node-table" aria-label={`${group.phase}节点明细`}>
+              <colgroup>
+                <col style={{ width: 56 }} />
+                <col />
+                <col style={{ width: 150 }} />
+                <col style={{ width: 100 }} />
+                <col style={{ width: 100 }} />
+                <col style={{ width: 124 }} />
+                <col style={{ width: 124 }} />
+                <col style={{ width: 124 }} />
+                <col style={{ width: 72 }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>序号</th>
+                  <th>节点名称</th>
+                  <th>节点负责人</th>
+                  <th>节点进度%</th>
+                  <th>状态</th>
+                  <th>{NODE_PLAN_LABEL}</th>
+                  <th>计划完成日</th>
+                  <th>实际完成日</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.nodes.map((node) => {
+                  const display = nodeProgressDisplay(node);
+                  const overdue = isNodeOverdue(node, today);
+                  return (
+                    <tr
+                      className={stopped ? 'node-row' : 'node-row is-clickable'}
+                      key={node.node_no}
+                      onClick={stopped ? undefined : () => onEdit(node)}
+                    >
+                      <td className="n-seq">{node.node_no}</td>
+                      <td className="n-name" title={node.name}>
+                        {node.name}
+                      </td>
+                      <td className="n-owner-cell">{nodeOwnerDisplay(node)}</td>
+                      <td className="n-progress-cell">
+                        <span className={display === '—' ? 'muted' : 'n-date'}>{display}</span>
+                      </td>
+                      <td className="n-status">
+                        <span className={`nbadge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
+                          {node.status}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={node.plan_start_date ? 'n-date' : 'muted'}>
+                          {displayText(node.plan_start_date)}
+                        </span>
+                      </td>
+                      <td>
+                        {node.plan_date ? (
+                          <span className={overdue ? 'n-date is-overdue' : 'n-date'}>
+                            {node.plan_date}
+                          </span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {node.actual_date ? (
+                          <span className="n-date">{node.actual_date}</span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td className="n-op">
+                        <button
+                          type="button"
+                          className="linkbtn"
+                          disabled={stopped}
+                          onClick={
+                            stopped
+                              ? undefined
+                              : (event) => {
+                                  event.stopPropagation();
+                                  onEdit(node);
+                                }
+                          }
+                        >
+                          编辑
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ProjectDetailPage({
   projectId,
   onBack,
   backLabel,
+  onChanged,
 }: {
   projectId: number;
   onBack: () => void;
   backLabel?: string;
+  onChanged?: () => void;
 }) {
   const backText = backLabel ?? '‹ 返回项目总表';
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
@@ -421,23 +713,9 @@ export default function ProjectDetailPage({
   const [saving, setSaving] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
-  const [nodeEditingNo, setNodeEditingNo] = useState<number | null>(null);
-  const [nodeEditValue, setNodeEditValue] = useState('');
-  const [nodeSaving, setNodeSaving] = useState<number | null>(null);
-  const [nodeErrors, setNodeErrors] = useState<Record<number, string>>({});
-  const nodeSettleRef = useRef(false);
-
-  const [nodePlanEditingNo, setNodePlanEditingNo] = useState<number | null>(null);
-  const [nodePlanValue, setNodePlanValue] = useState('');
-  const [nodePlanSaving, setNodePlanSaving] = useState<number | null>(null);
-  const [nodePlanErrors, setNodePlanErrors] = useState<Record<number, string>>({});
-  const nodePlanSettleRef = useRef(false);
-
-  const [nodeProgressEditingNo, setNodeProgressEditingNo] = useState<number | null>(null);
-  const [nodeProgressValue, setNodeProgressValue] = useState('');
-  const [nodeProgressSaving, setNodeProgressSaving] = useState<number | null>(null);
-  const [nodeProgressErrors, setNodeProgressErrors] = useState<Record<number, string>>({});
-  const nodeProgressSettleRef = useRef(false);
+  const [nodeEdit, setNodeEdit] = useState<{ nodeNo: number; form: NodeEditForm } | null>(null);
+  const [nodeError, setNodeError] = useState<string | null>(null);
+  const [nodeSaving, setNodeSaving] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -466,14 +744,9 @@ export default function ProjectDetailPage({
     setDraft(null);
     setSaving(false);
     setStopConfirmOpen(false);
-    setNodeEditingNo(null);
-    setNodeEditValue('');
-    setNodeSaving(null);
-    setNodeErrors({});
-    setNodePlanEditingNo(null);
-    setNodePlanValue('');
-    setNodePlanSaving(null);
-    setNodePlanErrors({});
+    setNodeEdit(null);
+    setNodeError(null);
+    setNodeSaving(false);
     getProject(projectId)
       .then((data) => {
         if (cancelled) return;
@@ -505,13 +778,18 @@ export default function ProjectDetailPage({
         if (!saving) cancelStopConfirm();
         return;
       }
+      if (nodeEdit) {
+        event.preventDefault();
+        if (!nodeSaving) closeNodeEdit();
+        return;
+      }
       if (saving) return;
       setStopConfirmOpen(false);
       setDraft(draftFromProject(detail.project));
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [detail, stopConfirmOpen, saving]);
+  }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving]);
 
   function updateDraftField(field: ProjectFieldKey, value: string) {
     setDraft((prev) => {
@@ -538,16 +816,10 @@ export default function ProjectDetailPage({
       setDetail(updated);
       setDraft(draftFromProject(updated.project));
       setStopConfirmOpen(false);
-      setNodeEditingNo(null);
-      setNodeEditValue('');
-      setNodeErrors({});
-      setNodePlanEditingNo(null);
-      setNodePlanValue('');
-      setNodePlanErrors({});
-      setNodeProgressEditingNo(null);
-      setNodeProgressValue('');
-      setNodeProgressErrors({});
+      setNodeEdit(null);
+      setNodeError(null);
       showToast(!wasStopped && updated.project.status === '停止' ? '已停止，状态变更已记录' : '已保存');
+      onChanged?.();
     } catch (err: unknown) {
       if (isConfirmRequired(err)) {
         setStopConfirmOpen(true);
@@ -615,226 +887,33 @@ export default function ProjectDetailPage({
     }
   }
 
-  function startNodeEdit(node: ProjectNode) {
-    if (nodeSaving !== null || saving) return;
-    nodeSettleRef.current = false;
-    setNodePlanEditingNo(null);
-    setNodePlanValue('');
-    setNodeProgressEditingNo(null);
-    setNodeProgressValue('');
-    setNodeEditingNo(node.node_no);
-    setNodeEditValue(node.owner_name === '—' ? '' : (node.owner_name ?? ''));
-    setNodeErrors((prev) => {
-      if (!(node.node_no in prev)) return prev;
-      const next = { ...prev };
-      delete next[node.node_no];
-      return next;
-    });
+  function openNodeEdit(node: ProjectNode) {
+    if (!detail || detail.project.status === '停止' || saving || nodeSaving) return;
+    setNodeError(null);
+    setNodeEdit({ nodeNo: node.node_no, form: nodeEditFormFromNode(node) });
   }
 
-  function cancelNodeEdit(nodeNo: number) {
-    nodeSettleRef.current = true;
-    setNodeEditingNo((prev) => (prev === nodeNo ? null : prev));
-    setNodeEditValue('');
-    setNodeErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const next = { ...prev };
-      delete next[nodeNo];
-      return next;
-    });
+  function closeNodeEdit() {
+    if (nodeSaving) return;
+    setNodeEdit(null);
+    setNodeError(null);
   }
 
-  async function saveNodeOwner(node: ProjectNode) {
-    if (nodeSettleRef.current || nodeSaving !== null) return;
-    if (!detail || detail.project.status === '停止' || saving) return;
-    const nodeNo = node.node_no;
-    const next = normalizeOwnerInput(nodeEditValue);
-    const previous = normalizeOwnerInput(node.owner_name === '—' ? '' : node.owner_name);
-    if (next === previous) {
-      cancelNodeEdit(nodeNo);
-      return;
+  async function handleNodeSave() {
+    if (!detail || !nodeEdit || nodeSaving) return;
+    setNodeSaving(true);
+    setNodeError(null);
+    const result = await submitNodeEdit(projectId, nodeEdit.nodeNo, nodeEdit.form);
+    if (result.ok) {
+      setDetail(result.detail);
+      setNodeEdit(null);
+      setNodeError(null);
+      showToast(NODE_SAVED_TOAST);
+      onChanged?.();
+    } else {
+      setNodeError(result.error);
     }
-    nodeSettleRef.current = true;
-    setNodeSaving(nodeNo);
-    setNodeErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[nodeNo];
-      return copy;
-    });
-    try {
-      const updated = await patchNodeOwner(projectId, nodeNo, next);
-      setDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              nodes: prev.nodes.map((item) =>
-                item.node_no === updated.node_no ? updated : item,
-              ),
-            }
-          : prev,
-      );
-      setNodeEditingNo(null);
-      setNodeEditValue('');
-      showToast('已保存');
-    } catch (err: unknown) {
-      setNodeEditingNo(null);
-      setNodeEditValue('');
-      setNodeErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
-    } finally {
-      setNodeSaving(null);
-    }
-  }
-
-  function startNodePlanEdit(node: ProjectNode) {
-    if (nodePlanSaving !== null || saving) return;
-    nodePlanSettleRef.current = false;
-    setNodeEditingNo(null);
-    setNodeEditValue('');
-    setNodeProgressEditingNo(null);
-    setNodeProgressValue('');
-    setNodePlanEditingNo(node.node_no);
-    setNodePlanValue(toDateInputValue(node.plan_start_date));
-    setNodePlanErrors((prev) => {
-      if (!(node.node_no in prev)) return prev;
-      const next = { ...prev };
-      delete next[node.node_no];
-      return next;
-    });
-  }
-
-  function cancelNodePlanEdit(nodeNo: number) {
-    nodePlanSettleRef.current = true;
-    setNodePlanEditingNo((prev) => (prev === nodeNo ? null : prev));
-    setNodePlanValue('');
-    setNodePlanErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const next = { ...prev };
-      delete next[nodeNo];
-      return next;
-    });
-  }
-
-  async function saveNodePlan(node: ProjectNode) {
-    if (nodePlanSettleRef.current || nodePlanSaving !== null) return;
-    if (!detail || detail.project.status === '停止' || saving) return;
-    const nodeNo = node.node_no;
-    const built = buildNodePlanPatch(nodePlanValue);
-    if (built.error || !built.patch) {
-      setNodePlanErrors((prev) => ({ ...prev, [nodeNo]: built.error ?? '输入有误，请检查' }));
-      return;
-    }
-    const next = built.patch.plan_start_date ?? null;
-    const previous = toDateInputValue(node.plan_start_date) || null;
-    if (next === previous) {
-      cancelNodePlanEdit(nodeNo);
-      return;
-    }
-    nodePlanSettleRef.current = true;
-    setNodePlanSaving(nodeNo);
-    setNodePlanErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[nodeNo];
-      return copy;
-    });
-    try {
-      const updated = await patchNode(projectId, nodeNo, built.patch);
-      setDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              nodes: prev.nodes.map((item) =>
-                item.node_no === updated.node_no ? updated : item,
-              ),
-            }
-          : prev,
-      );
-      setNodePlanEditingNo(null);
-      setNodePlanValue('');
-      showToast('已保存');
-    } catch (err: unknown) {
-      setNodePlanEditingNo(null);
-      setNodePlanValue('');
-      setNodePlanErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
-    } finally {
-      setNodePlanSaving(null);
-    }
-  }
-
-  function startNodeProgressEdit(node: ProjectNode) {
-    if (nodeProgressSaving !== null || saving) return;
-    nodeProgressSettleRef.current = false;
-    setNodeEditingNo(null);
-    setNodeEditValue('');
-    setNodePlanEditingNo(null);
-    setNodePlanValue('');
-    setNodeProgressEditingNo(node.node_no);
-    setNodeProgressValue(node.node_progress != null ? String(node.node_progress) : '');
-    setNodeProgressErrors((prev) => {
-      if (!(node.node_no in prev)) return prev;
-      const next = { ...prev };
-      delete next[node.node_no];
-      return next;
-    });
-  }
-
-  function cancelNodeProgressEdit(nodeNo: number) {
-    nodeProgressSettleRef.current = true;
-    setNodeProgressEditingNo((prev) => (prev === nodeNo ? null : prev));
-    setNodeProgressValue('');
-    setNodeProgressErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const next = { ...prev };
-      delete next[nodeNo];
-      return next;
-    });
-  }
-
-  async function saveNodeProgress(node: ProjectNode) {
-    if (nodeProgressSettleRef.current || nodeProgressSaving !== null) return;
-    if (!detail || detail.project.status === '停止' || saving) return;
-    const nodeNo = node.node_no;
-    const built = buildNodeProgressPatch(nodeProgressValue);
-    if (built.error || !built.patch) {
-      setNodeProgressErrors((prev) => ({ ...prev, [nodeNo]: built.error ?? '输入有误，请检查' }));
-      return;
-    }
-    const next = built.patch.node_progress ?? null;
-    const previous = node.node_progress ?? null;
-    if (next === previous) {
-      cancelNodeProgressEdit(nodeNo);
-      return;
-    }
-    nodeProgressSettleRef.current = true;
-    setNodeProgressSaving(nodeNo);
-    setNodeProgressErrors((prev) => {
-      if (!(nodeNo in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[nodeNo];
-      return copy;
-    });
-    try {
-      const updated = await patchNode(projectId, nodeNo, built.patch);
-      setDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              nodes: prev.nodes.map((item) =>
-                item.node_no === updated.node_no ? updated : item,
-              ),
-            }
-          : prev,
-      );
-      setNodeProgressEditingNo(null);
-      setNodeProgressValue('');
-      showToast('已保存');
-    } catch (err: unknown) {
-      nodeProgressSettleRef.current = false;
-      setNodeProgressErrors((prev) => ({ ...prev, [nodeNo]: friendlyDetailError(err) }));
-    } finally {
-      setNodeProgressSaving(null);
-    }
+    setNodeSaving(false);
   }
 
   if (loading) {
@@ -1140,194 +1219,25 @@ export default function ProjectDetailPage({
         <h2 className="sec-title">28 节点明细</h2>
       </div>
 
-      <div>
-        {groups.map((group) => {
-          const progress = project.phase_progress[group.phase] ?? {
-            completed: 0,
-            applicable: 0,
-          };
-          return (
-            <section className="node-group" key={group.phase} aria-label={`${group.phase}节点组`}>
-              <div className="ng-head">
-                <span className="ng-name">{group.phase}</span>
-                <span className="ng-meta">{PHASE_SPAN[group.phase]}</span>
-                <span className="ng-count">
-                  已完成 {progress.completed}／{progress.applicable}
-                </span>
-              </div>
-              <table className="node-table" aria-label={`${group.phase}节点明细`}>
-                <colgroup>
-                  <col style={{ width: 56 }} />
-                  <col />
-                  <col style={{ width: 150 }} />
-                  <col style={{ width: 100 }} />
-                  <col style={{ width: 100 }} />
-                  <col style={{ width: 124 }} />
-                  <col style={{ width: 124 }} />
-                  <col style={{ width: 124 }} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>序号</th>
-                    <th>节点名称</th>
-                    <th>节点负责人</th>
-                    <th>节点进度%</th>
-                    <th>状态</th>
-                    <th>{NODE_PLAN_LABEL}</th>
-                    <th>计划完成日</th>
-                    <th>实际完成日</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {group.nodes.map((node) => {
-                    const isEditingNode = nodeEditingNo === node.node_no;
-                    const isEditingPlan = nodePlanEditingNo === node.node_no;
-                    const isEditingProgress = nodeProgressEditingNo === node.node_no;
-                    const nodeProgressError = nodeProgressErrors[node.node_no];
-                    const ownerDisplay = nodeOwnerDisplay(node);
-                    const nodeError = nodeErrors[node.node_no];
-                    const nodePlanError = nodePlanErrors[node.node_no];
-                    const planStartDisplay = nodePlanDisplay(node);
-                    const overdue = isNodeOverdue(node, today);
-                    return (
-                      <tr className="node-row" key={node.node_no}>
-                        <td className="n-seq">{node.node_no}</td>
-                        <td className="n-name" title={node.name}>
-                          {node.name}
-                        </td>
-                        <td className="n-owner-cell">
-                          {isEditingNode ? (
-                            <input
-                              className="n-owner-input"
-                              type="text"
-                              aria-label={`节点 ${node.node_no} 节点负责人`}
-                              value={nodeEditValue}
-                              maxLength={64}
-                              autoFocus
-                              onFocus={(event) => event.currentTarget.select()}
-                              onChange={(event) => setNodeEditValue(event.target.value)}
-                              onBlur={() => void saveNodeOwner(node)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault();
-                                  void saveNodeOwner(node);
-                                } else if (event.key === 'Escape') {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  cancelNodeEdit(node.node_no);
-                                }
-                              }}
-                            />
-                          ) : stopped ? (
-                            <span className="n-owner" title={ownerDisplay}>
-                              <span className="n-owner-v">{ownerDisplay}</span>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="n-owner is-edit"
-                              title={ownerDisplay}
-                              disabled={nodeSaving !== null}
-                              onClick={() => startNodeEdit(node)}
-                            >
-                              <span className="n-owner-v">{ownerDisplay}</span>
-                            </button>
-                          )}
-                          {nodeError && (
-                            <span className="node-error" role="alert">
-                              {nodeError}
-                            </span>
-                          )}
-                        </td>
-                        <NodeProgressCell
-                          node={node}
-                          stopped={stopped}
-                          editing={isEditingProgress}
-                          inputValue={nodeProgressValue}
-                          error={nodeProgressError}
-                          disabled={
-                            nodeProgressSaving !== null ||
-                            nodeSaving !== null ||
-                            nodePlanSaving !== null
-                          }
-                          onStart={() => startNodeProgressEdit(node)}
-                          onChange={setNodeProgressValue}
-                          onBlur={() => void saveNodeProgress(node)}
-                          onSaveKey={() => void saveNodeProgress(node)}
-                          onCancelKey={() => cancelNodeProgressEdit(node.node_no)}
-                        />
-                        <td className="n-status">
-                          <span className={`nbadge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
-                            {node.status}
-                          </span>
-                        </td>
-                        <td className="n-plan-start-cell">
-                          {isEditingPlan ? (
-                            <DateField
-                              className="n-owner-input"
-                              ariaLabel={nodePlanAriaLabel(node.node_no)}
-                              value={nodePlanValue}
-                              autoFocus
-                              onChange={setNodePlanValue}
-                              onBlur={() => void saveNodePlan(node)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault();
-                                  void saveNodePlan(node);
-                                } else if (event.key === 'Escape') {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  cancelNodePlanEdit(node.node_no);
-                                }
-                              }}
-                            />
-                          ) : stopped ? (
-                            <span className={node.plan_start_date ? 'n-date' : 'muted'}>
-                              {planStartDisplay}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="n-owner is-edit"
-                              title={planStartDisplay}
-                              aria-label={nodePlanAriaLabel(node.node_no)}
-                              disabled={nodePlanSaving !== null || nodeSaving !== null}
-                              onClick={() => startNodePlanEdit(node)}
-                            >
-                              <span className="n-owner-v">{planStartDisplay}</span>
-                            </button>
-                          )}
-                          {nodePlanError && (
-                            <span className="node-error" role="alert">
-                              {nodePlanError}
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          {node.plan_date ? (
-                            <span className={overdue ? 'n-date is-overdue' : 'n-date'}>
-                              {node.plan_date}
-                            </span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td>
-                          {node.actual_date ? (
-                            <span className="n-date">{node.actual_date}</span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
-          );
-        })}
-      </div>
+      <NodeTable
+        groups={groups}
+        phaseProgress={project.phase_progress}
+        stopped={stopped}
+        today={today}
+        onEdit={openNodeEdit}
+      />
+
+      {nodeEdit && (
+        <NodeEditDialog
+          nodeNo={nodeEdit.nodeNo}
+          form={nodeEdit.form}
+          error={nodeError}
+          saving={nodeSaving}
+          onChange={(form) => setNodeEdit((prev) => (prev ? { ...prev, form } : prev))}
+          onCancel={closeNodeEdit}
+          onSave={() => void handleNodeSave()}
+        />
+      )}
 
       {stopConfirmOpen && (
         <div

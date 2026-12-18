@@ -386,68 +386,54 @@
   font-weight: 600;
 }
 
-.n-owner-cell {
-  overflow: hidden;
-}
-
-.n-owner {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.n-owner-v {
+.n-owner-cell,
+.n-progress-cell {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-button.n-owner {
+.node-row.is-clickable {
   cursor: pointer;
-  transition: background-color 0.12s, border-color 0.12s;
 }
 
-button.n-owner:hover {
-  background: var(--line2);
-  border-color: var(--line);
-}
-
-button.n-owner:active {
+.node-row.is-clickable:hover td {
   background: var(--line2);
 }
 
-.n-owner-input {
-  width: 100%;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--brand);
-  border-radius: 4px;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 13px;
-  outline: none;
-  box-shadow: 0 0 0 2px var(--brand-soft);
+.node-edit-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92vh - 24px);
 }
 
-.node-error {
-  display: block;
-  margin-top: 2px;
-  color: var(--danger);
-  font-size: 12px;
-  white-space: normal;
+.node-edit-dialog .dlg-hd,
+.node-edit-dialog .dlg-ft {
+  flex: none;
+}
+
+.node-edit-dialog .dlg-bd {
+  overflow-y: auto;
+}
+
+.fields-grid.node-edit-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0;
+  background: transparent;
+}
+
+.node-edit-err {
+  margin: 10px 0 0;
 }
 
 .stop-desc {
   font-size: 13px;
   line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .fields-grid.node-edit-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 960px) {

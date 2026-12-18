@@ -126,8 +126,11 @@ export type DeleteResult = {
 
 export type NodePatch = {
   owner_name?: string | null;
-  plan_start_date?: string | null;
+  status?: NodeStatus;
   node_progress?: number | null;
+  plan_start_date?: string | null;
+  plan_date?: string | null;
+  actual_date?: string | null;
 };
 
 export type ImportErrorItem = {
