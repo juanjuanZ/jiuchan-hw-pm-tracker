@@ -12,7 +12,7 @@ import type {
   ProjectRow,
   ProjectStatus,
 } from '../api/types';
-import { OWNER_ROLES } from '../api/types';
+import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import DateField from '../components/DateField';
 import './ProjectDetailPage.css';
 
@@ -310,7 +310,7 @@ export function buildNodePatch(form: NodeEditForm): { patch?: NodePatch; error?:
 export function nodeSaveErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 409 || detailCode(err.body) === 'project_stopped') {
-      return '项目已停止，不能再修改';
+      return '项目已终止，不能再修改';
     }
     if (err.status === 422) {
       const messages = readableMessages(err.body);
@@ -551,8 +551,8 @@ function readableMessages(body: ApiErrorBody): string[] {
 export function friendlyDetailError(err: unknown): string {
   if (err instanceof ApiError) {
     const code = detailCode(err.body);
-    if (err.status === 409 || code === 'project_stopped') return '项目已停止，不能再修改';
-    if (code === 'confirm_required') return '请再次确认是否停止项目';
+    if (err.status === 409 || code === 'project_stopped') return '项目已终止，不能再修改';
+    if (code === 'confirm_required') return '请再次确认是否终止项目';
     if (err.status === 404) return '项目不存在';
     if (err.status === 401) return '登录已失效，请重新登录';
     if (err.status === 422) {
@@ -754,7 +754,7 @@ export function AutoStrip({
     <div className="auto-strip" aria-label="自动口径">
       <div className="auto-item">
         <span className="auto-k">当前阶段（最早未完成）</span>
-        <span className="auto-v">{project.current_stage}</span>
+        <span className="auto-v">{stageLabel(project.current_stage)}</span>
       </div>
       <div className="auto-item">
         <span className="auto-k">进度</span>
@@ -831,7 +831,7 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
         <span className="fld-k">项目状态</span>
         <div className="ro">
           <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-            {project.status}
+            {statusLabel(project.status)}
           </span>
         </div>
       </div>
@@ -991,7 +991,7 @@ export default function ProjectDetailPage({
       setStopConfirmOpen(false);
       setNodeEdit(null);
       setNodeError(null);
-      showToast(!wasStopped && updated.project.status === '停止' ? '已停止，状态变更已记录' : '已保存');
+      showToast(!wasStopped && updated.project.status === '停止' ? '已终止，状态变更已记录' : '已保存');
       onChanged?.();
     } catch (err: unknown) {
       if (isConfirmRequired(err)) {
@@ -1147,7 +1147,7 @@ export default function ProjectDetailPage({
             {project.name}
           </span>
           <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-            {project.status}
+            {statusLabel(project.status)}
           </span>
         </div>
         <div className="ph-right">
@@ -1173,7 +1173,7 @@ export default function ProjectDetailPage({
 
       {stopped && (
         <div className="stop-banner">
-          <span>项目已停止，不可编辑</span>
+          <span>项目已终止，不可编辑</span>
         </div>
       )}
 
@@ -1237,7 +1237,7 @@ export default function ProjectDetailPage({
               >
                 {PROJECT_STATUSES.map((status) => (
                   <option key={status} value={status}>
-                    {status}
+                    {statusLabel(status)}
                   </option>
                 ))}
               </select>
@@ -1312,9 +1312,9 @@ export default function ProjectDetailPage({
             statusLogs.map((log) => (
               <li key={log.id}>
                 <span className="log-t">{formatLogTime(log.created_at)}</span>{' '}
-                <span className="log-from">{log.old_status}</span>
+                <span className="log-from">{statusLabel(log.old_status)}</span>
                 <span className="log-arrow"> → </span>
-                <span className="log-to">{log.new_status}</span>{' '}
+                <span className="log-to">{statusLabel(log.new_status)}</span>{' '}
                 <span className="log-by">· {log.operator}</span>
               </li>
             ))
@@ -1360,7 +1360,7 @@ export default function ProjectDetailPage({
         >
           <div className="dialog dialog-sm dialog-centered">
             <div className="dlg-hd">
-              <h2 id="stop-title">确认将项目改为「停止」？</h2>
+              <h2 id="stop-title">确认将项目改为「终止」？</h2>
               <button
                 type="button"
                 className="icon-btn"
@@ -1374,7 +1374,7 @@ export default function ProjectDetailPage({
             </div>
             <div className="dlg-bd">
               <p className="stop-desc">
-                「停止」为终态：确认后该项目其余字段不可再编辑，且会记入一条状态变更记录。
+                「终止」为终态：确认后该项目其余字段不可再编辑，且会记入一条状态变更记录。
               </p>
             </div>
             <div className="dlg-ft">
@@ -1394,7 +1394,7 @@ export default function ProjectDetailPage({
                 onClick={handleConfirmStop}
                 disabled={saving}
               >
-                {saving ? '保存中…' : '确认停止'}
+                {saving ? '保存中…' : '确认终止'}
               </button>
             </div>
           </div>

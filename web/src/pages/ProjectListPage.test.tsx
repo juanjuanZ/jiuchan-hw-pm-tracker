@@ -229,7 +229,9 @@ describe('cell helpers', () => {
       expect(statusBadgeClass(status)).toBe(cls);
       const html = renderToStaticMarkup(<ProjectRowView row={makeRow({ status })} />);
       expect(html).toContain(`class="badge ${cls}"`);
-      expect(html).toContain(status);
+      const label = status === '停止' ? '终止' : status;
+      expect(html).toContain(label);
+      if (status === '停止') expect(html).not.toContain('>停止<');
     }
   });
 
@@ -251,6 +253,8 @@ describe('cell helpers', () => {
       />,
     );
     expect(html).toContain('class="stage-tag is-done"');
+    expect(html).toContain('title="结项">结项<');
+    expect(html).not.toContain('全部阶段完成');
     expect(html).toContain('class="date-overdue"');
     expect(html).toContain('class="lag-pill">3<');
     expect(html).toContain('class="risk-text"');

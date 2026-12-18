@@ -164,7 +164,7 @@ def fill_signature(cell: Any) -> str:
 def _project_status(text: str, signature: str) -> str | None:
     if "暂停中" in text:
         return "暂停中"
-    if "停止" in text:
+    if "终止" in text or "停止" in text:
         return "停止"
     if "后续工作" in text:
         return "后续工作"

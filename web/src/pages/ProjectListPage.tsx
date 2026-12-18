@@ -9,6 +9,7 @@ import type {
   ProjectRow,
   ProjectStatus,
 } from '../api/types';
+import { stageLabel, statusLabel } from '../api/types';
 import { TOAST_MS } from './ProjectDetailPage';
 import './ProjectListPage.css';
 
@@ -325,12 +326,12 @@ export function ProjectRowView({
       <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
       <td>
         <span className={`badge ${statusBadgeClass(row.status)}`}>
-          {displayValue(row.status)}
+          {statusLabel(displayValue(row.status))}
         </span>
       </td>
       <td>
-        <span className={`stage-tag${row.current_stage === '全部阶段完成' ? ' is-done' : ''}`} title={titleOf(row.current_stage)}>
-          {displayValue(row.current_stage)}
+        <span className={`stage-tag${row.current_stage === '全部阶段完成' ? ' is-done' : ''}`} title={titleOf(stageLabel(displayValue(row.current_stage)))}>
+          {stageLabel(displayValue(row.current_stage))}
         </span>
       </td>
       <td
@@ -656,7 +657,7 @@ export function FilterRow({
         <option value="">按状态</option>
         {STATUS_OPTIONS.map((status) => (
           <option key={status} value={status}>
-            {status}
+            {statusLabel(status)}
           </option>
         ))}
       </select>

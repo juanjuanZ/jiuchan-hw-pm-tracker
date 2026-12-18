@@ -45,6 +45,14 @@ export type Phase = '立项' | 'EVT' | 'DVT';
 
 export type CurrentStage = Phase | '全部阶段完成';
 
+export function statusLabel(status: string): string {
+  return status === '停止' ? '终止' : status;
+}
+
+export function stageLabel(stage: string): string {
+  return stage === '全部阶段完成' ? '结项' : stage;
+}
+
 export type FilterParam = 'running' | 'lagging' | 'due_soon';
 
 export type ProjectFilters = {

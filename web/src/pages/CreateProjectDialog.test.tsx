@@ -224,6 +224,7 @@ describe('CreateProjectDialog markup', () => {
     expect(html).toContain('<option value="进行中" selected="">进行中</option>');
     for (const status of ['进行中', '后续工作', '暂停中', '已完成', '停止']) {
       expect(html).toContain(`value="${status}"`);
+      if (status === '停止') expect(html).toContain('value="停止">终止</option>');
     }
     expect((html.match(/type="submit"/g) ?? []).length).toBe(1);
     expect(html).toContain('>取消</button>');

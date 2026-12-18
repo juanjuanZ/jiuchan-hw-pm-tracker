@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectRow } from '../api/types';
+import { stageLabel, statusLabel } from '../api/types';
 import { formatProgress, STATUS_BADGE_CLASS } from './ProjectListPage';
 import './StatsPage.css';
 import {
@@ -277,13 +278,13 @@ function ProjectsTable({
               <td>{r.name}</td>
               <td>{r.model || '—'}</td>
               <td>
-                <span className={`badge ${STATUS_BADGE_CLASS[r.status]}`}>{r.status}</span>
+                <span className={`badge ${STATUS_BADGE_CLASS[r.status]}`}>{statusLabel(r.status)}</span>
               </td>
               <td>
                 <span
                   className={`stage-tag${r.current_stage === '全部阶段完成' ? ' is-done' : ''}`}
                 >
-                  {r.current_stage}
+                  {stageLabel(r.current_stage)}
                 </span>
               </td>
               <td>{ownerLabel(r.owner, projectRole(r))}</td>
@@ -670,7 +671,7 @@ export function StatsContent({
             <option value="">全部状态</option>
             {PROJECT_STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {statusLabel(s)}
               </option>
             ))}
           </select>
@@ -689,7 +690,7 @@ export function StatsContent({
       </p>
 
       <div className="stats-grid">
-        <section className="stats-block" aria-label="项目进度">
+        <section className="stats-block is-wide" aria-label="项目进度">
           <BlockHead
             title="项目进度"
             actions={exportButtons('项目进度', '项目进度', () => projectTableData)}
@@ -778,16 +779,16 @@ export function StatsContent({
                             <tr key={s.status}>
                               <td>
                                 <span className={`badge ${STATUS_BADGE_CLASS[s.status]}`}>
-                                  {s.status}
+                                  {statusLabel(s.status)}
                                 </span>
                               </td>
                               <td className="num">
                                 <button
                                   type="button"
                                   className="stats-link"
-                                  aria-label={`查看 ${s.status} 项目明细`}
+                                  aria-label={`查看 ${statusLabel(s.status)} 项目明细`}
                                   onClick={() =>
-                                    openProjectDrill(`${s.status} · 项目明细`, {
+                                    openProjectDrill(`${statusLabel(s.status)} · 项目明细`, {
                                       type: 'status',
                                       status: s.status,
                                     })
@@ -832,16 +833,16 @@ export function StatsContent({
                                 <span
                                   className={`stage-tag${stage === '全部阶段完成' ? ' is-done' : ''}`}
                                 >
-                                  {stage}
+                                  {stageLabel(stage)}
                                 </span>
                               </td>
                               <td className="num">
                                 <button
                                   type="button"
                                   className="stats-link"
-                                  aria-label={`查看 ${stage} 项目明细`}
+                                  aria-label={`查看 ${stageLabel(stage)} 项目明细`}
                                   onClick={() =>
-                                    openProjectDrill(`当前阶段 · ${stage} · 项目明细`, {
+                                    openProjectDrill(`当前阶段 · ${stageLabel(stage)} · 项目明细`, {
                                       type: 'stage',
                                       stage,
                                     })
@@ -867,7 +868,7 @@ export function StatsContent({
           )}
         </section>
 
-        <section className="stats-block" aria-label="人力统计">
+        <section className="stats-block is-wide" aria-label="人力统计">
           <BlockHead
             title="人力统计"
             actions={exportButtons(
@@ -877,7 +878,7 @@ export function StatsContent({
             )}
           />
           <p className="stats-note">
-            口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。
+            口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。按人仅统计已填负责人的适用节点（未指派节点不计入）；按岗位保留「未指派节点数」列。
           </p>
           <div className="stats-toolbar">
             <div className="stats-toggle" role="group" aria-label="人力统计视图">
@@ -920,8 +921,8 @@ export function StatsContent({
                   </thead>
                   <tbody>
                     {persons.map((p) => (
-                      <tr key={p.key || '__unassigned__'}>
-                        <td className={p.key ? undefined : 'muted'}>{p.name}</td>
+                      <tr key={p.key}>
+                        <td>{p.name}</td>
                         <td className="num">
                           <NumLink
                             label={`${p.name} 负责项目`}

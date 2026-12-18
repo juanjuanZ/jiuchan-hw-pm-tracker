@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
+import { stageLabel, statusLabel } from '../api/types';
 import { NodeEditDialog, nodeEditFormFromNode, submitNodeEdit } from './ProjectDetailPage';
 import type { NodeEditForm } from './ProjectDetailPage';
 import {
@@ -369,7 +370,7 @@ export function GanttRows({
               </span>
               <span className="gt-c gt-c-pg num">{p.progress}</span>
               <span className="gt-c gt-c-st">
-                <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{p.status}</span>
+                <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{statusLabel(p.status)}</span>
               </span>
             </>
           )}
@@ -673,13 +674,13 @@ export function GanttQuickPanel({
               <dt>状态</dt>
               <dd>
                 <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-                  {project.status}
+                  {statusLabel(project.status)}
                 </span>
               </dd>
             </div>
             <div>
               <dt>当前阶段</dt>
-              <dd>{project.currentStage || '—'}</dd>
+              <dd>{project.currentStage ? stageLabel(project.currentStage) : '—'}</dd>
             </div>
             <div>
               <dt>负责人</dt>

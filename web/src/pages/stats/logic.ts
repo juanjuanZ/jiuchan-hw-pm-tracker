@@ -532,7 +532,7 @@ export function computeHumanByPerson(
 ): HumanPersonRow[] {
   const matched = filteredProjects(projects, filters);
   const details = collectNodeDetails(matched, filters, today)
-    .filter((d) => d.applicable)
+    .filter((d) => d.applicable && !!d.ownerName)
     .sort(compareNodeDetail);
   if (details.length === 0) return [];
   const groups = new Map<string, NodeDetail[]>();
@@ -545,7 +545,7 @@ export function computeHumanByPerson(
   for (const [key, nodes] of groups) {
     const projectIds = new Set<number>();
     for (const { row } of matched) {
-      if (key && cleanOwner(row.owner) === key) projectIds.add(row.id);
+      if (cleanOwner(row.owner) === key) projectIds.add(row.id);
     }
     for (const n of nodes) projectIds.add(n.projectId);
     const dueCandidates = nodes
@@ -555,7 +555,7 @@ export function computeHumanByPerson(
       );
     rows.push({
       key,
-      name: key || '未指派',
+      name: key,
       projectIds: [...projectIds],
       projectCount: projectIds.size,
       nodeCount: nodes.length,
@@ -568,10 +568,7 @@ export function computeHumanByPerson(
       nodes,
     });
   }
-  rows.sort((a, b) => {
-    if (!a.key !== !b.key) return a.key ? -1 : 1;
-    return b.overdue - a.overdue || cmpText(a.key, b.key);
-  });
+  rows.sort((a, b) => b.overdue - a.overdue || cmpText(a.key, b.key));
   return rows;
 }
 

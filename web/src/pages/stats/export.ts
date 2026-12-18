@@ -1,4 +1,5 @@
 import type { ProjectRow } from '../../api/types';
+import { stageLabel, statusLabel } from '../../api/types';
 import { triggerBlobDownload } from '../ReportPage';
 import {
   formatProgress,
@@ -32,8 +33,8 @@ export function projectTable(rows: ProjectRow[]): TableData {
       r.project_no,
       r.name,
       r.model || '—',
-      r.status,
-      r.current_stage,
+      statusLabel(r.status),
+      stageLabel(r.current_stage),
       ownerLabel(r.owner, projectRole(r)),
       formatProgress(r.progress_pct),
       r.plan_finish_date || '—',
