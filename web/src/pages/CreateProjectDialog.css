@@ -1,0 +1,62 @@
+.create-dialog {
+  width: 620px;
+}
+
+.create-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line2);
+}
+
+.create-tab {
+  height: 32px;
+  padding: 0 12px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: 13px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.create-tab:hover {
+  color: var(--ink);
+}
+
+.create-tab[aria-selected='true'] {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.create-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fields-grid.create-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+}
+
+.field-err {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.create-form .form-err {
+  margin: 10px 0 0;
+}
+
+@media (max-width: 640px) {
+  .fields-grid.create-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .fields-grid.create-fields .fld.span3 {
+    grid-column: auto;
+  }
+}

@@ -157,38 +157,20 @@ export async function runImportFile(
   }
 }
 
-export default function ImportPage({
-  onClose,
-  onImported,
-}: {
-  onClose?: () => void;
-  onImported?: () => void;
-}) {
+export function ImportPanel({ onImported }: { onImported?: () => void }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [view, setView] = useState<ImportView>({ kind: 'idle' });
   const mountedRef = useRef(true);
-  const closeRef = useRef<HTMLButtonElement>(null);
 
   const submitting = view.kind === 'submitting';
 
   useEffect(() => {
     mountedRef.current = true;
-    closeRef.current?.focus();
     return () => {
       mountedRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onClose?.();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   function runImport(file: File) {
     return runImportFile(file, {
@@ -219,81 +201,52 @@ export default function ImportPage({
   }
 
   return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="imp-title"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose?.();
-      }}
-    >
-      <div className="dialog">
-        <div className="dlg-hd">
-          <h2 id="imp-title">导入项目总览</h2>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="关闭导入弹窗"
-            ref={closeRef}
-            onClick={() => onClose?.()}
-          >
-            ×
-          </button>
-        </div>
-        <div className="dlg-bd">
-          <div className="imp-upload">
-            <input
-              id="imp-file"
-              className="sr-only"
-              type="file"
-              accept=".xlsx"
-              aria-label="选择 .xlsx 文件"
-              onChange={handleFileChange}
-              disabled={submitting}
-            />
-            <label htmlFor="imp-file" className="btn btn-primary">
-              选择 .xlsx 文件
-            </label>
-            <span className="imp-filename" title={fileName ?? undefined}>
-              {fileName ?? '未选择文件'}
-            </span>
-          </div>
-          {fileError && (
-            <p className="imp-banner err" role="alert">
-              {fileError}
-            </p>
-          )}
-          {submitting && (
-            <div className="imp-progress" role="status">
-              校验并导入中…
-            </div>
-          )}
-          {view.kind === 'success' && (
-            <section className="imp-result" aria-live="polite">
-              <div className="imp-banner ok" role="status">
-                {summarizeImport(view.result).message}
-              </div>
-              <Stats result={view.result} />
-              <ErrorTable errors={view.result.errors} />
-            </section>
-          )}
-          {view.kind === 'failure' && (
-            <section className="imp-result">
-              <div className="imp-banner err" role="alert">
-                {view.message}
-              </div>
-              {view.result && <Stats result={view.result} />}
-              {view.result && <ErrorTable errors={view.result.errors} />}
-            </section>
-          )}
-        </div>
-        <div className="dlg-ft">
-          <button type="button" className="btn" onClick={() => onClose?.()}>
-            关闭
-          </button>
-        </div>
+    <>
+      <div className="imp-upload">
+        <input
+          id="imp-file"
+          className="sr-only"
+          type="file"
+          accept=".xlsx"
+          aria-label="选择 .xlsx 文件"
+          onChange={handleFileChange}
+          disabled={submitting}
+        />
+        <label htmlFor="imp-file" className="btn btn-primary">
+          选择 .xlsx 文件
+        </label>
+        <span className="imp-filename" title={fileName ?? undefined}>
+          {fileName ?? '未选择文件'}
+        </span>
       </div>
-    </div>
+      {fileError && (
+        <p className="imp-banner err" role="alert">
+          {fileError}
+        </p>
+      )}
+      {submitting && (
+        <div className="imp-progress" role="status">
+          校验并导入中…
+        </div>
+      )}
+      {view.kind === 'success' && (
+        <section className="imp-result" aria-live="polite">
+          <div className="imp-banner ok" role="status">
+            {summarizeImport(view.result).message}
+          </div>
+          <Stats result={view.result} />
+          <ErrorTable errors={view.result.errors} />
+        </section>
+      )}
+      {view.kind === 'failure' && (
+        <section className="imp-result">
+          <div className="imp-banner err" role="alert">
+            {view.message}
+          </div>
+          {view.result && <Stats result={view.result} />}
+          {view.result && <ErrorTable errors={view.result.errors} />}
+        </section>
+      )}
+    </>
   );
 }

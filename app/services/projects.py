@@ -3,7 +3,8 @@ from datetime import date, datetime
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -44,6 +45,7 @@ def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[s
         "current_stage": metrics.current_stage(nodes),
         "progress_pct": metrics.progress_pct(nodes),
         "lagging_nodes": lagging,
+        "node_count": len(nodes),
         "phase_progress": metrics.phase_progress(nodes),
         "is_lagging": flags["is_lagging"],
         "is_overdue": flags["is_overdue"],
@@ -259,3 +261,91 @@ def update_project(
         db.rollback()
         raise
     return _detail_payload(db, project, today=today)
+
+
+def create_project(
+    db: Session,
+    data: dict[str, Any],
+    *,
+    now: datetime | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    existing = db.scalar(
+        select(Project).where(
+            Project.project_no == data["project_no"], Project.model == data["model"]
+        )
+    )
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="duplicate_project")
+    now = now or utcnow()
+    project = Project(
+        project_no=data["project_no"],
+        model=data["model"],
+        name=data["name"],
+        owner=data["owner"],
+        status=data["status"],
+        plan_start_date=data["plan_start_date"],
+        plan_finish_date=data["plan_finish_date"],
+        actual_finish_date=data["actual_finish_date"],
+        risk_note=data["risk_note"],
+        next_follow_up=data["next_follow_up"],
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(project)
+    try:
+        db.flush()
+        for template in NODE_TEMPLATE:
+            db.add(
+                ProjectNode(
+                    project_id=project.id,
+                    node_no=template.node_no,
+                    name=template.name,
+                    owner_role=template.role,
+                    owner_name="",
+                    status="未开始",
+                    plan_start_date=None,
+                    plan_date=None,
+                    actual_date=None,
+                    node_progress=None,
+                )
+            )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="duplicate_project")
+    except Exception:
+        db.rollback()
+        raise
+    return _detail_payload(db, project, today=today)
+
+
+def _delete_projects(db: Session, projects: list[Project]) -> dict[str, int]:
+    ids = [project.id for project in projects]
+    node_count = db.scalar(
+        select(func.count()).select_from(ProjectNode).where(ProjectNode.project_id.in_(ids))
+    )
+    try:
+        db.execute(delete(StatusLog).where(StatusLog.project_id.in_(ids)))
+        db.execute(delete(ProjectNode).where(ProjectNode.project_id.in_(ids)))
+        db.execute(delete(Project).where(Project.id.in_(ids)))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {"deleted_projects": len(ids), "deleted_nodes": int(node_count or 0)}
+
+
+def delete_project(db: Session, project_id: int) -> dict[str, int]:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return _delete_projects(db, [project])
+
+
+def delete_projects(db: Session, ids: list[int]) -> dict[str, int]:
+    unique_ids = list(dict.fromkeys(ids))
+    projects = list(db.scalars(select(Project).where(Project.id.in_(unique_ids))).all())
+    if len(projects) != len(unique_ids):
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return _delete_projects(db, projects)

@@ -8,9 +8,11 @@ import App, {
   LoginView,
   SIDEBAR_STORAGE_KEY,
   ShellView,
+  APP_VERSION,
   activeNav,
   detailBackView,
   homePathname,
+  importsPathname,
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
@@ -19,12 +21,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const importCapture = vi.hoisted(() => ({
-  props: null as { onClose?: () => void } | null,
+const createCapture = vi.hoisted(() => ({
+  props: null as {
+    initialTab?: 'single' | 'import';
+    onClose?: () => void;
+    onChanged?: () => void;
+    onCreated?: () => void;
+  } | null,
 }));
 
 const pageCapture = vi.hoisted(() => ({
-  list: null as { refreshKey?: number } | null,
+  list: null as {
+    refreshKey?: number;
+    onCreateProject?: () => void;
+    onOpenCreateImport?: () => void;
+    onChanged?: () => void;
+  } | null,
   home: null as {
     refreshKey?: number;
     onOpenProject?: (projectId: number) => void;
@@ -33,7 +45,12 @@ const pageCapture = vi.hoisted(() => ({
 }));
 
 vi.mock('./pages/ProjectListPage', () => ({
-  default: (props: { refreshKey?: number }) => {
+  default: (props: {
+    refreshKey?: number;
+    onCreateProject?: () => void;
+    onOpenCreateImport?: () => void;
+    onChanged?: () => void;
+  }) => {
     pageCapture.list = props;
     return createElement('div', { 'data-page': 'list' });
   },
@@ -50,16 +67,26 @@ vi.mock('./pages/home/HomePage', () => ({
   },
 }));
 
-vi.mock('./pages/ImportPage', () => ({
-  default: (props: { onClose?: () => void }) => {
-    importCapture.props = props;
+vi.mock('./pages/CreateProjectDialog', () => ({
+  default: (props: {
+    initialTab?: 'single' | 'import';
+    onClose?: () => void;
+    onChanged?: () => void;
+    onCreated?: () => void;
+  }) => {
+    createCapture.props = props;
     return createElement(
       'div',
-      { className: 'overlay', role: 'dialog', 'aria-label': '导入项目总览' },
+      {
+        className: 'overlay',
+        role: 'dialog',
+        'aria-label': '创建项目弹层',
+        'data-tab': props.initialTab ?? 'single',
+      },
       createElement(
         'div',
         { className: 'dialog' },
-        createElement('div', { className: 'dlg-hd' }, createElement('h2', null, '导入项目总览')),
+        createElement('div', { className: 'dlg-hd' }, createElement('h2', null, '创建项目')),
       ),
     );
   },
@@ -131,12 +158,13 @@ describe('App shell views', () => {
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
         view={{ name: 'list' }}
-        importOpen={false}
+        createOpen={false}
+        createTab={'single'}
         loggingOut={false}
         logoutError={null}
         onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={() => {}}
+        onOpenCreate={() => {}}
+        onCloseCreate={() => {}}
         onOpenProject={() => {}}
         onBack={() => {}}
         onLogout={() => {}}
@@ -144,8 +172,10 @@ describe('App shell views', () => {
     );
     expect(html).toContain('项目总表');
     expect(html).toContain('首页');
-    expect(html).toContain('导入');
+    expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
+    expect(html).toContain(`v${APP_VERSION}`);
+    expect(APP_VERSION).toBe('0.5.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -153,15 +183,14 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(4);
+    expect(html.match(/class="sb-item/g)?.length).toBe(3);
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
     const ganttIdx = html.indexOf('<span>甘特图</span>');
-    const importIdx = html.indexOf('<span>导入</span>');
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
-    expect(ganttIdx).toBeLessThan(importIdx);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.5\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -176,12 +205,13 @@ describe('App shell views', () => {
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
         view={{ name: 'detail', projectId: 7 }}
-        importOpen={false}
+        createOpen={false}
+        createTab={'single'}
         loggingOut={true}
         logoutError="退出失败，请重试"
         onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={() => {}}
+        onOpenCreate={() => {}}
+        onCloseCreate={() => {}}
         onOpenProject={() => {}}
         onBack={() => {}}
         onLogout={() => {}}
@@ -201,12 +231,13 @@ describe('App shell views', () => {
       <ShellView
         user={{ username: 'demo-admin', must_change_password: false }}
         view={{ name: 'home' }}
-        importOpen={false}
+        createOpen={false}
+        createTab={'single'}
         loggingOut={false}
         logoutError={null}
         onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={() => {}}
+        onOpenCreate={() => {}}
+        onCloseCreate={() => {}}
         onOpenProject={() => {}}
         onBack={() => {}}
         onLogout={() => {}}
@@ -250,73 +281,70 @@ describe('App shell views', () => {
     expect(homePathname('/tracker/list')).toBe('/tracker/list');
   });
 
-  it('import nav opens the controlled dialog and onClose from ImportPage closes it', () => {
-    importCapture.props = null;
+  it('normalizes legacy /imports pathnames to the app base path', () => {
+    expect(importsPathname('/imports')).toBe('/');
+    expect(importsPathname('/imports/')).toBe('/');
+    expect(importsPathname('/tracker/imports')).toBe('/tracker/');
+    expect(importsPathname('/tracker/imports/')).toBe('/tracker/');
+    expect(importsPathname('/tracker/list')).toBeNull();
+    expect(importsPathname('/')).toBeNull();
+  });
+
+  it('list header opens the create dialog on the single tab and empty state opens the import tab', () => {
+    createCapture.props = null;
+    const onOpenCreate = vi.fn();
     const closed = renderToStaticMarkup(
-      <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
-        view={{ name: 'list' }}
-        importOpen={false}
-        loggingOut={false}
-        logoutError={null}
-        onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={() => {}}
-        onOpenProject={() => {}}
-        onBack={() => {}}
-        onLogout={() => {}}
-      />,
+      <ShellView {...shellProps({ view: { name: 'list' }, onOpenCreate })} />,
     );
     expect(closed).not.toContain('role="dialog"');
-    expect(closed).toContain('<span>导入</span>');
+    expect(closed).not.toContain('<span>导入</span>');
+    const listProps = pageCapture.list;
+    expect(typeof listProps?.onCreateProject).toBe('function');
+    expect(typeof listProps?.onOpenCreateImport).toBe('function');
+    listProps?.onCreateProject?.();
+    expect(onOpenCreate).toHaveBeenLastCalledWith('single');
+    listProps?.onOpenCreateImport?.();
+    expect(onOpenCreate).toHaveBeenLastCalledWith('import');
     expect(closed.match(/class="sb-item is-active"/g)?.length).toBe(1);
     expect(closed).toMatch(
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>项目总表<\/span>/,
     );
+  });
 
-    const onCloseImport = vi.fn();
+  it('renders the create dialog with its tab and closes through onCloseCreate', () => {
+    createCapture.props = null;
+    const onCloseCreate = vi.fn();
     const open = renderToStaticMarkup(
       <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
-        view={{ name: 'list' }}
-        importOpen={true}
-        loggingOut={false}
-        logoutError={null}
-        onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={onCloseImport}
-        onOpenProject={() => {}}
-        onBack={() => {}}
-        onLogout={() => {}}
+        {...shellProps({ createOpen: true, createTab: 'import', onCloseCreate })}
       />,
     );
     expect(open).toContain('role="dialog"');
-    expect(open).toContain('导入项目总览');
-    const captured = importCapture.props as { onClose?: () => void } | null;
+    expect(open).toContain('创建项目');
+    const captured = createCapture.props as {
+      initialTab?: 'single' | 'import';
+      onClose?: () => void;
+    } | null;
+    expect(captured?.initialTab).toBe('import');
     expect(typeof captured?.onClose).toBe('function');
     captured?.onClose?.();
-    expect(onCloseImport).toHaveBeenCalledTimes(1);
+    expect(onCloseCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('passes an onImported callback to ImportPage', () => {
-    importCapture.props = null;
+  it('create and import callbacks bump refresh and expose a create success handler', () => {
+    createCapture.props = null;
+    pageCapture.list = null;
     renderToStaticMarkup(
-      <ShellView
-        user={{ username: 'demo-admin', must_change_password: false }}
-        view={{ name: 'list' }}
-        importOpen={true}
-        loggingOut={false}
-        logoutError={null}
-        onNavigate={() => {}}
-        onOpenImport={() => {}}
-        onCloseImport={() => {}}
-        onOpenProject={() => {}}
-        onBack={() => {}}
-        onLogout={() => {}}
-      />,
+      <ShellView {...shellProps({ createOpen: true, view: { name: 'list' } })} />,
     );
-    const captured = importCapture.props as { onImported?: () => void } | null;
-    expect(typeof captured?.onImported).toBe('function');
+    const captured = createCapture.props as {
+      onChanged?: () => void;
+      onCreated?: () => void;
+    } | null;
+    expect(typeof captured?.onChanged).toBe('function');
+    expect(typeof captured?.onCreated).toBe('function');
+    const listProps = pageCapture.list as { onChanged?: () => void } | null;
+    expect(typeof listProps?.onChanged).toBe('function');
   });
 
   it('passes refreshKey to ProjectListPage and HomePage', () => {
@@ -333,12 +361,13 @@ function shellProps(overrides: Partial<Parameters<typeof ShellView>[0]> = {}) {
   return {
     user: { username: 'demo-admin', must_change_password: false },
     view: { name: 'list' as const },
-    importOpen: false,
+    createOpen: false,
+    createTab: 'single' as const,
     loggingOut: false,
     logoutError: null,
     onNavigate: () => {},
-    onOpenImport: () => {},
-    onCloseImport: () => {},
+    onOpenCreate: () => {},
+    onCloseCreate: () => {},
     onOpenProject: () => {},
     onBack: () => {},
     onLogout: () => {},
