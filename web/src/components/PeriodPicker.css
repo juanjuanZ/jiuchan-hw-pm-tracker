@@ -1,0 +1,222 @@
+.period-picker-wrap {
+  position: relative;
+  max-width: 100%;
+}
+
+.period-picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.period-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.period-cur {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-card-sm);
+  background: var(--bg);
+}
+
+.period-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  min-width: 88px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.period-trigger svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--ink3);
+  transition: transform var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.period-trigger:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--line-hover);
+}
+
+.period-trigger:active {
+  transform: translateY(0);
+  box-shadow: var(--shadow-active);
+  border-color: var(--line-active);
+}
+
+.period-trigger[aria-expanded='true'] {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.period-trigger[aria-expanded='true'] svg {
+  color: var(--brand);
+  transform: rotate(180deg);
+}
+
+.period-trigger:focus-visible,
+.period-range-btn:focus-visible,
+.period-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.period-range-label {
+  font-size: 12px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.period-range-btn {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-tag);
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.period-range-btn:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+}
+
+.period-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.period-panel[hidden] {
+  display: none;
+}
+
+.period-quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.period-btn {
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.period-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--line-hover);
+}
+
+.period-btn:active {
+  transform: translateY(0);
+  box-shadow: var(--shadow-active);
+  border-color: var(--line-active);
+}
+
+.period-btn.is-active,
+.period-btn.is-active:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+.period-custom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line2);
+}
+
+.period-custom-k {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--ink2);
+}
+
+.period-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.period-field .date-field {
+  width: 100%;
+}
+
+.period-field .date-field input {
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.period-label {
+  font-size: 12px;
+  color: var(--ink3);
+}
+
+@media (max-width: 880px) {
+  .period-picker {
+    gap: 6px;
+  }
+}

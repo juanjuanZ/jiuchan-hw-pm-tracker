@@ -4,6 +4,8 @@ import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import { NodeEditDialog, nodeEditFormFromNode, submitNodeEdit } from './ProjectDetailPage';
+import PeriodJump from '../components/PeriodJump';
+import type { PeriodJumpTarget } from '../components/PeriodJump';
 import { apiErrorMessage } from '../api/client';
 import type { Account, AuthUser } from '../api/types';
 import type { NodeEditForm } from './ProjectDetailPage';
@@ -15,7 +17,12 @@ import {
   dayNum,
   daysInMonth,
   formatNodeProgress,
+  ganttDataMonths,
   ganttDataRange,
+  ganttFocusBand,
+  ganttFocusHit,
+  ganttJump,
+  ganttScrollLeft,
   ganttSelectionVisible,
   gtDate,
   gtDow,
@@ -41,6 +48,7 @@ import {
   visibleGanttProjects,
 } from './gantt/logic';
 import type {
+  GanttFocus,
   GanttNode,
   GanttProject,
   GanttScale,
@@ -88,11 +96,13 @@ export function GanttBar({
   cls,
   onOpen,
   selected = false,
+  lagDays,
 }: {
   placement: GtPlacement | null;
   cls: string;
   onOpen?: () => void;
   selected?: boolean;
+  lagDays?: number;
 }) {
   if (!placement) return null;
   const handleClick = (event: { stopPropagation: () => void }) => {
@@ -100,6 +110,53 @@ export function GanttBar({
     onOpen?.();
   };
   if (placement.kind === 'bar') {
+    const pct =
+      placement.fillPct != null
+        ? Math.max(0, Math.min(100, Math.round(placement.fillPct)))
+        : null;
+    const fillPx = pct != null ? Math.round((placement.width * pct) / 100) : 0;
+    const startX = placement.contL ? 16 : 4;
+    const pctW = 22;
+    let fillLabels: ReactNode = null;
+    let trackLabel: ReactNode = null;
+    if (cls.includes('is-alert')) {
+      const days = lagDays || 1;
+      const lagTxt = `超期 ${days} 天`;
+      const lagW = 38 + String(days).length * 6;
+      if (pct != null && fillPx >= startX + lagW + 6) {
+        fillLabels = (
+          <>
+            <span className="gt-lagt" style={{ left: startX }}>
+              {lagTxt}
+            </span>
+            {fillPx >= startX + lagW + 6 + pctW && (
+              <span className="gt-pct" style={{ left: startX + lagW + 6 }}>
+                {pct}%
+              </span>
+            )}
+          </>
+        );
+      } else {
+        if (pct != null && fillPx >= startX + pctW + 2) {
+          fillLabels = (
+            <span className="gt-pct" style={{ left: startX }}>
+              {pct}%
+            </span>
+          );
+        }
+        trackLabel = (
+          <span className="gt-lagt on-track" style={{ left: fillPx + 8 }}>
+            {lagTxt}
+          </span>
+        );
+      }
+    } else if (pct != null && pct > 0 && fillPx >= startX + pctW + 2) {
+      fillLabels = (
+        <span className="gt-pct" style={{ left: startX }}>
+          {pct}%
+        </span>
+      );
+    }
     return (
       <button
         type="button"
@@ -108,9 +165,11 @@ export function GanttBar({
         style={{ left: placement.left, width: placement.width }}
         onClick={handleClick}
       >
-        {placement.fillPct != null && (
-          <i className="gt-fill" style={{ width: `${placement.fillPct}%` }} />
+        {pct != null && pct > 0 && (
+          <i className="gt-fill" style={{ width: `${pct}%` }} />
         )}
+        {fillLabels}
+        {trackLabel}
         {placement.contL && <span className="gt-cont gt-cont-l">◂</span>}
         {placement.contR && <span className="gt-cont gt-cont-r">▸</span>}
       </button>
@@ -125,7 +184,7 @@ export function GanttBar({
       onClick={handleClick}
     >
       <span className="gt-dia" />
-      {cls.includes('is-late') && <i className="gt-lamp" />}
+      {(cls.includes('is-late') || cls.includes('is-alert')) && <i className="gt-lamp" />}
     </button>
   );
 }
@@ -158,21 +217,26 @@ function ganttMonths(first: string, last: string): GanttMonthSeg[] {
   return out;
 }
 
-function GanttHead({ V, today }: { V: GanttView; today: string }) {
+function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: GanttFocus | null }) {
   const x = (iso: string) => Math.round((dayNum(iso) - dayNum(V.first)) * V.px);
   const w = (s: string, e: string) => Math.round((dayNum(e) - dayNum(s) + 1) * V.px);
   const months = ganttMonths(V.first, V.last);
   const monthHeads = months.map((mo) => (
-    <div key={mo.key} className="gt-rh-mo" style={{ left: x(mo.start), width: w(mo.start, mo.end) }}>
-      {mo.y}年{mo.m}月
+    <div
+      key={mo.key}
+      className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}`}
+      style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
+    >
+      {mo.y} 年 {mo.m} 月
     </div>
   ));
   if (V.scale === 'month') {
     const days: ReactNode[] = [];
     for (let i = 0; i < V.span; i++) {
       const iso = addDays(V.first, i);
+      const focusCls = ganttFocusHit(focus, iso, iso) ? ' is-focus' : '';
       days.push(
-        <div key={iso} className={`gt-rh-day${iso === today ? ' is-today' : ''}`}>
+        <div key={iso} className={`gt-rh-day${iso === today ? ' is-today' : ''}${focusCls}`}>
           <b>{Number(iso.slice(8, 10))}</b>
           <span>{GT_WD[gtDow(iso)]}</span>
         </div>,
@@ -216,10 +280,12 @@ function GanttHead({ V, today }: { V: GanttView; today: string }) {
     return (
       <div
         key={mo.key}
-        className={`gt-rh-mo2${isTm ? ' is-today' : ''}`}
+        className={`gt-rh-mo2${isTm ? ' is-today' : ''}${
+          ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''
+        }`}
         style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
       >
-        {mo.m}月
+        {mo.m} 月
       </div>
     );
   });
@@ -228,6 +294,28 @@ function GanttHead({ V, today }: { V: GanttView; today: string }) {
       <div className="gt-rh-month">{V.label}</div>
       <div className="gt-rh-days rh-abs">{cells}</div>
     </div>
+  );
+}
+
+export function GanttFocusOverlay({
+  V,
+  focus,
+  leftOff,
+}: {
+  V: GanttView;
+  focus: GanttFocus | null;
+  leftOff: number;
+}) {
+  const band = ganttFocusBand(focus, V, leftOff);
+  const yearDay = V.scale === 'year' && !!focus && focus.from === focus.to;
+  return (
+    <div
+      className={`gt-focus${yearDay ? ' is-year-day' : ''}`}
+      id="gt-focus"
+      aria-hidden="true"
+      hidden={!band}
+      style={band ? { left: band.left, width: band.width } : undefined}
+    />
   );
 }
 
@@ -382,6 +470,7 @@ export function GanttRows({
             placement={pPlacement}
             cls={pcls}
             selected={pSelected}
+            lagDays={p.lag}
             onOpen={() => onSelectProject(p.id)}
           />
         </div>
@@ -789,6 +878,8 @@ export function GanttBoard({
   }, [ui]);
   const { scale, anchor, open, closedGroups, leftHidden, hideDone, panelOpen, selection } = ui;
   const [scrollWidth, setScrollWidth] = useState(0);
+  const [focus, setFocus] = useState<GanttFocus | null>(null);
+  const pendingScroll = useRef(false);
   const [edit, setEdit] = useState<NodeEditState | null>(null);
   const editOpen = edit !== null;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -852,9 +943,25 @@ export function GanttBoard({
   const dataRange = ganttDataRange(projects, hideDone);
   const baseV = gtView(scale, anchor ?? dataRange.first ?? today, dataRange.last);
   const V = ganttViewForWidth(baseV, leftHidden, scrollWidth);
+  const dataMonths = ganttDataMonths(projects);
   const stats = gtStats(projects);
   const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
   const leftOff = leftW;
+
+  useEffect(() => {
+    if (!pendingScroll.current) return;
+    pendingScroll.current = false;
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollLeft = ganttScrollLeft(focus, V, el.scrollWidth, el.clientWidth);
+  }, [focus, V.start, V.scale, V.px, leftHidden]);
+
+  const jumpTo = (target: PeriodJumpTarget) => {
+    const next = ganttJump(target);
+    pendingScroll.current = true;
+    dispatch({ type: 'jump', anchor: next.anchor });
+    setFocus(next.focus);
+  };
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
@@ -916,19 +1023,29 @@ export function GanttBoard({
             id="gt-prev"
             className="btn gt-arrow"
             aria-label={prevLabel}
-            onClick={() => dispatch({ type: 'shift', delta: -1, from: V.first })}
+            onClick={() => {
+              setFocus(null);
+              dispatch({ type: 'shift', delta: -1, from: V.first });
+            }}
           >
             ◀
           </button>
-          <span id="gt-month" className="gt-month">
-            {V.label}
-          </span>
+          <PeriodJump
+            scale={scale}
+            start={V.first}
+            label={V.label}
+            dataMonths={dataMonths}
+            onJump={jumpTo}
+          />
           <button
             type="button"
             id="gt-next"
             className="btn gt-arrow"
             aria-label={nextLabel}
-            onClick={() => dispatch({ type: 'shift', delta: 1, from: V.first })}
+            onClick={() => {
+              setFocus(null);
+              dispatch({ type: 'shift', delta: 1, from: V.first });
+            }}
           >
             ▶
           </button>
@@ -950,7 +1067,11 @@ export function GanttBoard({
             type="button"
             id="gt-today"
             className="btn"
-            onClick={() => dispatch({ type: 'today', today })}
+            onClick={() => {
+              pendingScroll.current = true;
+              setFocus({ from: today, to: today, day: today });
+              dispatch({ type: 'today', today });
+            }}
           >
             今天
           </button>
@@ -998,7 +1119,7 @@ export function GanttBoard({
                 </>
               )}
             </div>
-            <GanttHead V={V} today={today} />
+            <GanttHead V={V} today={today} focus={focus} />
           </div>
           <GanttLines V={V} leftOff={leftOff} />
           <div
@@ -1008,6 +1129,7 @@ export function GanttBoard({
             hidden={!todayShown}
             style={{ left: todayLeft }}
           />
+          <GanttFocusOverlay V={V} focus={focus} leftOff={leftOff} />
           <div id="gt-rows">
             <GanttRows
               projects={projects}

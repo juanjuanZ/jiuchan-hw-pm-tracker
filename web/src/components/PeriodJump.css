@@ -1,0 +1,216 @@
+.gt-time-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.gt-jp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 92px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.gt-jp-btn svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--ink3);
+  transition: transform var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.gt-jp-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--line-hover);
+}
+
+.gt-jp-btn:active {
+  transform: translateY(0);
+  box-shadow: var(--shadow-active);
+  border-color: var(--line-active);
+}
+
+.gt-jp-btn[aria-expanded='true'] {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.gt-jp-btn[aria-expanded='true'] svg {
+  color: var(--brand);
+  transform: rotate(180deg);
+}
+
+.gt-jp-btn:focus-visible,
+.gt-jp-nav:focus-visible,
+.gt-jp-item:focus-visible,
+.gt-jp-jump .date-field input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.gt-jp-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 32;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.gt-jp-panel[hidden] {
+  display: none;
+}
+
+.gt-jp-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  margin-bottom: 8px;
+}
+
+.gt-jp-nav {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.gt-jp-nav:hover {
+  transform: translateY(-1px);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.gt-jp-y {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.gt-jp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.gt-jp-grid.is-years {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.gt-jp-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.gt-jp-item:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--line-hover);
+}
+
+.gt-jp-item:active {
+  transform: translateY(0);
+  box-shadow: var(--shadow-active);
+  border-color: var(--line-active);
+}
+
+.gt-jp-item.is-on,
+.gt-jp-item.is-on:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+.gt-jp-dot {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+}
+
+.gt-jp-item.is-on .gt-jp-dot {
+  background: #fff;
+}
+
+.gt-jp-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line2);
+}
+
+.gt-jp-jump-l {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.gt-jp-jump .date-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gt-jp-jump .date-field input {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  font-size: 12.5px;
+}

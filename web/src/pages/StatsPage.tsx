@@ -3,6 +3,7 @@ import { getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectRow } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
+import PeriodPicker from '../components/PeriodPicker';
 import { formatProgress, STATUS_BADGE_CLASS } from './ProjectListPage';
 import './StatsPage.css';
 import {
@@ -24,7 +25,6 @@ import {
   type RiskSort,
   type StatsFilters,
   type StatsProject,
-  type StatsRange,
   type TrendMode,
   type TrendPoint,
   type TrendSpan,
@@ -47,8 +47,10 @@ import {
   pickProjects,
   projectOptions,
   projectRole,
+  rangeBounds,
   roleOptions,
   statsErrorMessage,
+  statsRangeLabel,
   todayShanghai,
   trendMax,
 } from './stats/logic';
@@ -430,7 +432,7 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
                 textAnchor="middle"
                 className="stats-axis-label"
               >
-                {p.label.replace(/^\d{4}年/, '')}
+                {p.label.replace(/^\d{4} 年 /, '')}
               </text>
             </g>
           );
@@ -562,15 +564,27 @@ export function StatsContent({
     openNodes(`岗位 · ${row.role} · ${title}`, nodes);
   }
 
-  const rangeLabel = STATS_RANGE_LABELS[filters.range];
-  const periodName =
-    filters.range === 'quarter'
-      ? '本季'
-      : filters.range === 'month'
-        ? '本月'
-        : filters.range === 'year'
-          ? '本年'
-          : '全部';
+  const rangeLabel = statsRangeLabel(
+    filters.range,
+    filters.customStart,
+    filters.customEnd,
+  );
+  const periodName = STATS_RANGE_LABELS[filters.range];
+  const periodOptions = STATS_RANGES.map((key) => ({
+    key,
+    label: STATS_RANGE_LABELS[key],
+  }));
+  const periodBounds = rangeBounds(
+    filters.range,
+    today,
+    filters.customStart,
+    filters.customEnd,
+  );
+  const periodValue = {
+    key: filters.range,
+    start: periodBounds?.start ?? '',
+    end: periodBounds?.end ?? '',
+  };
 
   const projectTableData = projectTable(matched.map((p) => p.row));
   const humanTableData =
@@ -582,21 +596,24 @@ export function StatsContent({
   return (
     <div className="stats-content">
       <div className="filter-row stats-filters" role="group" aria-label="统计筛选">
-        <label className="stats-filter">
-          时间范围
-          <select
-            className={`sel${filters.range !== 'all' ? ' is-set' : ''}`}
-            aria-label="时间范围"
-            value={filters.range}
-            onChange={(e) => changeFilter({ range: e.target.value as StatsRange })}
-          >
-            {STATS_RANGES.map((r) => (
-              <option key={r} value={r}>
-                {STATS_RANGE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="stats-filter" role="group" aria-label="时间范围">
+          <span>时间范围</span>
+          <PeriodPicker
+            value={periodValue}
+            options={periodOptions}
+            onChange={(next) => {
+              if (next.key === 'custom') {
+                changeFilter({
+                  range: 'custom',
+                  customStart: next.start,
+                  customEnd: next.end,
+                });
+              } else {
+                changeFilter({ range: next.key as StatsFilters['range'] });
+              }
+            }}
+          />
+        </div>
         <label className="stats-filter">
           项目
           <select
