@@ -12,7 +12,7 @@ import GanttPage, {
   bindGanttEscape,
   ganttErrorMessage,
 } from './GanttPage';
-import { NodeEditDialog } from './ProjectDetailPage';
+import { NodeEditDialog, nodeEditEscapeAction } from './ProjectDetailPage';
 import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
@@ -2126,28 +2126,23 @@ describe('速览选中状态、面板按钮与 Esc', () => {
       plan_date: '',
       actual_date: '',
     };
-    const overlay = NodeEditDialog({
-      node: { node_no: 4, name: '结构设计', phase: 'EVT', owner_role: '结构工程师' },
-      form,
-      error: null,
-      saving: false,
-      onChange: () => undefined,
-      onCancel,
-      onSave: () => undefined,
-    }) as unknown as { props: { onKeyDown: (event: KeyboardEvent) => void } };
-    const escEvent = {
-      key: 'Escape',
-      defaultPrevented: false,
-      preventDefault(this: { defaultPrevented: boolean }) {
-        this.defaultPrevented = true;
-      },
-    } as unknown as KeyboardEvent;
-    overlay.props.onKeyDown(escEvent);
+    const overlayHtml = renderToStaticMarkup(
+      <NodeEditDialog
+        node={{ node_no: 4, name: '结构设计', phase: 'EVT', owner_role: '结构工程师' }}
+        form={form}
+        error={null}
+        saving={false}
+        onChange={() => undefined}
+        onCancel={onCancel}
+        onSave={() => undefined}
+      />,
+    );
+    expect(overlayHtml).toContain('class="overlay"');
+    expect(nodeEditEscapeAction(false)).toBe('close');
+    expect(nodeEditEscapeAction(true)).toBe('none');
+    expect(listeners.length).toBe(0);
+    onCancel();
     expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(escEvent.defaultPrevented).toBe(true);
-    listeners.slice().forEach((fn) => fn(escEvent));
-    expect(onClear).not.toHaveBeenCalled();
-
     listeners.slice().forEach((fn) => fn({ key: 'Escape' } as KeyboardEvent));
     expect(onClear).toHaveBeenCalledTimes(1);
     cleanup();

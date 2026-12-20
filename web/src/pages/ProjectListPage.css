@@ -68,3 +68,15 @@
 .dlg-bd .del-desc + .form-err {
   margin: 10px 0 0;
 }
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.filter-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--ink3);
+}

@@ -1,0 +1,19 @@
+.auth-panel .form-fields {
+  margin-bottom: 12px;
+}
+
+.auth-panel .form-err {
+  margin-top: 10px;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-panel .auth-actions .btn {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+}

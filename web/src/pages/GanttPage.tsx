@@ -3,7 +3,13 @@ import type { CSSProperties, ReactNode } from 'react';
 import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
-import { NodeEditDialog, nodeEditFormFromNode, submitNodeEdit } from './ProjectDetailPage';
+import {
+  NODE_SAVED_TOAST,
+  NodeEditDialog,
+  nodeEditFormFromNode,
+  submitNodeEdit,
+} from './ProjectDetailPage';
+import Toast from '../components/Toast';
 import PeriodJump from '../components/PeriodJump';
 import type { PeriodJumpTarget } from '../components/PeriodJump';
 import { apiErrorMessage } from '../api/client';
@@ -882,6 +888,13 @@ export function GanttBoard({
   const pendingScroll = useRef(false);
   const [edit, setEdit] = useState<NodeEditState | null>(null);
   const editOpen = edit !== null;
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
   const scrollRef = useRef<HTMLDivElement>(null);
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
   const toggleGroup = (key: string) => dispatch({ type: 'group', key });
@@ -935,6 +948,9 @@ export function GanttBoard({
     if (result.ok) {
       onProjectSaved?.(result.project);
       setEdit(null);
+      setToast(NODE_SAVED_TOAST);
+      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToast(null), 2600);
     } else {
       setEdit((cur) => (cur ? { ...cur, saving: false, error: result.error } : cur));
     }
@@ -1168,6 +1184,7 @@ export function GanttBoard({
         </button>
       )}
       </div>
+      {toast !== null && <Toast message={toast} />}
       {edit && (
         <NodeEditDialog
           node={{

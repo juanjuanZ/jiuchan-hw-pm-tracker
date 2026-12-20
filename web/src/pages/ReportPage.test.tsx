@@ -134,7 +134,7 @@ describe('runReportExport', () => {
     );
     expect(exportFn).toHaveBeenCalledWith('csv', filters);
     expect(download).toHaveBeenCalledWith(blob, '项目跟踪-20261217.csv');
-    expect(result).toEqual({ kind: 'success', text: '已导出' });
+    expect(result).toEqual({ kind: 'success', text: '已导出，请在下载目录查看' });
   });
 
   it('maps export failures to readable notices', async () => {

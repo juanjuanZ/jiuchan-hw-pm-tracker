@@ -3,10 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createProject } from '../api/client';
 import { OWNER_ROLES } from '../api/types';
 import CreateProjectDialog, {
+  CREATE_STEPS,
+  CREATE_SUCCESS_TOAST,
   EMPTY_CREATE_FORM,
   buildCreatePayload,
   createErrorMessage,
+  createFieldIdsForStep,
+  createStepIndicator,
+  firstCreateErrorStep,
   submitCreateProject,
+  validateCreateForm,
+  validateCreateStep,
   type CreateFormValues,
 } from './CreateProjectDialog';
 
@@ -24,8 +31,8 @@ describe('buildCreatePayload', () => {
     const empty = buildCreatePayload({ ...EMPTY_CREATE_FORM, project_no: '   ', name: '  ' });
     expect(empty.body).toBeUndefined();
     expect(empty.errors).toEqual({
-      project_no: '请填写项目编号',
-      name: '请填写项目名称',
+      project_no: '项目编号不能为空，请填写项目编号（当前为空）',
+      name: '项目名称不能为空，请填写项目名称（当前为空）',
     });
   });
 
@@ -39,9 +46,31 @@ describe('buildCreatePayload', () => {
     });
     expect(result.body).toBeUndefined();
     expect(result.errors).toEqual({
-      plan_start_date: '计划开始日格式应为 YYYY-MM-DD',
-      next_follow_up: '下次跟进日期格式应为 YYYY-MM-DD',
+      plan_start_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/01/02」）',
+      next_follow_up: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「明天」）',
     });
+  });
+
+  it('rejects plan finish earlier than start and allows equal or empty dates', () => {
+    const base = { ...EMPTY_CREATE_FORM, project_no: 'P-1', name: '项目' };
+    expect(
+      buildCreatePayload({
+        ...base,
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+      }).errors,
+    ).toEqual({
+      plan_finish_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+    });
+    expect(
+      buildCreatePayload({
+        ...base,
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-20',
+      }).errors,
+    ).toEqual({});
+    expect(buildCreatePayload({ ...base, plan_finish_date: '2026-12-18' }).errors).toEqual({});
+    expect(buildCreatePayload({ ...base, plan_start_date: '2026-12-20' }).errors).toEqual({});
   });
 
   it('builds a normalized payload with null empty optionals', () => {
@@ -97,14 +126,27 @@ describe('createErrorMessage', () => {
       createErrorMessage(new ApiError(409, { detail: 'duplicate_project' })),
     ).toBe('该项目编号与型号已存在');
     expect(createErrorMessage(new ApiError(409, { detail: 'other' }))).toBe(
-      '保存失败，请检查填写内容',
+      '创建项目失败，请稍后重试',
     );
     expect(createErrorMessage(new ApiError(422, { detail: [] }))).toBe(
-      '保存失败，请检查填写内容',
+      '创建项目失败，请稍后重试',
     );
+    expect(
+      createErrorMessage(
+        new ApiError(422, {
+          detail: [
+            {
+              loc: ['body', 'plan_finish_date'],
+              msg: 'Value error, 计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+              type: 'value_error',
+            },
+          ],
+        }),
+      ),
+    ).toBe('计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）');
     expect(createErrorMessage(new ApiError(401, null))).toBe('登录已失效，请重新登录');
     expect(createErrorMessage(new TypeError('Failed to fetch'))).toBe(
-      '保存失败，请检查填写内容',
+      '无法连接服务器，请检查网络后重试',
     );
   });
 });
@@ -116,8 +158,8 @@ describe('submitCreateProject', () => {
     expect(result).toEqual({
       ok: false,
       fieldErrors: {
-        project_no: '请填写项目编号',
-        name: '请填写项目名称',
+        project_no: '项目编号不能为空，请填写项目编号（当前为空）',
+        name: '项目名称不能为空，请填写项目名称（当前为空）',
       },
     });
     expect(mockedCreate).not.toHaveBeenCalled();
@@ -176,18 +218,116 @@ describe('submitCreateProject', () => {
     mockedCreate.mockRejectedValueOnce(new ApiError(422, { detail: 'bad' }));
     await expect(submitCreateProject(form)).resolves.toEqual({
       ok: false,
-      error: '保存失败，请检查填写内容',
+      error: '创建项目失败，请稍后重试',
     });
     mockedCreate.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expect(submitCreateProject(form)).resolves.toEqual({
       ok: false,
-      error: '保存失败，请检查填写内容',
+      error: '无法连接服务器，请检查网络后重试',
+    });
+  });
+});
+
+describe('create 3-step validation', () => {
+  it('validates only the fields of each step in order', () => {
+    expect(validateCreateStep(1, EMPTY_CREATE_FORM)).toEqual({
+      project_no: '项目编号不能为空，请填写项目编号（当前为空）',
+      name: '项目名称不能为空，请填写项目名称（当前为空）',
+    });
+    expect(validateCreateStep(2, EMPTY_CREATE_FORM)).toEqual({});
+    expect(validateCreateStep(3, EMPTY_CREATE_FORM)).toEqual({});
+
+    const base = { ...EMPTY_CREATE_FORM, project_no: 'P-1', name: '项目' };
+    expect(
+      validateCreateStep(2, {
+        ...base,
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+      }),
+    ).toEqual({
+      plan_finish_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+    });
+    expect(
+      validateCreateStep(2, {
+        ...base,
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-20',
+      }),
+    ).toEqual({});
+    expect(validateCreateStep(2, { ...base, plan_start_date: '2026/12/20' })).toEqual({
+      plan_start_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/20」）',
+    });
+    expect(validateCreateForm(EMPTY_CREATE_FORM)).toMatchObject({
+      project_no: expect.any(String),
+      name: expect.any(String),
+    });
+  });
+
+  it('finds the first step with errors and maps fields to focus ids', () => {
+    expect(firstCreateErrorStep({})).toBeNull();
+    expect(firstCreateErrorStep({ risk_note: 'x' })).toBe(3);
+    expect(firstCreateErrorStep({ plan_finish_date: 'x' })).toBe(2);
+    expect(firstCreateErrorStep({ name: 'x', plan_finish_date: 'y' })).toBe(1);
+    expect(CREATE_STEPS.map((s) => s.name)).toEqual(['基本信息', '负责人与计划', '收尾选填']);
+    expect(createStepIndicator(1)).toBe('1/3 基本信息');
+    expect(createStepIndicator(2)).toBe('2/3 负责人与计划');
+    expect(createStepIndicator(3)).toBe('3/3 收尾选填');
+    expect(createFieldIdsForStep(1)).toEqual(['c-project-no', 'c-name', 'c-model']);
+    expect(createFieldIdsForStep(2)).toEqual([
+      'c-owner-account',
+      'c-owner',
+      'c-owner-role',
+      'c-status',
+      'c-plan-start',
+      'c-plan-finish',
+    ]);
+    expect(createFieldIdsForStep(3)).toEqual(['c-actual-finish', 'c-next-follow', 'c-risk']);
+    expect(CREATE_SUCCESS_TOAST).toBe('已创建，可继续维护节点');
+  });
+
+  it('stops at the pair error locally before calling the API and surfaces backend 422 copy', async () => {
+    mockedCreate.mockReset();
+    await expect(
+      submitCreateProject({
+        ...EMPTY_CREATE_FORM,
+        project_no: 'P-1',
+        name: '项目',
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      fieldErrors: {
+        plan_finish_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+      },
+    });
+    expect(mockedCreate).not.toHaveBeenCalled();
+    mockedCreate.mockRejectedValueOnce(
+      new ApiError(422, {
+        detail: [
+          {
+            loc: ['body'],
+            msg: 'Value error, 计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+            type: 'value_error',
+          },
+        ],
+      }),
+    );
+    await expect(
+      submitCreateProject({
+        ...EMPTY_CREATE_FORM,
+        project_no: 'P-1',
+        name: '项目',
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
     });
   });
 });
 
 describe('CreateProjectDialog markup', () => {
-  it('renders title, close, tabs, exact labels and footer on the single tab', () => {
+  it('renders title, close, tabs, step progress, labels and footer on the single tab', () => {
     const html = renderToStaticMarkup(
       <CreateProjectDialog onClose={noop} onChanged={noop} onCreated={noop} />,
     );
@@ -196,33 +336,55 @@ describe('CreateProjectDialog markup', () => {
     expect(html).toContain('class="overlay"');
     expect(html).toContain('dialog create-dialog dialog-centered');
     expect(html).toContain('<h2 id="create-title">创建项目</h2>');
+    expect(html).toContain('id="create-ind"');
+    expect(html).toContain('1/3 基本信息');
     expect(html).toContain('aria-label="关闭创建项目弹层"');
     expect(html).toContain('role="tablist"');
     expect(html).toMatch(/id="create-tab-single"[^>]*aria-selected="true"[^>]*>单个创建</);
     expect(html).toMatch(/id="create-tab-import"[^>]*aria-selected="false"[^>]*>批量导入</);
 
-    const labels = [
-      '项目编号*',
-      '项目名称*',
-      '型号',
-      '项目负责人',
-      '岗位',
-      '项目状态',
-      '计划开始日',
-      '计划完成日',
-      '实际完成日',
-      '下次跟进日期',
-      '风险备注',
+    expect(html).toContain('aria-label="创建项目步骤"');
+    expect(html.match(/class="step[ "]/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html).toMatch(/class="step is-on" data-step="1" aria-current="step"/);
+    expect(html).toContain('data-step="2"');
+    expect(html).toContain('data-step="3"');
+    expect(html).toContain('id="create-progress"');
+    expect(html).toContain('width:33.33%');
+    expect(html).toContain('data-pane="1"');
+    expect(html).not.toMatch(/data-pane="1"[^>]*hidden/);
+    expect(html).toMatch(/data-pane="2"[^>]*hidden/);
+    expect(html).toMatch(/data-pane="3"[^>]*hidden/);
+
+    const labels: [string, string][] = [
+      ['c-project-no', '项目编号'],
+      ['c-name', '项目名称'],
+      ['c-model', '型号'],
+      ['c-owner-account', '负责人'],
+      ['c-owner-role', '岗位'],
+      ['c-status', '状态'],
+      ['c-plan-start', '计划开始日'],
+      ['c-plan-finish', '计划完成日'],
+      ['c-actual-finish', '实际完成日'],
+      ['c-next-follow', '下次跟进'],
+      ['c-risk', '风险备注'],
     ];
     let last = -1;
-    for (const label of labels) {
-      const idx = html.indexOf(`>${label}</label>`);
+    for (const [id, label] of labels) {
+      const marker = `for="${id}">${label}`;
+      const idx = html.indexOf(marker);
       expect(idx, label).toBeGreaterThan(last);
       last = idx;
     }
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(11);
+    expect(html.match(/class="req" aria-label="必填">\*<\/span>/g)?.length).toBe(2);
+    expect(html.match(/class="opt">选填<\/span>/g)?.length).toBe(9);
+    expect(html).toMatch(/for="c-project-no">项目编号<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toMatch(/for="c-name">项目名称<span class="req" aria-label="必填">\*<\/span><\/label>/);
     expect(html).toContain('id="c-plan-start"');
     expect(html).toContain('id="c-next-follow"');
-    expect(html).toContain('maxLength="120"');
+    expect(html).toMatch(/id="c-risk"[^>]*rows="2"/);
+    expect(html).toMatch(/id="c-risk"[^>]*maxlength="120"/i);
+    expect(html).toContain('placeholder="需要关注的交付风险"');
     expect(html).toContain('<option value="进行中" selected="">进行中</option>');
     for (const status of ['进行中', '后续工作', '暂停中', '已完成', '停止']) {
       expect(html).toContain(`value="${status}"`);
@@ -230,8 +392,14 @@ describe('CreateProjectDialog markup', () => {
     }
     expect((html.match(/type="submit"/g) ?? []).length).toBe(1);
     expect(html).toContain('>取消</button>');
-    expect(html).toContain('>保存</button>');
+    expect(html).toContain('>下一步</button>');
+    expect(html).toContain('>创建项目</button>');
+    expect(html).not.toContain('>保存</button>');
+    expect(html).toMatch(/id="create-prev"[^>]*hidden/);
+    expect(html).toMatch(/id="create-submit"[^>]*hidden/);
+    expect(html).not.toMatch(/id="create-next"[^>]*hidden/);
     expect(html).toContain('btn btn-primary');
+    expect(html).not.toMatch(new RegExp(['输入有误，' + '请检查', '保存失败，' + '请检查填写内容'].join('|')));
   });
 
   it('exposes 10 owner roles in order and includes changed owner_role in payload', () => {

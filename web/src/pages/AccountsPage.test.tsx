@@ -1,14 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import accountsPageSource from './AccountsPage.tsx?raw';
 import { ApiError, createAccount, resetAccountPassword, updateAccount } from '../api/client';
 import type { Account, AuthUser } from '../api/types';
 import AccountsPage, {
+  ACCOUNT_TOASTS,
   AccountsConfirmDialog,
   AccountsTable,
   AccountFormDialog,
   EMPTY_ACCOUNT_FORM,
-  InitialPasswordDialog,
+  InitialPasswordReveal,
+  accountFocusIds,
   accountFormFrom,
+  accountFieldOrder,
   buildAccountCreate,
   buildAccountUpdate,
   copyText,
@@ -19,6 +23,7 @@ import AccountsPage, {
   resetConfirmMessage,
   setAccountActiveAction,
   updateAccountAction,
+  validateAccountForm,
 } from './AccountsPage';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -159,19 +164,28 @@ describe('account form helpers', () => {
       display_name: '',
       job_role: '产品经理',
       role: 'member',
+      is_active: true,
     });
     expect(accountFormFrom(account({ role: 'admin' }))).toEqual({
       username: 'bob',
       display_name: '鲍勃',
       job_role: '测试',
       role: 'admin',
+      is_active: true,
     });
   });
 
   it('validates required create fields', () => {
-    expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM })).toEqual({ error: '请填写用户名' });
+    expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM })).toEqual({
+      error: '用户名不能为空，请填写用户名（当前为空）',
+    });
     expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: ' dave ' })).toEqual({
-      error: '请填写显示名',
+      error: '显示名不能为空，请填写显示名（当前为空）',
+    });
+    expect(
+      buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: 'Dave', display_name: '戴夫' }),
+    ).toEqual({
+      error: '用户名需为 3–32 位小写字母、数字或 . _ -，请按此规则修改（当前填了「Dave」）',
     });
     expect(
       buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: '戴夫' }),
@@ -188,13 +202,13 @@ describe('account form helpers', () => {
       body: { username: 'dave', display_name: name64, job_role: '产品经理', role: 'member' },
     });
     expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: name65 })).toEqual({
-      error: '显示名不能超过 64 个字符',
+      error: '显示名不能超过 64 个字符，当前 65 个',
     });
     expect(buildAccountUpdate(base, false)).toEqual({
-      body: { display_name: name64, job_role: '测试', role: 'member' },
+      body: { display_name: name64, job_role: '测试', role: 'member', is_active: true },
     });
     expect(buildAccountUpdate({ ...base, display_name: name65 }, false)).toEqual({
-      error: '显示名不能超过 64 个字符',
+      error: '显示名不能超过 64 个字符，当前 65 个',
     });
   });
 
@@ -202,13 +216,13 @@ describe('account form helpers', () => {
     const name65 = '名'.repeat(65);
     expect(
       await createAccountAction({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: name65 }),
-    ).toEqual({ ok: false, error: '显示名不能超过 64 个字符' });
+    ).toEqual({ ok: false, error: '显示名不能超过 64 个字符，当前 65 个' });
     expect(mockedCreate).not.toHaveBeenCalled();
 
     const form = { ...accountFormFrom(account()), display_name: name65 };
     expect(await updateAccountAction(account(), form, false)).toEqual({
       ok: false,
-      error: '显示名不能超过 64 个字符',
+      error: '显示名不能超过 64 个字符，当前 65 个',
     });
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
@@ -223,25 +237,78 @@ describe('account form helpers', () => {
       display_name: name64,
       job_role: '测试',
       role: 'member',
+      is_active: true,
     });
   });
 
   it('validates update fields and blocks self demotion in the form', () => {
     const values = accountFormFrom(account({ role: 'admin' }));
     expect(buildAccountUpdate({ ...values, display_name: ' ' }, false)).toEqual({
-      error: '请填写显示名',
+      error: '显示名不能为空，请填写显示名（当前为空）',
     });
     expect(buildAccountUpdate({ ...values, role: 'member' }, true)).toEqual({
-      error: '不能把自己降级为成员',
+      error: '不能把自己降级为成员，请保留管理员角色（当前选择成员）',
+    });
+    expect(buildAccountUpdate({ ...values, is_active: false }, true)).toEqual({
+      error: '不能停用自己，请保留启用状态（当前选择停用）',
+    });
+    expect(buildAccountUpdate({ ...values, display_name: ' 新名字 ', is_active: false }, false)).toEqual({
+      body: { display_name: '新名字', job_role: '测试', role: 'admin', is_active: false },
     });
     expect(buildAccountUpdate({ ...values, display_name: ' 新名字 ' }, true)).toEqual({
-      body: { display_name: '新名字', job_role: '测试', role: 'admin' },
+      body: { display_name: '新名字', job_role: '测试', role: 'admin', is_active: true },
+    });
+  });
+
+  it('returns per-field errors in visual order and focuses the first invalid field', () => {
+    expect(validateAccountForm(EMPTY_ACCOUNT_FORM, 'create')).toEqual({
+      username: '用户名不能为空，请填写用户名（当前为空）',
+      display_name: '显示名不能为空，请填写显示名（当前为空）',
+    });
+    expect(
+      validateAccountForm(
+        { ...accountFormFrom(account({ role: 'admin' })), job_role: '', role: 'member', is_active: false },
+        'edit',
+        true,
+      ),
+    ).toEqual({
+      job_role: '岗位不能为空，请选择岗位（当前未选择）',
+      role: '不能把自己降级为成员，请保留管理员角色（当前选择成员）',
+      is_active: '不能停用自己，请保留启用状态（当前选择停用）',
+    });
+    expect(accountFieldOrder('create')).toEqual(['username', 'display_name', 'job_role', 'role']);
+    expect(accountFieldOrder('edit')).toEqual([
+      'username',
+      'display_name',
+      'job_role',
+      'role',
+      'is_active',
+    ]);
+    expect(accountFocusIds('create')).toEqual([
+      'acct-username',
+      'acct-display',
+      'acct-job',
+      'acct-role',
+    ]);
+    expect(accountFocusIds('edit')).toEqual([
+      'acct-username-ro',
+      'acct-display',
+      'acct-job',
+      'acct-role',
+      'acct-status',
+    ]);
+    expect(ACCOUNT_TOASTS).toEqual({
+      created: '已新增账号，请复制初始口令',
+      saved: '已保存',
+      reset: '口令已重置，请复制新初始口令',
+      disabled: '已停用',
+      enabled: '已启用',
     });
   });
 });
 
 describe('account dialogs markup', () => {
-  it('create dialog renders username/display/job/role fields with defaults', () => {
+  it('create dialog renders shared single-column fields, required marks and new copy', () => {
     const html = renderToStaticMarkup(
       <AccountFormDialog
         mode="create"
@@ -252,19 +319,37 @@ describe('account dialogs markup', () => {
       />,
     );
     expect(html).toContain('新增账号');
-    expect(html).toContain('<label for="acct-username">用户名*</label>');
-    expect(html).toContain('<label for="acct-display">显示名*</label>');
-    expect(html).toContain('<label for="acct-job">岗位*</label>');
-    expect(html).toContain('<label for="acct-role">角色</label>');
-    expect(html).toMatch(/id="acct-username"[^>]*maxlength="40"/i);
-    expect(html).toMatch(/id="acct-display"[^>]*maxlength="64"/i);
+    expect(html).toContain('class="form-fields"');
+    expect(html).toContain(
+      '<label class="field-label" for="acct-username">用户名<span class="req" aria-label="必填">*</span></label>',
+    );
+    expect(html).toContain(
+      '<label class="field-label" for="acct-display">显示名<span class="req" aria-label="必填">*</span></label>',
+    );
+    expect(html).toContain(
+      '<label class="field-label" for="acct-job">岗位<span class="req" aria-label="必填">*</span></label>',
+    );
+    expect(html).toContain(
+      '<label class="field-label" for="acct-role">角色<span class="opt">选填</span></label>',
+    );
+    expect(html).toContain('placeholder="小写字母、数字或 . _ -"');
+    expect(html).not.toMatch(/id="acct-username"[^>]*maxlength/i);
+    expect(html).not.toMatch(/id="acct-display"[^>]*maxlength/i);
+    expect(html).toMatch(/id="acct-job"[^>]*aria-required="true"/);
+    expect(html).toContain('<option value="">请选择岗位</option>');
     expect(html).toContain('<option value="member"');
     expect(html).toContain('<option value="admin">管理员</option>');
+    expect(html).not.toContain('id="acct-status"');
     expect(html).not.toContain('不能把自己降级为成员');
     expect(html).not.toContain('至少保留一名启用的管理员');
+    expect(html).toContain('>取消</button>');
+    expect(html).toContain('>新增账号</button>');
+    expect(html).not.toContain('>保存</button>');
+    expect(html).not.toMatch(/class="steps/);
+    expect(html).not.toMatch(new RegExp(['输入有误，' + '请检查', '保存失败，' + '请检查填写内容'].join('|')));
   });
 
-  it('edit dialog shows username and disables self member option', () => {
+  it('edit dialog shows readonly username, status field and disables self member/disable options', () => {
     const target = account({ id: 9, username: 'alice-admin', role: 'admin' });
     const html = renderToStaticMarkup(
       <AccountFormDialog
@@ -278,14 +363,27 @@ describe('account dialogs markup', () => {
       />,
     );
     expect(html).toContain('编辑账号');
-    expect(html).toContain('用户名：alice-admin');
+    expect(html).toContain(
+      '<label class="field-label" for="acct-username-ro">用户名</label>',
+    );
+    expect(html).toContain('<div class="ro" id="acct-username-ro">alice-admin</div>');
+    expect(html).not.toContain('id="acct-username"');
+    expect(html).toContain(
+      '<label class="field-label" for="acct-status">状态<span class="opt">选填</span></label>',
+    );
     expect(html).toContain(
       '<option value="member" disabled="" title="不能把自己降级为成员">成员</option>',
     );
-    expect(html).not.toContain('acct-username');
+    expect(html).toContain('<option value="active" selected="">启用</option>');
+    expect(html).toContain(
+      '<option value="inactive" disabled="" title="不能停用自己">停用</option>',
+    );
+    expect(html).toContain('>保存修改</button>');
+    expect(html).not.toContain('>新增账号</button>');
+    expect(html).not.toContain('>保存</button>');
   });
 
-  it('edit dialog shows last-admin hint on disabled self member option', () => {
+  it('edit dialog shows last-admin hint on disabled self member and status options', () => {
     const target = account({ id: 9, username: 'alice-admin', role: 'admin' });
     const html = renderToStaticMarkup(
       <AccountFormDialog
@@ -302,9 +400,12 @@ describe('account dialogs markup', () => {
     expect(html).toContain(
       '<option value="member" disabled="" title="至少保留一名启用的管理员">成员</option>',
     );
+    expect(html).toContain(
+      '<option value="inactive" disabled="" title="至少保留一名启用的管理员">停用</option>',
+    );
   });
 
-  it('edit dialog keeps member option enabled for another account', () => {
+  it('edit dialog keeps member and status options enabled for another account', () => {
     const target = account({ id: 9, username: 'bob', role: 'admin' });
     const html = renderToStaticMarkup(
       <AccountFormDialog
@@ -317,40 +418,105 @@ describe('account dialogs markup', () => {
       />,
     );
     expect(html).toContain('<option value="member">成员</option>');
+    expect(html).toContain('<option value="inactive">停用</option>');
     expect(html).not.toContain('不能把自己降级为成员');
     expect(html).not.toContain('至少保留一名启用的管理员');
   });
 
-  it('edit dialog shows display name length error', () => {
-    const html = renderToStaticMarkup(
+  it('shows duplicate username and other server errors without erasing entered values', () => {
+    const values = { ...EMPTY_ACCOUNT_FORM, username: 'bob', display_name: '鲍勃' };
+    const duplicate = renderToStaticMarkup(
       <AccountFormDialog
-        mode="edit"
-        account={account()}
-        values={{ ...accountFormFrom(account()), display_name: '名'.repeat(65) }}
-        error="显示名不能超过 64 个字符"
+        mode="create"
+        values={values}
+        error="用户名已存在"
         onChange={() => {}}
         onCancel={() => {}}
         onSubmit={() => {}}
       />,
     );
-    expect(html).toContain('显示名不能超过 64 个字符');
-    expect(html).toMatch(/role="alert"[^>]*>显示名不能超过 64 个字符</);
+    expect(duplicate).toMatch(/id="acct-username"[^>]*aria-invalid="true"/);
+    expect(duplicate).toContain('角色<span class="opt">选填</span>');
+    expect(duplicate).toContain('<p id="');
+    expect(duplicate).toContain('class="field-err" role="alert">用户名已存在</p>');
+    expect(duplicate).toContain('value="bob"');
+    expect(duplicate).toContain('value="鲍勃"');
+    expect(duplicate).not.toContain('class="form-err acct-form-err"');
+
+    const failed = renderToStaticMarkup(
+      <AccountFormDialog
+        mode="edit"
+        account={account()}
+        values={{ ...accountFormFrom(account()), display_name: '名'.repeat(65) }}
+        error="保存失败：显示名不能超过 64 个字符，当前 65 个"
+        onChange={() => {}}
+        onCancel={() => {}}
+        onSubmit={() => {}}
+      />,
+    );
+    expect(failed).toContain('保存失败：显示名不能超过 64 个字符，当前 65 个');
+    expect(failed).toMatch(/class="form-err acct-form-err" role="alert">/);
+    expect(failed).toContain(`value="${'名'.repeat(65)}"`);
   });
 
-  it('initial password dialog shows one-time hint and copy button', () => {
+  it('initial password reveal stays inline once with copy/save-close and one-time note', () => {
     const html = renderToStaticMarkup(
-      <InitialPasswordDialog
+      <InitialPasswordReveal
         username="dave"
         password="Init#123456"
         onCopy={() => {}}
         onClose={() => {}}
       />,
     );
-    expect(html).toContain('初始口令');
-    expect(html).toContain('dave 的初始口令：');
-    expect(html).toContain('Init#123456');
-    expect(html).toContain('复制');
-    expect(html).toContain('仅显示一次，关闭后无法再查看');
+    expect(html).toContain('class="pwd-reveal"');
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-label="初始口令"');
+    expect(html).toContain('data-autodismiss="false"');
+    expect(html).toContain('已新增账号，请复制初始口令');
+    expect(html).toContain('<code class="pwd-code" id="init-pwd" aria-label="dave 的初始口令">Init#123456</code>');
+    expect(html).toContain('>复制</button>');
+    expect(html).toContain('>我已保存，关闭</button>');
+    expect(html).not.toContain('>关闭</button>');
+    expect(html).toContain(
+      '初始口令仅显示这一次；离开或刷新本页、或点击「我已保存，关闭」后即清空，不再显示、不可再查看或重开，成员首登需修改密码。',
+    );
+    expect(html).not.toContain('class="overlay"');
+    expect(html).toContain('ok-check');
+
+    const reset = renderToStaticMarkup(
+      <InitialPasswordReveal
+        username="dave"
+        password="Reset#123456"
+        message={ACCOUNT_TOASTS.reset}
+        onCopy={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(reset).toContain('口令已重置，请复制新初始口令');
+    expect(reset).toContain('Reset#123456');
+  });
+
+  it('initial password is one-time: no storage or logging, cleared on close, not reopened on remount', () => {
+    expect(accountsPageSource).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
+    expect(accountsPageSource).not.toMatch(
+      /location\.(hash|search)|history\.(pushState|replaceState)/,
+    );
+    expect(accountsPageSource).not.toMatch(/console\./);
+    expect(accountsPageSource).toContain('const [initialPwd, setInitialPwd] = useState<');
+    expect(accountsPageSource).toContain('{initialPwd && (');
+    expect(accountsPageSource).toContain('onClose={() => setInitialPwd(null)}');
+
+    const setCalls = accountsPageSource.match(/setInitialPwd\([^)]*\)/g) ?? [];
+    expect(setCalls).toEqual([
+      expect.stringContaining('result.initialPassword'),
+      expect.stringContaining('result.initialPassword'),
+      'setInitialPwd(null)',
+    ]);
+
+    // Fresh mount (reload/leave) starts with initialPwd = null, so the reveal is absent.
+    const fresh = renderToStaticMarkup(<AccountsPage user={admin} accounts={[account()]} />);
+    expect(fresh).not.toContain('pwd-reveal');
+    expect(fresh).not.toContain('init-pwd');
   });
 
   it('confirm dialog renders message and danger confirm button', () => {
@@ -367,6 +533,7 @@ describe('account dialogs markup', () => {
     expect(html).toContain('停用后「鲍勃」将立即退出登录并无法登录，确定停用吗？');
     expect(html).toContain('btn btn-danger');
     expect(html).toContain('确认停用');
+    expect(html).toContain('>取消</button>');
     expect(resetConfirmMessage(account())).toBe('确定重置「鲍勃」的口令？重置后旧口令失效。');
   });
 });
@@ -382,6 +549,7 @@ describe('account actions', () => {
       display_name: ' 戴夫 ',
       job_role: '测试',
       role: 'member',
+      is_active: true,
     });
     expect(result).toEqual({ ok: true, username: 'dave', initialPassword: 'Init#123456' });
     expect(mockedCreate).toHaveBeenCalledWith({
@@ -401,7 +569,10 @@ describe('account actions', () => {
     mockedUpdate.mockRejectedValueOnce(new ApiError(409, { detail: 'cannot_demote_self' }));
     expect(
       await updateAccountAction(account(), { ...accountFormFrom(account()), role: 'member' }, true),
-    ).toEqual({ ok: false, error: '不能把自己降级为成员' });
+    ).toEqual({
+      ok: false,
+      error: '不能把自己降级为成员，请保留管理员角色（当前选择成员）',
+    });
     expect(mockedUpdate).not.toHaveBeenCalled();
     expect(
       await updateAccountAction(account(), { ...accountFormFrom(account()), role: 'member' }, false),

@@ -55,7 +55,7 @@ export async function runReportExport(
   try {
     const result = await exportFn(format, filters);
     download(result.blob, exportFilename(format, result.filename, now));
-    return { kind: 'success', text: '已导出' };
+    return { kind: 'success', text: '已导出，请在下载目录查看' };
   } catch (err) {
     return { kind: 'error', text: friendlyError(err, '导出失败，请重试') };
   }

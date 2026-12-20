@@ -477,6 +477,10 @@ describe('filters and counts', () => {
     const status = els.find((el) => el.type === 'select' && el.props?.['aria-label'] === '按状态筛选')!;
     expect(stage.props!.className).toBe('sel is-set');
     expect(status.props!.className).toBe('sel');
+    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '阶段')).toBe(true);
+    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '状态')).toBe(true);
+    expect(stage.props!.id).toBe('filter-stage');
+    expect(status.props!.id).toBe('filter-status');
     expect(findByText(tree, 'button', '全部').props!['aria-pressed']).toBe(false);
     expect(findByText(tree, 'button', '清空').props!.disabled).toBe(false);
     stage.props!.onChange({ target: { value: '' } });
@@ -487,6 +491,29 @@ describe('filters and counts', () => {
       stage: 'EVT',
       status: '已完成',
     });
+  });
+
+  it('links visible filter labels to selects using the row id prefix', () => {
+    const tree = FilterRow({
+      filters: {},
+      ariaLabel: '首页清单筛选',
+      id: 'report-filters',
+      onChange: () => undefined,
+    });
+    const els = collect(tree);
+    const labels = els.filter((el) => el.type === 'label');
+    expect(labels.map((el) => textOf(el.props?.children))).toEqual(['阶段', '状态']);
+    expect(labels.map((el) => el.props?.htmlFor)).toEqual(['report-filters-stage', 'report-filters-status']);
+    const selects = els.filter((el) => el.type === 'select');
+    expect(selects.map((el) => el.props?.id)).toEqual(['report-filters-stage', 'report-filters-status']);
+    expect(selects.map((el) => el.props?.['aria-label'])).toEqual(['按阶段筛选', '按状态筛选']);
+    expect(els.filter((el) => el.type === 'button').map((el) => textOf(el.props?.children))).toEqual([
+      '全部',
+      '正在跑',
+      '滞后',
+      '临期',
+      '清空',
+    ]);
   });
 
   it('counts ledger text and resolves view states', () => {
@@ -666,7 +693,7 @@ describe('delete confirmation', () => {
     expect(html).toContain('将删除 1 个项目、28 个节点，删除后不可恢复。');
     expect(html).toContain('>取消</button>');
     expect(html).toContain('class="btn btn-danger"');
-    expect(html).toContain('>确认删除</button>');
+    expect(html).toContain('>删除项目</button>');
     expect(html).toContain('dialog dialog-sm dialog-centered');
     expect(html).not.toContain('form-err');
 
@@ -694,7 +721,7 @@ describe('delete confirmation', () => {
       (el) => el.type === 'button' && textOf(el.props?.children) === '取消',
     )!;
     const onConfirm = collect(tree).find(
-      (el) => el.type === 'button' && textOf(el.props?.children) === '确认删除',
+      (el) => el.type === 'button' && textOf(el.props?.children) === '删除项目',
     )!;
     const cancelSpy = vi.fn();
     const confirmSpy = vi.fn();
@@ -715,7 +742,7 @@ describe('delete confirmation', () => {
       .props!.onClick();
     expect(cancelSpy).toHaveBeenCalledTimes(2);
     collect(tree2)
-      .find((el) => el.type === 'button' && textOf(el.props?.children) === '确认删除')!
+      .find((el) => el.type === 'button' && textOf(el.props?.children) === '删除项目')!
       .props!.onClick();
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(overlay).toBeTruthy();

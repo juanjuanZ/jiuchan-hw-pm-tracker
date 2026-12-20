@@ -69,10 +69,17 @@ describe('DateField helpers', () => {
   it('reports the exact invalid-date error', () => {
     expect(parseDateText('2026-12-20')).toEqual({ ok: true, value: '2026-12-20' });
     expect(parseDateText('')).toEqual({ ok: true, value: '' });
-    expect(parseDateText('', true)).toEqual({ ok: false, error: '必填日期不能为空' });
-    expect(parseDateText('2026-M/D')).toEqual({ ok: false, error: '日期无效' });
-    expect(parseDateText('2026-02-30')).toEqual({ ok: false, error: '日期无效' });
-    expect(parseDateText('2026-13-01')).toEqual({ ok: false, error: '日期无效' });
+    expect(parseDateText('', true)).toEqual({
+      ok: false,
+      error: '日期不能为空，请填写日期（当前为空）',
+    });
+    const bad = (raw: string) => ({
+      ok: false,
+      error: `日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「${raw}」）`,
+    });
+    expect(parseDateText('2026-M/D')).toEqual(bad('2026-M/D'));
+    expect(parseDateText('2026-02-30')).toEqual(bad('2026-02-30'));
+    expect(parseDateText('2026-13-01')).toEqual(bad('2026-13-01'));
   });
 
   it('moves calendar focus by day/week and month boundaries', () => {
@@ -167,6 +174,35 @@ describe('DateCalendar rendering and callbacks', () => {
     expect(html).toContain('>下周一</button>');
     expect(html).toContain('>清空</button>');
     expect(html).not.toContain('title=');
+  });
+
+  it('renders weekday th headers Mon-Sun starting Monday with matching aria-labels', () => {
+    const html = renderToStaticMarkup(<DateCalendar {...baseProps} />);
+    const headers = [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map(
+      (match) => ({
+        attrs: match[0],
+        text: match[1].replace(/<[^>]+>/g, '').trim(),
+      }),
+    );
+    expect(headers.map((h) => h.text)).toEqual([
+      'Mon',
+      'Tue',
+      'Wed',
+      'Thu',
+      'Fri',
+      'Sat',
+      'Sun',
+    ]);
+    for (const header of headers) {
+      expect(header.attrs).toContain(`aria-label="${header.text}"`);
+    }
+    // Dec 1 2026 is a Tuesday: Monday-start grid leaves one empty lead cell.
+    const lead = monthCells(2026, 12).findIndex((cell) => cell !== null);
+    expect(lead).toBe(1);
+    const firstDayIndex = html.indexOf('aria-label="2026-12-01"');
+    const firstCellIndex = html.indexOf('rdp-hidden');
+    expect(firstCellIndex).toBeGreaterThan(-1);
+    expect(firstCellIndex).toBeLessThan(firstDayIndex);
   });
 
   it('hides clear action when required', () => {

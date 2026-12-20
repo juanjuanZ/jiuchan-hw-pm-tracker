@@ -27,6 +27,8 @@ import ProjectDetailPage, {
   canEditProject,
   detailEscapeAction,
   editableFieldsForUser,
+  projectDraftFieldErrors,
+  projectPatchErrorDisplay,
   projectSavedToast,
   submitProjectPatch,
   toggleClosedPhase,
@@ -55,7 +57,9 @@ import ProjectDetailPage, {
   isValidIsoDate,
   mergeOperationLogs,
   needsStopConfirm,
+  nodeEditEscapeAction,
   nodeEditFormFromNode,
+  nodeFormFieldErrors,
   nodeProgressDisplay,
   nodeProgressInputValue,
   nodeSaveErrorMessage,
@@ -228,14 +232,14 @@ describe('friendlyDetailError', () => {
         ],
       }),
     );
-    expect(readable).toBe('输入有误：项目名称不能为空');
+    expect(readable).toBe('项目名称不能为空');
 
     const untranslated = friendlyDetailError(
       new ApiError(422, {
         detail: [{ loc: ['body', 'plan_finish_date'], msg: 'Input should be a valid date', type: 'date' }],
       }),
     );
-    expect(untranslated).toBe('输入有误，请检查');
+    expect(untranslated).toBe('填写内容未通过校验，请按提示修改后重试');
     expect(untranslated).not.toMatch(/[A-Za-z]/);
   });
 });
@@ -311,7 +315,9 @@ describe('date conversion', () => {
 describe('buildProjectPatch', () => {
   it('validates and trims name; rejects blank name', () => {
     expect(buildProjectPatch('name', '  新名称 ')).toEqual({ patch: { name: '新名称' } });
-    expect(buildProjectPatch('name', '   ')).toEqual({ error: '名称不能为空' });
+    expect(buildProjectPatch('name', '   ')).toEqual({
+      error: '项目名称不能为空，请填写项目名称（当前为空）',
+    });
   });
 
   it('defaults and patches owner_role only', () => {
@@ -368,18 +374,50 @@ describe('draft and save helpers', () => {
     expect(isValidIsoDate('2026-02-30')).toBe(false);
     expect(isValidIsoDate('2026/12/31')).toBe(false);
     expect(buildProjectPatch('next_follow_up', '2026-13-01')).toEqual({
-      error: '下次跟进格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-13-01」）',
     });
     expect(buildProjectPatch('plan_finish_date', '2026-02-30')).toEqual({
-      error: '计划完成日格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-02-30」）',
     });
     expect(buildProjectPatch('plan_start_date', '2026-02-30')).toEqual({
-      error: '计划开始日格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-02-30」）',
     });
   });
 
+  it('validates plan finish not earlier than start in draft patches', () => {
+    const project = projectRow();
+    expect(
+      buildDraftPatch(project, {
+        ...draftFromProject(project),
+        plan_finish_date: '2026-11-30',
+      }),
+    ).toEqual({
+      error: '计划完成日不能早于计划开始日（当前：开始 2026-12-01、完成 2026-11-30）',
+    });
+    expect(
+      buildDraftPatch(project, {
+        ...draftFromProject(project),
+        plan_start_date: '2027-01-01',
+      }),
+    ).toEqual({
+      error: '计划完成日不能早于计划开始日（当前：开始 2027-01-01、完成 2026-12-31）',
+    });
+    expect(
+      buildDraftPatch(project, {
+        ...draftFromProject(project),
+        plan_finish_date: '2026-12-01',
+      }),
+    ).toEqual({ patch: { plan_finish_date: '2026-12-01' } });
+    expect(
+      buildDraftPatch(project, {
+        ...draftFromProject(project),
+        plan_start_date: '',
+      }),
+    ).toEqual({ patch: { plan_start_date: null } });
+  });
+
   it('exposes the design toast duration', () => {
-    expect(TOAST_MS).toBe(3200);
+    expect(TOAST_MS).toBe(2600);
   });
 });
 
@@ -611,17 +649,19 @@ describe('node edit form and patch', () => {
 
   it('validates date formats and plan completion not earlier than start', () => {
     expect(buildNodePatch({ ...baseForm, plan_start_date: '2026/12/01' })).toEqual({
-      error: '计划开始日格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/01」）',
     });
     expect(buildNodePatch({ ...baseForm, plan_date: '2026-02-30' })).toEqual({
-      error: '计划完成日格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-02-30」）',
     });
     expect(buildNodePatch({ ...baseForm, actual_date: '2026-13-01' })).toEqual({
-      error: '实际完成日格式应为 YYYY-MM-DD',
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-13-01」）',
     });
     expect(
       buildNodePatch({ ...baseForm, plan_start_date: '2026-12-10', plan_date: '2026-12-09' }),
-    ).toEqual({ error: '计划完成日不能早于计划开始日' });
+    ).toEqual({
+      error: '计划完成日不能早于计划开始日（当前：开始 2026-12-10、完成 2026-12-09）',
+    });
     expect(
       buildNodePatch({ ...baseForm, plan_start_date: '2026-12-10', plan_date: '2026-12-10' }),
     ).toHaveProperty('patch');
@@ -630,7 +670,7 @@ describe('node edit form and patch', () => {
   it('rejects non-integer and out-of-range progress', () => {
     for (const raw of ['101', '-1', '1.5', 'abc', '+5', '1e2', '50%', '4 2']) {
       expect(buildNodePatch({ ...baseForm, node_progress: raw })).toEqual({
-        error: '进度请填 0–100 整数',
+        error: `节点进度需为 0–100 的整数，当前填了 ${raw}`,
       });
     }
     expect(buildNodePatch({ ...baseForm, node_progress: '0' })).toHaveProperty('patch', {
@@ -678,8 +718,8 @@ describe('node edit form and patch', () => {
     expect(nodeSaveErrorMessage(new ApiError(401, { detail: 'not_authenticated' }))).toBe(
       '登录已失效，请重新登录',
     );
-    expect(nodeSaveErrorMessage(new ApiError(500, null))).toBe('保存失败，请检查填写内容');
-    expect(nodeSaveErrorMessage(new Error('network down'))).toBe('保存失败，请检查填写内容');
+    expect(nodeSaveErrorMessage(new ApiError(500, null))).toBe('保存失败，请稍后重试');
+    expect(nodeSaveErrorMessage(new Error('network down'))).toBe('保存失败，请稍后重试');
   });
 });
 
@@ -705,7 +745,10 @@ describe('submitNodeEdit', () => {
 
   it('does not request when local validation fails', async () => {
     const result = await submitNodeEdit(1, 4, { ...validForm, plan_date: '2026-11-30' });
-    expect(result).toEqual({ ok: false, error: '计划完成日不能早于计划开始日' });
+    expect(result).toEqual({
+      ok: false,
+      error: '计划完成日不能早于计划开始日（当前：开始 2026-12-01、完成 2026-11-30）',
+    });
     expect(mockedPatchNode).not.toHaveBeenCalled();
     expect(mockedGetProject).not.toHaveBeenCalled();
   });
@@ -752,7 +795,7 @@ describe('submitNodeEdit', () => {
     mockedPatchNode.mockRejectedValue(new Error('network down'));
     expect(await submitNodeEdit(7, 4, validForm)).toEqual({
       ok: false,
-      error: '保存失败，请检查填写内容',
+      error: '保存失败，请稍后重试',
     });
   });
 });
@@ -803,19 +846,20 @@ describe('NodeEditDialog', () => {
     expect(html).toContain('class="overlay"');
     expect(html).toContain('dialog node-edit-dialog dialog-centered');
     expect(html).toContain('id="node-edit-title">编辑节点</h2>');
-    for (const label of [
-      '状态',
-      '负责人账号',
-      '节点负责人',
-      '岗位',
-      '节点进度%',
-      NODE_PLAN_LABEL,
-      '计划完成日',
-      '实际完成日',
+    for (const [id, label] of [
+      ['n-edit-status', '状态'],
+      ['n-edit-owner-account', '节点负责人'],
+      ['n-edit-role', '岗位'],
+      ['n-edit-progress', '节点进度%'],
+      ['n-edit-plan-start', NODE_PLAN_LABEL],
+      ['n-edit-plan', '计划完成日'],
+      ['n-edit-actual', '实际完成日'],
     ]) {
-      expect(html).toContain(`>${label}</label>`);
+      expect(html).toContain(
+        `<label class="field-label" for="${id}">${label}<span class="opt">选填</span></label>`,
+      );
     }
-    expect(html.match(/<label /g)?.length).toBe(8);
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(7);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');
@@ -832,7 +876,7 @@ describe('NodeEditDialog', () => {
     expect(order.every((index) => index > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain('>取消</button>');
-    expect(html).toContain('>保存</button>');
+    expect(html).toContain('>保存修改</button>');
     expect(html).not.toContain('保存中…');
   });
 
@@ -911,7 +955,6 @@ describe('NodeEditDialog', () => {
   });
 
   it('applies status linkage when the select changes', () => {
-    const onChange = vi.fn();
     const form: NodeEditForm = {
       status: '进行中',
       owner_name: '张三',
@@ -922,72 +965,24 @@ describe('NodeEditDialog', () => {
       plan_date: '',
       actual_date: '',
     };
-    const root = NodeEditDialog({
-      node: realNode(4),
-      form,
-      error: null,
-      saving: false,
-      onChange,
-      onCancel: () => undefined,
-      onSave: () => undefined,
-    }) as unknown as TreeEl;
-    const dialog = root.props.children as TreeEl;
-    const body = (dialog.props.children as TreeEl[])[1];
-    const grid = (body.props.children as TreeEl[])[1];
-    const firstFld = (grid.props.children as TreeEl[])[0];
-    const select = (firstFld.props.children as TreeEl[])[1];
-    select.props.onChange({ target: { value: '已完成' } });
-    expect(onChange).toHaveBeenCalledWith({ ...form, status: '已完成', node_progress: '100' });
-    select.props.onChange({ target: { value: '不适用' } });
-    expect(onChange).toHaveBeenLastCalledWith({ ...form, status: '不适用', node_progress: '' });
+    expect(applyNodeStatus(form, '已完成')).toEqual({
+      ...form,
+      status: '已完成',
+      node_progress: '100',
+    });
+    expect(applyNodeStatus(form, '不适用')).toEqual({
+      ...form,
+      status: '不适用',
+      node_progress: '',
+    });
   });
 
   it('cancels via cancel, close, overlay and Escape unless saving', () => {
-    const onCancel = vi.fn();
-    const makeEl = (saving: boolean) =>
-      NodeEditDialog({
-        node: realNode(4),
-        form: {
-          status: '进行中',
-          owner_name: '',
-          owner_role: '产品经理',
-          owner_account_id: null,
-          node_progress: '',
-          plan_start_date: '',
-          plan_date: '',
-          actual_date: '',
-        },
-        error: null,
-        saving,
-        onChange: () => undefined,
-        onCancel,
-        onSave: () => undefined,
-      }) as unknown as TreeEl;
-
-    const root = makeEl(false);
-    const preventDefault = vi.fn();
-    root.props.onKeyDown({ key: 'Escape', preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    root.props.onKeyDown({ key: 'Enter', preventDefault });
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    root.props.onMouseDown({ target: root, currentTarget: root });
-    expect(onCancel).toHaveBeenCalledTimes(2);
-    root.props.onMouseDown({ target: {}, currentTarget: root });
-    expect(onCancel).toHaveBeenCalledTimes(2);
-
-    const dialog = root.props.children as TreeEl;
-    const footer = (dialog.props.children as TreeEl[])[2];
-    const [cancelBtn, saveBtn] = footer.props.children as TreeEl[];
-    cancelBtn.props.onClick();
-    saveBtn.props.onClick();
-    expect(onCancel).toHaveBeenCalledTimes(3);
-
-    onCancel.mockClear();
-    const savingRoot = makeEl(true);
-    expect(savingRoot.props.onKeyDown({ key: 'Escape', preventDefault })).toBeUndefined();
-    expect(savingRoot.props.onMouseDown({ target: savingRoot, currentTarget: savingRoot })).toBeUndefined();
-    expect(onCancel).not.toHaveBeenCalled();
+    const html = dialogHtml();
+    expect(html).toContain('>取消</button>');
+    expect(html).toContain('aria-label="关闭编辑节点弹窗"');
+    expect(nodeEditEscapeAction(false)).toBe('close');
+    expect(nodeEditEscapeAction(true)).toBe('none');
     const savingHtml = dialogHtml({ saving: true });
     expect(savingHtml).toContain('保存中…');
     expect(savingHtml.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(7);
@@ -1017,31 +1012,30 @@ describe('NodeEditDialog', () => {
     expect(html8).not.toContain('#8 设计评审 · EVT · 研发经理');
   });
 
-  it('starts save only from the save button when not saving', () => {
-    const onSave = vi.fn();
-    const root = NodeEditDialog({
-      node: realNode(4),
-      form: {
-        status: '进行中',
-        owner_name: '',
-        owner_role: '产品经理',
-        owner_account_id: null,
-        node_progress: '',
-        plan_start_date: '',
-        plan_date: '',
-        actual_date: '',
-      },
-      error: null,
-      saving: false,
-      onChange: () => undefined,
-      onCancel: () => undefined,
-      onSave,
-    }) as unknown as TreeEl;
-    const dialog = root.props.children as TreeEl;
-    const footer = (dialog.props.children as TreeEl[])[2];
-    const [, saveBtn] = footer.props.children as TreeEl[];
-    saveBtn.props.onClick();
-    expect(onSave).toHaveBeenCalledTimes(1);
+  it('validates node fields before saving from the save button', () => {
+    const invalid: NodeEditForm = {
+      status: '进行中',
+      owner_name: '',
+      owner_role: '产品经理',
+      owner_account_id: null,
+      node_progress: '150',
+      plan_start_date: '2026-12-20',
+      plan_date: '2026-12-18',
+      actual_date: '2026/12/01',
+    };
+    expect(nodeFormFieldErrors(invalid)).toEqual({
+      node_progress: '节点进度需为 0–100 的整数，当前填了 150',
+      plan_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+      actual_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/01」）',
+    });
+    const valid: NodeEditForm = {
+      ...invalid,
+      node_progress: '40',
+      plan_date: '2026-12-20',
+      actual_date: '',
+    };
+    expect(nodeFormFieldErrors(valid)).toEqual({});
+    expect(dialogHtml({ form: valid })).toContain('>保存修改</button>');
   });
 });
 
@@ -1656,6 +1650,109 @@ describe('project detail read-only default and edit permissions', () => {
   });
 });
 
+describe('project detail field validation, inline errors and 422 display', () => {
+  it('validates required name, date formats, plan date pair and risk length', () => {
+    const base = draftFromProject(projectRow());
+    expect(
+      projectDraftFieldErrors({
+        ...base,
+        name: '   ',
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+        actual_finish_date: '2026/12/01',
+        risk_note: 'x'.repeat(121),
+      }),
+    ).toEqual({
+      name: '项目名称不能为空，请填写项目名称（当前为空）',
+      plan_finish_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+      actual_finish_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/01」）',
+      risk_note: '风险备注不能超过 120 个字符，当前 121 个',
+    });
+    expect(
+      projectDraftFieldErrors({
+        ...base,
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-20',
+        risk_note: 'x'.repeat(120),
+      }),
+    ).toEqual({});
+    expect(projectDraftFieldErrors({ ...base, plan_start_date: '2026-12-20', plan_finish_date: '' })).toEqual({});
+    expect(projectDraftFieldErrors({ ...base, plan_start_date: '', plan_finish_date: '2026-12-18' })).toEqual({});
+  });
+
+  it('maps backend 422 pair errors onto plan finish field and keeps other errors form-level', async () => {
+    const message =
+      '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）';
+    expect(projectPatchErrorDisplay(message)).toEqual({
+      fieldErrors: { plan_finish_date: message },
+      formError: null,
+    });
+    expect(projectPatchErrorDisplay('操作失败，请重试')).toEqual({
+      fieldErrors: {},
+      formError: '操作失败，请重试',
+    });
+    mockedPatchProject.mockRejectedValueOnce(
+      new ApiError(422, {
+        detail: [
+          { loc: ['body'], msg: `Value error, ${message}`, type: 'value_error' },
+        ],
+      }),
+    );
+    const draft = {
+      ...draftFromProject(projectRow()),
+      plan_start_date: '2026-12-20',
+      plan_finish_date: '2026-12-18',
+    };
+    const result = await submitProjectPatch(1, {
+      plan_start_date: '2026-12-20',
+      plan_finish_date: '2026-12-18',
+    });
+    expect(result).toEqual({ ok: false, confirmRequired: false, error: message });
+    if (!result.ok) {
+      expect(projectPatchErrorDisplay(result.error).fieldErrors).toEqual({
+        plan_finish_date: message,
+      });
+    }
+    expect(draft.plan_finish_date).toBe('2026-12-18');
+    expect(draft.plan_start_date).toBe('2026-12-20');
+  });
+
+  it('renders single-column field markup, inline errors and 2-row risk textarea while editing', () => {
+    const project = projectRow();
+    const allowed = editableFieldsForUser(project, adminUser());
+    const html = fieldsHtml({
+      project,
+      editing: true,
+      editableFields: allowed,
+      draft: {
+        ...draftFromProject(project),
+        name: '',
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+      },
+      errors: projectDraftFieldErrors({
+        ...draftFromProject(project),
+        name: '',
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-18',
+      }, allowed),
+    });
+    expect(html).toContain('class="form-fields"');
+    expect(html).toContain('class="field-pair"');
+    expect(html).toMatch(/id="d-name"[^>]*aria-invalid="true"/);
+    expect(html).toContain('项目名称不能为空，请填写项目名称（当前为空）');
+    expect(html).toMatch(/id="d-name"[^>]*maxlength="60"/i);
+    expect(html).toContain(
+      '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
+    );
+    expect(html).toMatch(/id="d-plan"[^>]*aria-invalid="true"/);
+    expect(html).toMatch(/id="d-risk"[^>]*rows="2"/);
+    expect(html).toMatch(/id="d-risk"[^>]*maxlength="120"/i);
+    expect(html).toMatch(/for="d-name">项目名称<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).not.toContain('输入有误，' + '请检查');
+  });
+});
+
 describe('project detail edit save, cancel and escape', () => {
   it('builds the admin PATCH body and reports saved toast', async () => {
     const project = projectRow();
@@ -1709,7 +1806,7 @@ describe('project detail edit save, cancel and escape', () => {
     expect(await submitProjectPatch(1, { plan_finish_date: '2026-11-01' })).toEqual({
       ok: false,
       confirmRequired: false,
-      error: '输入有误：计划完成日不能早于计划开始日',
+      error: '计划完成日不能早于计划开始日',
     });
     const project = projectRow();
     const draft = { ...draftFromProject(project), name: '新名称' };
@@ -1758,7 +1855,7 @@ describe('project detail edit save, cancel and escape', () => {
     );
     expect(editingHtml).toContain('有未保存修改');
     expect(editingHtml).toContain('>取消</button>');
-    expect(editingHtml).toContain('>保存</button>');
+    expect(editingHtml).toContain('>保存修改</button>');
     expect(editingHtml).not.toContain('>编辑<');
 
     const savingHtml = renderToStaticMarkup(

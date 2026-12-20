@@ -1,11 +1,12 @@
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, actor_label, get_db, require_active_auth, require_admin
+from app.models import Project
 from app.nodes import NODE_ROLES
 from app.services import operation_logs as operation_log_service
 from app.services import projects as project_service
@@ -17,6 +18,15 @@ FilterParam = Literal["running", "lagging", "due_soon"]
 StageParam = Literal["立项", "EVT", "DVT"]
 StatusParam = Literal["进行中", "后续工作", "暂停中", "已完成", "停止"]
 NodeStatusParam = Literal["未开始", "进行中", "已完成", "不适用"]
+
+
+def _plan_range_message(start: date | None, finish: date | None) -> str | None:
+    if start is not None and finish is not None and finish < start:
+        return (
+            "计划完成日不能早于计划开始日"
+            f"（当前：开始 {start.isoformat()}、完成 {finish.isoformat()}）"
+        )
+    return None
 
 
 class ProjectCreate(BaseModel):
@@ -88,6 +98,13 @@ class ProjectCreate(BaseModel):
             return None
         return value.strip() or None
 
+    @model_validator(mode="after")
+    def _validate_plan_range(self) -> "ProjectCreate":
+        message = _plan_range_message(self.plan_start_date, self.plan_finish_date)
+        if message is not None:
+            raise ValueError(message)
+        return self
+
 
 class ProjectBatchDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -142,6 +159,13 @@ class ProjectPatch(BaseModel):
         if value is None:
             raise ValueError("项目状态不能为空")
         return value
+
+    @model_validator(mode="after")
+    def _validate_plan_range(self) -> "ProjectPatch":
+        message = _plan_range_message(self.plan_start_date, self.plan_finish_date)
+        if message is not None:
+            raise ValueError(message)
+        return self
 
 
 class NodePatch(BaseModel):
@@ -280,10 +304,27 @@ def patch_project(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
+    changes = payload.model_dump(exclude_unset=True)
+    if "plan_start_date" in changes or "plan_finish_date" in changes:
+        existing = db.get(Project, project_id)
+        if existing is not None:
+            start = (
+                changes["plan_start_date"]
+                if "plan_start_date" in changes
+                else existing.plan_start_date
+            )
+            finish = (
+                changes["plan_finish_date"]
+                if "plan_finish_date" in changes
+                else existing.plan_finish_date
+            )
+            message = _plan_range_message(start, finish)
+            if message is not None:
+                raise HTTPException(status_code=422, detail=message)
     return project_service.update_project(
         db,
         project_id,
-        payload.model_dump(exclude_unset=True),
+        changes,
         operator=actor_label(auth.admin),
         actor_id=auth.admin.id,
         actor_role=auth.admin.role,

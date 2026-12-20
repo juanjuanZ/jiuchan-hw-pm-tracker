@@ -594,6 +594,65 @@ def test_patch_missing_project_404(ready_client):
     assert resp.json() == {"detail": "project_not_found"}
 
 
+def test_patch_plan_finish_before_start_422_specific_message(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-PR1",
+        plan_start_date=date(2026, 12, 20),
+        plan_finish_date=date(2026, 12, 25),
+    )
+    before = ready_client.get(f"/api/projects/{project_id}").json()
+    expected = "计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）"
+
+    both = ready_client.patch(
+        f"/api/projects/{project_id}",
+        json={"plan_start_date": "2026-12-20", "plan_finish_date": "2026-12-18"},
+    )
+    assert both.status_code == 422
+    assert any(expected in str(item.get("msg", "")) for item in both.json()["detail"])
+
+    only_finish = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_finish_date": "2026-12-18"}
+    )
+    assert only_finish.status_code == 422
+    assert only_finish.json() == {"detail": expected}
+
+    only_start = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": "2026-12-26"}
+    )
+    assert only_start.status_code == 422
+    assert only_start.json() == {
+        "detail": "计划完成日不能早于计划开始日（当前：开始 2026-12-26、完成 2026-12-25）"
+    }
+    assert ready_client.get(f"/api/projects/{project_id}").json() == before
+
+
+def test_patch_plan_dates_equal_clear_and_ordered_allowed(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="DEMO-PR2",
+        plan_start_date=date(2026, 12, 20),
+        plan_finish_date=date(2026, 12, 25),
+    )
+    equal = ready_client.patch(
+        f"/api/projects/{project_id}",
+        json={"plan_start_date": "2026-12-20", "plan_finish_date": "2026-12-20"},
+    )
+    assert equal.status_code == 200, equal.text
+    assert equal.json()["project"]["plan_finish_date"] == "2026-12-20"
+
+    cleared_start = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_start_date": None}
+    )
+    assert cleared_start.status_code == 200, cleared_start.text
+    assert cleared_start.json()["project"]["plan_start_date"] is None
+    assert cleared_start.json()["project"]["plan_finish_date"] == "2026-12-20"
+
+    earlier_finish = ready_client.patch(
+        f"/api/projects/{project_id}", json={"plan_finish_date": "2026-12-01"}
+    )
+    assert earlier_finish.status_code == 200, earlier_finish.text
+    assert earlier_finish.json()["project"]["plan_finish_date"] == "2026-12-01"
+
+
 def _node_by_no(client, project_id, node_no):
     detail = client.get(f"/api/projects/{project_id}").json()
     return next(node for node in detail["nodes"] if node["node_no"] == node_no)
