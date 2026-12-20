@@ -6,10 +6,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    desc,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -141,3 +143,108 @@ class AccountLog(Base):
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     detail: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class NodeChangeLog(Base):
+    __tablename__ = "node_change_logs"
+    __table_args__ = (
+        CheckConstraint("source IN ('手动','导入')", name="ck_node_change_logs_source"),
+        Index(
+            "ix_node_change_logs_project_created",
+            "project_id",
+            desc("created_at"),
+            desc("id"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    node_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    field: Mapped[str] = mapped_column(String(32), nullable=False)
+    old_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    new_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    operator: Mapped[str] = mapped_column(String(128), nullable=False)
+    operator_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("admin.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class OverdueSnapshot(Base):
+    __tablename__ = "overdue_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_date", "node_id", name="uq_overdue_snapshots_snapshot_node"
+        ),
+        Index("ix_overdue_snapshots_plan_date", "plan_finish_date", "snapshot_date"),
+        Index("ix_overdue_snapshots_project", "project_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("project_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    node_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    node_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phase: Mapped[str] = mapped_column(String(16), nullable=False)
+    owner_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    plan_finish_date: Mapped[date] = mapped_column(Date, nullable=False)
+    overdue_days: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class OverdueBackfill(Base):
+    __tablename__ = "overdue_backfills"
+    __table_args__ = (
+        UniqueConstraint(
+            "node_id", "plan_finish_date", name="uq_overdue_backfills_node_plan"
+        ),
+        Index("ix_overdue_backfills_plan_date", "plan_finish_date"),
+        Index("ix_overdue_backfills_project", "project_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("project_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    node_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    node_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phase: Mapped[str] = mapped_column(String(16), nullable=False)
+    owner_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_finish_date: Mapped[date] = mapped_column(Date, nullable=False)
+    actual_finish_date: Mapped[date] = mapped_column(Date, nullable=False)
+    overdue_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class OverdueSnapshotRun(Base):
+    __tablename__ = "overdue_snapshot_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_date", name="uq_overdue_snapshot_runs_snapshot_date"
+        ),
+        CheckConstraint(
+            "state IN ('ok','no_snapshot')", name="ck_overdue_snapshot_runs_state"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    node_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

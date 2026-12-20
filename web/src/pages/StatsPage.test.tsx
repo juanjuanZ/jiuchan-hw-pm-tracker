@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listProjects } from '../api/client';
-import { stageLabel, statusLabel } from '../api/types';
+import { stageLabel, statusLabel, type OverdueHistoryItem } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
 import StatsPage, {
@@ -11,11 +11,13 @@ import StatsPage, {
   StatsContent,
   TrendChart,
   loadStatsData,
+  loadStatsPageData,
   type StatsContentProps,
 } from './StatsPage';
 import {
   CLEARED_STATS_FILTERS,
   DEFAULT_STATS_FILTERS,
+  OVERDUE_HISTORY_CAVEAT,
   STATS_CAVEAT,
   collectNodeDetails,
   comparisonRanges,
@@ -26,6 +28,7 @@ import {
   computeOverdueNodes,
   computeProjectProgress,
   computeTrend,
+  countEverOverdue,
   diffLabel,
   drillProjects,
   filteredProjects,
@@ -60,7 +63,7 @@ import {
   toCsv,
   trendTable,
 } from './stats/export';
-import { FIXED_TODAY, makeStatsProjects } from './stats/fixtures';
+import { FIXED_TODAY, makeOverdueHistory, makeStatsProjects } from './stats/fixtures';
 
 function section(html: string, label: string): string {
   const re = new RegExp(
@@ -798,6 +801,7 @@ describe('S6 trend block', () => {
       ['doneProjects', 1, 0, 1, '▲'],
       ['doneNodes', 3, 0, 3, '▲'],
       ['dueNodes', 9, 0, 9, '▲'],
+      ['everOverdue', 0, 0, 0, '—'],
     ]);
     expect(diffLabel(3)).toBe('▲ +3');
     expect(diffLabel(-2)).toBe('▼ -2');
@@ -842,6 +846,7 @@ describe('S6 trend block', () => {
       ['doneProjects', 0, 1, -1],
       ['doneNodes', 1, 2, -1],
       ['dueNodes', 6, 3, 3],
+      ['everOverdue', 0, 0, 0],
     ]);
     expect(month.currentLabel).toBe('本月');
     expect(month.previousLabel).toBe('上月');
@@ -855,6 +860,7 @@ describe('S6 trend block', () => {
       ['doneProjects', 1, 0],
       ['doneNodes', 3, 0],
       ['dueNodes', 9, 0],
+      ['everOverdue', 0, 0],
     ]);
     const all = computeTrend(
       data,
@@ -866,6 +872,7 @@ describe('S6 trend block', () => {
       ['doneProjects', 1, null, null],
       ['doneNodes', 3, null, null],
       ['dueNodes', 9, null, null],
+      ['everOverdue', 0, null, null],
     ]);
     const custom = computeTrend(
       data,
@@ -895,6 +902,7 @@ describe('S6 trend block', () => {
       ['doneProjects', 1],
       ['doneNodes', 2],
       ['dueNodes', 3],
+      ['everOverdue', 0],
     ]);
     const status = computeTrend(
       data,
@@ -973,7 +981,14 @@ describe('S7 export generation', () => {
     expect(laggingTable(computeLaggingProjects(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)).rows).toHaveLength(2);
     const trend = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
     const trendData = trendTable(trend);
-    expect(trendData.headers).toEqual(['周期', '新增项目', '完成项目', '完成节点', '到期节点']);
+    expect(trendData.headers).toEqual([
+      '周期',
+      '新增项目',
+      '完成项目',
+      '完成节点',
+      '到期节点',
+      '当期曾有逾期节点数',
+    ]);
     expect(trendData.rows).toHaveLength(6);
   });
 
@@ -1136,6 +1151,43 @@ describe('S8 read-only data loading', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
+  it('loads projects and overdue history once each without fetch', async () => {
+    const data = makeStatsProjects();
+    const history = makeOverdueHistory();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const list = vi.fn(async (_filters: Record<string, never>) => ({
+      items: data.map((p) => p.row),
+    }));
+    const get = vi.fn(async (id: number) => {
+      const found = data.find((p) => p.row.id === id)!;
+      return { project: found.row, nodes: found.nodes, status_logs: [] };
+    });
+    const historyFn = vi.fn(async () => history);
+    const loaded = await loadStatsPageData(
+      list as unknown as typeof listProjects,
+      get as unknown as Parameters<typeof loadStatsPageData>[1],
+      historyFn,
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(5);
+    expect(historyFn).toHaveBeenCalledTimes(1);
+    expect(loaded.rows.map((p) => p.row.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(loaded.overdueHistory).toEqual(history);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const failing = vi.fn(async () => {
+      throw new Error('history boom');
+    });
+    await expect(
+      loadStatsPageData(
+        list as unknown as typeof listProjects,
+        get as unknown as Parameters<typeof loadStatsPageData>[1],
+        failing,
+      ),
+    ).rejects.toThrow('history boom');
+  });
+
   it('maps auth and generic load errors to friendly text', () => {
     expect(statsErrorMessage({ status: 401 })).toBe('登录已失效，请重新登录');
     expect(statsErrorMessage(new Error('boom'))).toBe('加载失败，请重试');
@@ -1233,7 +1285,7 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(trend).toContain('<rect');
     expect(trend).toContain('2026 年 12 月');
     expect(trend).not.toContain('2026 年 1 月');
-    expect((trend.match(/class="stats-bar-rect/g) ?? []).length).toBe(24);
+    expect((trend.match(/class="stats-bar-rect/g) ?? []).length).toBe(30);
   });
 
   it('renders filtered data synchronously across all four blocks', () => {
@@ -1414,12 +1466,15 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     const chart = renderToStaticMarkup(<TrendChart points={trend.points} />);
     expect(chart).toContain('role="img"');
     expect(chart).toContain('aria-label="趋势柱状图"');
-    expect((chart.match(/<rect/g) ?? []).length).toBe(24);
+    expect((chart.match(/<rect/g) ?? []).length).toBe(30);
     expect(chart).toContain('stats-bar-rect tc-new');
     expect(chart).toContain('stats-bar-rect tc-due');
+    expect(chart).toContain('stats-bar-rect tc-ovd');
+    expect(chart).toContain('当期曾有逾期节点数');
     expect(chart).toContain('2026 年 12 月 新增项目：1');
     expect(chart).toContain('>12 月</text>');
     expect(chart).toContain('>7 月</text>');
+    expect(chart).toContain('2026 年 12 月 当期曾有逾期节点数：0');
   });
 });
 
@@ -1663,5 +1718,179 @@ describe('E2/E5/E6 stats block collapse behavior', () => {
       Array.from(new Uint8Array(await openXlsx.blob.arrayBuffer())),
     );
     expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('v0.13.0 overdue history trend metric', () => {
+  const bounds = { start: '2026-11-01', end: '2026-11-30' };
+  const item = (over: Partial<OverdueHistoryItem> = {}): OverdueHistoryItem => ({
+    node_id: 1,
+    project_id: 1,
+    start_date: '2026-11-10',
+    end_date: '2026-11-12',
+    source: 'snapshot',
+    ...over,
+  });
+
+  it('countEverOverdue uses closed-interval intersection and dedupes by node_id', () => {
+    const ids = new Set([1]);
+    expect(
+      countEverOverdue([item({ start_date: '2026-11-30', end_date: '2026-12-02' })], bounds, ids),
+    ).toBe(1);
+    expect(
+      countEverOverdue([item({ start_date: '2026-10-30', end_date: '2026-11-01' })], bounds, ids),
+    ).toBe(1);
+    expect(
+      countEverOverdue([item({ start_date: '2026-10-30', end_date: '2026-10-31' })], bounds, ids),
+    ).toBe(0);
+    expect(
+      countEverOverdue([item({ start_date: '2026-12-01', end_date: '2026-12-02' })], bounds, ids),
+    ).toBe(0);
+    expect(
+      countEverOverdue(
+        [
+          item({ node_id: 1, source: 'snapshot', start_date: '2026-11-01', end_date: '2026-11-05' }),
+          item({ node_id: 1, source: 'backfill', start_date: '2026-11-04', end_date: '2026-11-08' }),
+          item({ node_id: 1, source: 'snapshot', start_date: '2026-11-20', end_date: '2026-11-22' }),
+          item({ node_id: 2 }),
+          item({ node_id: 3, project_id: 2 }),
+        ],
+        bounds,
+        ids,
+      ),
+    ).toBe(2);
+    expect(countEverOverdue([item(), item({ node_id: 2, project_id: 2 })], null, new Set([1, 2]))).toBe(2);
+    expect(countEverOverdue([item(), item({ node_id: 2, project_id: 2 })], null, ids)).toBe(1);
+    expect(countEverOverdue([item({ project_id: 2 })], bounds, ids)).toBe(0);
+    expect(countEverOverdue([], bounds, ids)).toBe(0);
+  });
+
+  it('computeTrend adds everOverdue per point and comparison without changing existing metrics', () => {
+    const data = makeStatsProjects();
+    const history = makeOverdueHistory().items;
+    const month = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'month', 6, history);
+    expect(month.points.map((p) => [p.key, p.everOverdue])).toEqual([
+      ['2026-07', 0],
+      ['2026-08', 0],
+      ['2026-09', 0],
+      ['2026-10', 1],
+      ['2026-11', 2],
+      ['2026-12', 2],
+    ]);
+    const plain = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'month', 6);
+    expect(
+      month.points.map((p) => [p.newProjects, p.doneProjects, p.doneNodes, p.dueNodes]),
+    ).toEqual(
+      plain.points.map((p) => [p.newProjects, p.doneProjects, p.doneNodes, p.dueNodes]),
+    );
+    expect(plain.points.every((p) => p.everOverdue === 0)).toBe(true);
+    expect(
+      plain.comparison.map((c) => [c.metric, c.current, c.previous, c.diff, c.arrow]),
+    ).toEqual([
+      ['newProjects', 4, 1, 3, '▲'],
+      ['doneProjects', 1, 0, 1, '▲'],
+      ['doneNodes', 3, 0, 3, '▲'],
+      ['dueNodes', 9, 0, 9, '▲'],
+      ['everOverdue', 0, 0, 0, '—'],
+    ]);
+
+    const quarter = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY, 'quarter', 6, history);
+    expect(quarter.points.map((p) => [p.key, p.everOverdue])).toEqual([
+      ['2025-Q3', 0],
+      ['2025-Q4', 0],
+      ['2026-Q1', 0],
+      ['2026-Q2', 0],
+      ['2026-Q3', 0],
+      ['2026-Q4', 4],
+    ]);
+
+    const evercmp = (range: (typeof CLEARED_STATS_FILTERS)['range']) =>
+      computeTrend(
+        data,
+        { ...DEFAULT_STATS_FILTERS, range },
+        FIXED_TODAY,
+        'month',
+        6,
+        history,
+      ).comparison.find((c) => c.metric === 'everOverdue')!;
+    expect(evercmp('month')).toMatchObject({
+      label: '当期曾有逾期节点数',
+      current: 2,
+      previous: 2,
+      diff: 0,
+      arrow: '—',
+    });
+    expect(evercmp('quarter')).toMatchObject({ current: 4, previous: 0, diff: 4, arrow: '▲' });
+    expect(evercmp('year')).toMatchObject({ current: 4, previous: 0, diff: 4, arrow: '▲' });
+    expect(evercmp('all')).toMatchObject({ current: 4, previous: null, diff: null, arrow: '—' });
+  });
+
+  it('computeTrend scopes everOverdue to projects matched by project-level filters', () => {
+    const data = makeStatsProjects();
+    const history = makeOverdueHistory().items;
+    const ever = (filters: Partial<typeof DEFAULT_STATS_FILTERS>) =>
+      computeTrend(
+        data,
+        { ...DEFAULT_STATS_FILTERS, ...filters },
+        FIXED_TODAY,
+        'month',
+        6,
+        history,
+      ).comparison.find((c) => c.metric === 'everOverdue')!.current;
+    expect(ever({ projectId: 1 })).toBe(2);
+    expect(ever({ status: '已完成' })).toBe(1);
+    // owner 李工 matches projects 1, 2, 3 via projectMatchesFilters (project-level backtrace)
+    expect(ever({ owner: '李工' })).toBe(4);
+    // role 结构 matches projects 1 (node #2) and 2
+    expect(ever({ role: '结构' })).toBe(3);
+  });
+
+  it('exports the new trend column last', () => {
+    const data = makeStatsProjects();
+    const trend = computeTrend(
+      data,
+      DEFAULT_STATS_FILTERS,
+      FIXED_TODAY,
+      'month',
+      6,
+      makeOverdueHistory().items,
+    );
+    const table = trendTable(trend);
+    expect(table.headers[5]).toBe('当期曾有逾期节点数');
+    expect(table.rows[5]).toEqual(['2026 年 12 月', 1, 0, 1, 6, 2]);
+  });
+
+  it('renders new compare card, table column, chart series and caveat in StatsContent', () => {
+    const data = makeStatsProjects();
+    const history = makeOverdueHistory();
+    const html = renderToStaticMarkup(
+      <StatsContent
+        data={data}
+        today={FIXED_TODAY}
+        overdueHistory={history}
+      />,
+    );
+    const trend = section(html, '趋势');
+    expect((trend.match(/class="stats-compare-card"/g) ?? []).length).toBe(5);
+    expect(trend).toContain('当期曾有逾期节点数');
+    expect(trend).toContain('本期 4 · 上期 0');
+    expect(trend).toContain('<th class="num">当期曾有逾期节点数</th>');
+    expect(trend).toContain(
+      '<tr><td>2026 年 12 月</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">6</td><td class="num">2</td></tr>',
+    );
+    expect(trend).toContain(
+      '口径：当期曾有逾期节点数＝周期内任一天有逾期记录的节点去重计数（同一节点同周期跨快照/回填只计 1，不做天次），按当前项目级筛选范围回溯；历史逾期自 v0.13.0 起完整记录；更早仅回填已完成曾逾期',
+    );
+    expect(trend).toContain(STATS_CAVEAT);
+    expect(trend).toContain('当期曾有逾期节点数：2');
+
+    const fallback = renderToStaticMarkup(
+      <StatsContent data={data} today={FIXED_TODAY} />,
+    );
+    const fallbackTrend = section(fallback, '趋势');
+    expect(fallbackTrend).toContain('按当前项目级筛选范围回溯；');
+    expect(fallbackTrend).toContain(OVERDUE_HISTORY_CAVEAT);
+    expect(fallbackTrend).toContain('<td class="num">0</td>');
+    expect(fallbackTrend).toContain(STATS_CAVEAT);
   });
 });

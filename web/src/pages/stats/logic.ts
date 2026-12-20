@@ -1,6 +1,7 @@
 import type {
   CurrentStage,
   NodeStatus,
+  OverdueHistoryItem,
   ProjectNode,
   ProjectRow,
   ProjectStatus,
@@ -42,7 +43,12 @@ export const TREND_MODES = ['month', 'quarter'] as const;
 export type TrendMode = (typeof TREND_MODES)[number];
 export const TREND_SPANS = [6, 12] as const;
 export type TrendSpan = (typeof TREND_SPANS)[number];
-export type TrendMetric = 'newProjects' | 'doneProjects' | 'doneNodes' | 'dueNodes';
+export type TrendMetric =
+  | 'newProjects'
+  | 'doneProjects'
+  | 'doneNodes'
+  | 'dueNodes'
+  | 'everOverdue';
 
 export const RISK_SORTS = ['overdue', 'owner', 'role', 'project'] as const;
 export type RiskSort = (typeof RISK_SORTS)[number];
@@ -55,6 +61,9 @@ export const RISK_SORT_LABELS: Record<RiskSort, string> = {
 
 export const STATS_CAVEAT =
   '口径限制：历史超期无留痕不还原，超期看「风险与卡点」当前快照；未填实际完成日的已完成节点不计入完成趋势。';
+
+export const OVERDUE_HISTORY_CAVEAT =
+  '历史逾期自 v0.13.0 起完整记录；更早仅回填已完成曾逾期';
 
 export type StatsFilters = {
   range: StatsRange;
@@ -777,6 +786,7 @@ export type TrendPoint = {
   doneProjects: number;
   doneNodes: number;
   dueNodes: number;
+  everOverdue: number;
 };
 
 export type TrendComparisonItem = {
@@ -801,6 +811,7 @@ export const TREND_METRIC_LABELS: Record<TrendMetric, string> = {
   doneProjects: '完成项目',
   doneNodes: '完成节点',
   dueNodes: '到期节点',
+  everOverdue: '当期曾有逾期节点数',
 };
 
 function countNewProjects(rows: ProjectRow[], bounds: DateBounds): number {
@@ -832,16 +843,35 @@ function countDueNodes(details: NodeDetail[], bounds: DateBounds): number {
   ).length;
 }
 
+export function countEverOverdue(
+  items: OverdueHistoryItem[],
+  bounds: DateBounds,
+  projectIds: Set<number>,
+): number {
+  const hit = new Set<number>();
+  for (const item of items) {
+    if (!projectIds.has(item.project_id)) continue;
+    const start = dateKey(item.start_date);
+    const end = dateKey(item.end_date);
+    if (!start || !end) continue;
+    if (bounds && !(start <= bounds.end && end >= bounds.start)) continue;
+    hit.add(item.node_id);
+  }
+  return hit.size;
+}
+
 export function computeTrend(
   projects: StatsProject[],
   filters: StatsFilters,
   today: string,
   mode: TrendMode = 'month',
   span: TrendSpan = 6,
+  overdueHistory: OverdueHistoryItem[] = [],
 ): TrendStats {
   const matched = filteredProjects(projects, filters);
   const rows = matched.map((p) => p.row);
   const details = collectNodeDetails(matched, filters, today);
+  const projectIds = new Set(matched.map((p) => p.row.id));
   const points = recentPeriods(today, mode, span).map((p) => {
     const bounds = { start: p.start, end: p.end };
     return {
@@ -850,6 +880,7 @@ export function computeTrend(
       doneProjects: countDoneProjects(rows, bounds),
       doneNodes: countDoneNodes(details, bounds),
       dueNodes: countDueNodes(details, bounds),
+      everOverdue: countEverOverdue(overdueHistory, bounds, projectIds),
     };
   });
   const ranges = comparisonRanges(filters.range, today, filters.customStart, filters.customEnd);
@@ -858,6 +889,7 @@ export function computeTrend(
     doneProjects: (b) => countDoneProjects(rows, b),
     doneNodes: (b) => countDoneNodes(details, b),
     dueNodes: (b) => countDueNodes(details, b),
+    everOverdue: (b) => countEverOverdue(overdueHistory, b, projectIds),
   };
   const comparison = (
     Object.keys(counters) as TrendMetric[]
@@ -958,6 +990,7 @@ export const TREND_SERIES: TrendMetricSeries[] = [
   { key: 'doneProjects', label: '完成项目', className: 'tc-done-p' },
   { key: 'doneNodes', label: '完成节点', className: 'tc-done-n' },
   { key: 'dueNodes', label: '到期节点', className: 'tc-due' },
+  { key: 'everOverdue', label: '当期曾有逾期节点数', className: 'tc-ovd' },
 ];
 
 export function trendMax(points: TrendPoint[]): number {

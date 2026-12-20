@@ -1,5 +1,6 @@
 import argparse
 import sys
+from datetime import date as date_type
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -11,6 +12,7 @@ from app.auth import ADMIN_USERNAME, create_admin, reset_admin_password
 from app.config import Settings
 from app.db import create_engine_for
 from app.models import Admin
+from app.services import overdue as overdue_service
 
 UNINITIALIZED_MSG = "数据库未初始化，请先执行：python -m alembic upgrade head"
 
@@ -53,11 +55,47 @@ def _cmd_reset_password(db: Session) -> int:
     return 0
 
 
+def _cmd_snapshot_overdue(db: Session, raw_date: str | None) -> int:
+    if raw_date is None:
+        target = None
+    else:
+        try:
+            target = date_type.fromisoformat(raw_date)
+        except ValueError:
+            print(f"日期格式无效，应为 YYYY-MM-DD：{raw_date}", file=sys.stderr)
+            return 1
+    try:
+        result = overdue_service.run_snapshot(db, target)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if result["skipped"]:
+        print(
+            f"{result['date']} 已存在快照（{result['state']}），跳过"
+        )
+        return 0
+    for missed in result["missed_dates"]:
+        print(f"补跑 {missed['date']}：{missed['state']}")
+    print(f"已生成逾期快照 {result['date']}：{result['node_count']} 条")
+    return 0
+
+
+def _cmd_backfill_overdue(db: Session) -> int:
+    result = overdue_service.run_backfill(db)
+    print(f"已回填曾逾期记录：{result['inserted']} 条")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init-admin", help="创建 admin 账号并打印一次性初始口令")
     sub.add_parser("reset-password", help="重置 admin 口令并吊销现有会话")
+    snapshot = sub.add_parser(
+        "snapshot-overdue", help="生成每日逾期快照（默认当天，可补跑指定日期）"
+    )
+    snapshot.add_argument("--date", dest="date", help="YYYY-MM-DD，默认今天（Asia/Shanghai）")
+    sub.add_parser("backfill-overdue-history", help="回填历史已完成且曾逾期节点")
     args = parser.parse_args(argv)
 
     try:
@@ -72,7 +110,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "init-admin":
             return _cmd_init_admin(db)
-        return _cmd_reset_password(db)
+        if args.command == "reset-password":
+            return _cmd_reset_password(db)
+        if args.command == "snapshot-overdue":
+            return _cmd_snapshot_overdue(db, args.date)
+        return _cmd_backfill_overdue(db)
     except OperationalError:
         print(UNINITIALIZED_MSG, file=sys.stderr)
         return 1

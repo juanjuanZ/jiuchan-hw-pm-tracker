@@ -8,9 +8,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Admin, Project, ProjectNode, StatusLog
+from app.models import (
+    Admin,
+    NodeChangeLog,
+    OverdueBackfill,
+    OverdueSnapshot,
+    Project,
+    ProjectNode,
+    StatusLog,
+)
 from app.nodes import NODE_TEMPLATE
 from app.services import metrics
+from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
 
 PHASE_BY_NODE_NO = {template.node_no: template.phase for template in NODE_TEMPLATE}
@@ -258,10 +267,24 @@ def update_node(
         final["node_progress"] = 100
     elif final["status"] == "不适用":
         final["node_progress"] = None
+    before = snapshot_node(node)
     for field, value in final.items():
         setattr(node, field, value)
     if updated_by is not None:
         node.updated_by = updated_by
+    now = now or utcnow()
+    record_node_changes(
+        db,
+        project,
+        node.node_no,
+        node.name,
+        before,
+        final,
+        operator=updated_by or "系统",
+        operator_account_id=actor_id,
+        source="手动",
+        now=now,
+    )
     try:
         db.commit()
     except Exception:
@@ -358,6 +381,8 @@ def create_project(
     data: dict[str, Any],
     *,
     explicit_fields: set[str] | None = None,
+    operator: str | None = None,
+    operator_account_id: int | None = None,
     now: datetime | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
@@ -415,6 +440,18 @@ def create_project(
                     node_progress=None,
                 )
             )
+            record_node_changes(
+                db,
+                project,
+                template.node_no,
+                template.name,
+                {},
+                {"status": "未开始", "owner_role": template.role},
+                operator=operator or "系统",
+                operator_account_id=operator_account_id,
+                source="手动",
+                now=now,
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -431,6 +468,9 @@ def _delete_projects(db: Session, projects: list[Project]) -> dict[str, int]:
         select(func.count()).select_from(ProjectNode).where(ProjectNode.project_id.in_(ids))
     )
     try:
+        db.execute(delete(NodeChangeLog).where(NodeChangeLog.project_id.in_(ids)))
+        db.execute(delete(OverdueSnapshot).where(OverdueSnapshot.project_id.in_(ids)))
+        db.execute(delete(OverdueBackfill).where(OverdueBackfill.project_id.in_(ids)))
         db.execute(delete(StatusLog).where(StatusLog.project_id.in_(ids)))
         db.execute(delete(ProjectNode).where(ProjectNode.project_id.in_(ids)))
         db.execute(delete(Project).where(Project.id.in_(ids)))

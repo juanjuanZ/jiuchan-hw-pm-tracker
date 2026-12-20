@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Project, ProjectNode
 from app.services import metrics
+from app.services import overdue as overdue_service
 
 DUE_SOON_DAYS = 6
 
@@ -150,6 +151,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
         else None
     )
     focus_projects = sum(1 for item in project_items if item["risk"])
+    overdue_history, history_complete_since = overdue_service.overview_history(db, today)
 
     return {
         "today": today.isoformat(),
@@ -167,4 +169,6 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
         "calendar": calendar,
         "week_due": week_due,
         "projects": project_items,
+        "overdue_history": overdue_history,
+        "history_complete_since": history_complete_since,
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { getProject, listProjects } from '../api/client';
-import type { NodeStatus, ProjectRow } from '../api/types';
+import { getOverdueHistory, getProject, listProjects } from '../api/client';
+import type { NodeStatus, OverdueHistoryResponse, ProjectRow } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
@@ -10,6 +10,7 @@ import {
   CLEARED_STATS_FILTERS,
   CURRENT_STAGES,
   DEFAULT_STATS_FILTERS,
+  OVERDUE_HISTORY_CAVEAT,
   PROJECT_STATUSES,
   RISK_SORTS,
   RISK_SORT_LABELS,
@@ -78,6 +79,15 @@ export async function loadStatsData(
       return { row, nodes: detail.nodes };
     }),
   );
+}
+
+export async function loadStatsPageData(
+  list: typeof listProjects = listProjects,
+  get: typeof getProject = getProject,
+  history: () => Promise<OverdueHistoryResponse> = getOverdueHistory,
+): Promise<{ rows: StatsProject[]; overdueHistory: OverdueHistoryResponse }> {
+  const [rows, overdueHistory] = await Promise.all([loadStatsData(list, get), history()]);
+  return { rows, overdueHistory };
 }
 
 const NODE_BADGE_CLASS: Record<NodeStatus, string> = {
@@ -374,9 +384,9 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
   const plotH = H - padT - padB;
   const max = trendMax(points);
   const groupW = plotW / Math.max(1, points.length);
-  const barW = Math.min(10, Math.max(2, (groupW - 10) / 4));
+  const barW = Math.min(10, Math.max(2, (groupW - 10) / TREND_SERIES.length));
   const gap = 2;
-  const clusterW = barW * 4 + gap * 3;
+  const clusterW = barW * TREND_SERIES.length + gap * (TREND_SERIES.length - 1);
   return (
     <div className="stats-chart-wrap">
       <div className="stats-legend">
@@ -453,6 +463,7 @@ export type StatsContentProps = {
   initialTrendMode?: TrendMode;
   initialTrendSpan?: TrendSpan;
   initialDrill?: StatsDrillState | null;
+  overdueHistory?: OverdueHistoryResponse;
   onOpenProject?: (projectId: number) => void;
 };
 
@@ -465,6 +476,7 @@ export function StatsContent({
   initialTrendMode = 'month',
   initialTrendSpan = 6,
   initialDrill = null,
+  overdueHistory = { items: [], complete_since: '', caveat: OVERDUE_HISTORY_CAVEAT },
   onOpenProject,
 }: StatsContentProps) {
   const [filters, setFilters] = useState<StatsFilters>(() => ({
@@ -484,7 +496,7 @@ export function StatsContent({
   const overdue = computeOverdueNodes(data, filters, today, riskSort);
   const dueSoon = computeDueSoonNodes(data, filters, today);
   const lagging = computeLaggingProjects(data, filters, today);
-  const trend = computeTrend(data, filters, today, trendMode, trendSpan);
+  const trend = computeTrend(data, filters, today, trendMode, trendSpan, overdueHistory.items);
   const ownerOpts = ownerOptions(data);
   const roleOpts = roleOptions(data);
   const projectOpts = projectOptions(data);
@@ -1306,6 +1318,9 @@ export function StatsContent({
           <p className="stats-note">
             口径：按各日期字段（created_at／actual_finish_date／actual_date／plan_date）分周期统计；不适用节点不计，未填实际完成日不计完成。
           </p>
+          <p className="stats-note">
+            口径：当期曾有逾期节点数＝周期内任一天有逾期记录的节点去重计数（同一节点同周期跨快照/回填只计 1，不做天次），按当前项目级筛选范围回溯；{overdueHistory.caveat || OVERDUE_HISTORY_CAVEAT}
+          </p>
           <div className="stats-toolbar">
             <div className="stats-toggle" role="group" aria-label="趋势周期">
               <button
@@ -1379,6 +1394,7 @@ export function StatsContent({
                       <th className="num">完成项目</th>
                       <th className="num">完成节点</th>
                       <th className="num">到期节点</th>
+                      <th className="num">当期曾有逾期节点数</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1389,6 +1405,7 @@ export function StatsContent({
                         <td className="num">{p.doneProjects}</td>
                         <td className="num">{p.doneNodes}</td>
                         <td className="num">{p.dueNodes}</td>
+                        <td className="num">{p.everOverdue}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1418,6 +1435,7 @@ export default function StatsPage({
 }) {
   const [today] = useState(() => todayShanghai());
   const [data, setData] = useState<StatsProject[] | null>(null);
+  const [overdueHistory, setOverdueHistory] = useState<OverdueHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -1426,10 +1444,11 @@ export default function StatsPage({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    loadStatsData()
-      .then((rows) => {
+    loadStatsPageData()
+      .then(({ rows, overdueHistory }) => {
         if (cancelled) return;
         setData(rows);
+        setOverdueHistory(overdueHistory);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -1473,6 +1492,7 @@ export default function StatsPage({
         <StatsContent
           data={data ?? []}
           today={today}
+          overdueHistory={overdueHistory ?? undefined}
           onOpenProject={onOpenProject}
         />
       )}

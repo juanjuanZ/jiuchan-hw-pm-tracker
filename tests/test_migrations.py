@@ -8,7 +8,17 @@ from app.db import create_engine_for
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-EXPECTED_TABLES = {"admin", "projects", "project_nodes", "status_logs", "sessions"}
+EXPECTED_TABLES = {
+    "admin",
+    "projects",
+    "project_nodes",
+    "status_logs",
+    "sessions",
+    "node_change_logs",
+    "overdue_snapshots",
+    "overdue_backfills",
+    "overdue_snapshot_runs",
+}
 
 
 def _run_alembic(db_path, *args):
@@ -301,5 +311,71 @@ def test_project_owner_role_migration_upgrade_and_downgrade(tmp_path):
         assert conn.execute(
             "SELECT owner_role FROM projects WHERE id = 1"
         ).fetchone() == ("产品经理",)
+    finally:
+        conn.close()
+
+
+def test_overdue_history_migration_upgrade_downgrade_preserves_rows(tmp_path):
+    db_path = tmp_path / "overdue_history.db"
+    base = _run_alembic(db_path, "upgrade", "0007_accounts_roles")
+    assert base.returncode == 0, base.stderr
+    assert not (
+        {
+            "node_change_logs",
+            "overdue_snapshots",
+            "overdue_backfills",
+            "overdue_snapshot_runs",
+        }
+        & _tables(db_path)
+    )
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, status, "
+            "created_at, updated_at) VALUES (1, 'OLD-1', 'M-1', '旧项目', '—', "
+            "'进行中', '2026-12-17 00:00:00', '2026-12-17 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (project_id, node_no, name, status)"
+            " VALUES (1, 1, '产品立项', '未开始')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert EXPECTED_TABLES <= _tables(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT project_no, name FROM projects WHERE id = 1"
+        ).fetchone() == ("OLD-1", "旧项目")
+        assert conn.execute(
+            "SELECT node_no, name, status FROM project_nodes"
+        ).fetchall() == [(1, "产品立项", "未开始")]
+    finally:
+        conn.close()
+
+    down = _run_alembic(db_path, "downgrade", "0007_accounts_roles")
+    assert down.returncode == 0, down.stderr
+    assert not (
+        {
+            "node_change_logs",
+            "overdue_snapshots",
+            "overdue_backfills",
+            "overdue_snapshot_runs",
+        }
+        & _tables(db_path)
+    )
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT project_no, name FROM projects WHERE id = 1"
+        ).fetchone() == ("OLD-1", "旧项目")
+        assert conn.execute(
+            "SELECT node_no, name, status FROM project_nodes"
+        ).fetchall() == [(1, "产品立项", "未开始")]
     finally:
         conn.close()

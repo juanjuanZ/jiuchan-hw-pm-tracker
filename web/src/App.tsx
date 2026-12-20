@@ -30,7 +30,7 @@ import StatsPage from './pages/StatsPage';
 export type View =
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats'; focusNodeNo?: number }
   | { name: 'gantt' }
   | { name: 'stats' }
   | { name: 'accounts' };
@@ -75,7 +75,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.12.2';
+export const APP_VERSION = '0.13.0';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };
@@ -182,6 +182,22 @@ export function detailBackView(view: View): View {
   if (view.name === 'detail' && view.from === 'gantt') return { name: 'gantt' };
   if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
   return { name: 'list' };
+}
+
+export function detailView(
+  projectId: number,
+  from?: 'gantt' | 'home' | 'stats',
+  nodeNo?: number,
+): View {
+  const base: View =
+    from === 'stats'
+      ? { name: 'detail', projectId, from: 'stats' }
+      : from === 'gantt'
+        ? { name: 'detail', projectId, from: 'gantt' }
+        : from === 'home'
+          ? { name: 'detail', projectId, from: 'home' }
+          : { name: 'detail', projectId };
+  return nodeNo != null ? { ...base, focusNodeNo: nodeNo } : base;
 }
 
 function NavIcon({ name }: { name: NavName }) {
@@ -514,7 +530,7 @@ export function ShellView({
   onNavigate: (name: NavName) => void;
   onOpenCreate: (tab: CreateTab) => void;
   onCloseCreate: () => void;
-  onOpenProject: (projectId: number, from?: 'gantt' | 'home' | 'stats') => void;
+  onOpenProject: (projectId: number, from?: 'gantt' | 'home' | 'stats', nodeNo?: number) => void;
   onBack: () => void;
   onLogout: () => void;
   onReplayTour?: () => void;
@@ -715,7 +731,9 @@ export function ShellView({
         <main className="content">
           {view.name === 'home' && (
             <HomePage
-              onOpenProject={(projectId) => onOpenProject(projectId, 'home')}
+              onOpenProject={(projectId: number, nodeNo?: number) =>
+                onOpenProject(projectId, 'home', nodeNo)
+              }
               onViewAll={() => onNavigate('list')}
               refreshKey={dataRefresh}
             />
@@ -734,6 +752,7 @@ export function ShellView({
           {view.name === 'detail' && (
             <ProjectDetailPage
               projectId={view.projectId}
+              focusNodeNo={view.focusNodeNo}
               onBack={onBack}
               onChanged={bumpData}
               user={user}
@@ -1071,16 +1090,8 @@ export default function App() {
             setCreateOpen(true);
           }}
           onCloseCreate={() => setCreateOpen(false)}
-          onOpenProject={(projectId, from) =>
-            setView(
-              from === 'stats'
-                ? { name: 'detail', projectId, from: 'stats' }
-                : from === 'gantt'
-                  ? { name: 'detail', projectId, from: 'gantt' }
-                  : from === 'home'
-                    ? { name: 'detail', projectId, from: 'home' }
-                    : { name: 'detail', projectId },
-            )
+          onOpenProject={(projectId, from, nodeNo) =>
+            setView(detailView(projectId, from, nodeNo))
           }
           onBack={() => setView(detailBackView(view))}
           onLogout={handleLogout}

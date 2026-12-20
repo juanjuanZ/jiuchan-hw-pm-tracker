@@ -1,12 +1,13 @@
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, actor_label, get_db, require_active_auth, require_admin
 from app.nodes import NODE_ROLES
+from app.services import operation_logs as operation_log_service
 from app.services import projects as project_service
 from app.services.projects import ProjectFilters
 
@@ -223,7 +224,11 @@ def create_project(
     auth: AuthContext = Depends(require_admin),
 ):
     return project_service.create_project(
-        db, payload.model_dump(), explicit_fields=payload.model_fields_set
+        db,
+        payload.model_dump(),
+        explicit_fields=payload.model_fields_set,
+        operator=actor_label(auth.admin),
+        operator_account_id=auth.admin.id,
     )
 
 
@@ -243,6 +248,19 @@ def delete_project(
     auth: AuthContext = Depends(require_admin),
 ):
     return project_service.delete_project(db, project_id)
+
+
+@router.get("/api/projects/{project_id}/operation-logs")
+def get_operation_logs(
+    project_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return operation_log_service.get_operation_logs(
+        db, project_id, limit=limit, offset=offset
+    )
 
 
 @router.get("/api/projects/{project_id}")

@@ -1,4 +1,5 @@
-import type { ProjectNode, ProjectRow } from '../../api/types';
+import type { OverdueHistoryResponse, ProjectNode, ProjectRow } from '../../api/types';
+import { OVERDUE_HISTORY_CAVEAT } from './logic';
 import type { StatsProject } from './logic';
 
 export const FIXED_TODAY = '2026-12-18';
@@ -240,4 +241,55 @@ export function makeStatsProjects(): StatsProject[] {
       nodes: [],
     },
   ];
+}
+
+export function makeOverdueHistory(): OverdueHistoryResponse {
+  return {
+    items: [
+      {
+        node_id: 101,
+        project_id: 1,
+        start_date: '2026-10-28',
+        end_date: '2026-11-03',
+        source: 'snapshot',
+      },
+      {
+        node_id: 101,
+        project_id: 1,
+        start_date: '2026-11-20',
+        end_date: '2026-11-22',
+        source: 'snapshot',
+      },
+      {
+        node_id: 101,
+        project_id: 1,
+        start_date: '2026-11-02',
+        end_date: '2026-11-05',
+        source: 'backfill',
+      },
+      {
+        node_id: 102,
+        project_id: 1,
+        start_date: '2026-11-15',
+        end_date: '2026-11-18',
+        source: 'snapshot',
+      },
+      {
+        node_id: 201,
+        project_id: 2,
+        start_date: '2026-12-10',
+        end_date: '2026-12-12',
+        source: 'backfill',
+      },
+      {
+        node_id: 301,
+        project_id: 3,
+        start_date: '2026-12-01',
+        end_date: '2026-12-05',
+        source: 'snapshot',
+      },
+    ],
+    complete_since: '2026-12-18',
+    caveat: OVERDUE_HISTORY_CAVEAT,
+  };
 }
