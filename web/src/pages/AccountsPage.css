@@ -24,12 +24,6 @@
   margin-bottom: 10px;
 }
 
-.acct-edit-user {
-  margin-bottom: 10px;
-  font-size: 12px;
-  color: var(--ink2);
-}
-
 .acct-confirm-msg {
   font-size: 13px;
   line-height: 1.6;
@@ -39,20 +33,58 @@
   margin: 10px 0 0;
 }
 
-.pwd-box {
+.accounts-page .field .ro {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-ctl, 8px);
+  background: #f7f8fa;
+  color: var(--ink2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pwd-reveal {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--r-card-sm, 10px);
+  background: var(--ok-soft);
+}
+
+.pwd-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pwd-row {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--brand-line);
-  border-radius: 6px;
-  background: var(--brand-soft);
 }
 
-.pwd-value {
+.pwd-reveal .btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.pwd-code {
   flex: 1;
   min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl, 8px);
+  background: var(--card);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 14px;
   font-weight: 600;
@@ -61,8 +93,9 @@
   user-select: all;
 }
 
-.pwd-warn {
+.pwd-note {
   margin-top: 8px;
   font-size: 12px;
-  color: var(--warn);
+  line-height: 1.5;
+  color: var(--ink2);
 }

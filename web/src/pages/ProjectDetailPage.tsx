@@ -26,6 +26,15 @@ import type {
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
 import DateField from '../components/DateField';
+import Field, { FieldPair, FormFields } from '../components/Field';
+import Toast from '../components/Toast';
+import {
+  dateFormatError,
+  focusFirstInvalid,
+  planDateRangeError,
+  progressError,
+  requiredError,
+} from '../components/formValidation';
 import OwnerPicker from '../components/OwnerPicker';
 import type { OwnerFields } from '../components/OwnerPicker';
 import './ProjectDetailPage.css';
@@ -70,7 +79,7 @@ const NODE_CLASS: Record<NodeStatus, string> = {
   不适用: 'nd-na',
 };
 
-export const TOAST_MS = 3200;
+export const TOAST_MS = 2600;
 export const NODE_SAVED_TOAST = '已保存';
 
 const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
@@ -356,24 +365,17 @@ export function buildProjectPatch(
 ): { patch?: ProjectPatch; error?: string } {
   if (field === 'name') {
     const name = raw.trim();
-    if (!name) return { error: '名称不能为空' };
+    const nameError = requiredError('项目名称', name);
+    if (nameError) return { error: nameError };
     return { patch: { name } };
   }
   if (field === 'owner') return { patch: { owner: normalizeOwnerInput(raw) } };
   if (field === 'owner_role') return { patch: { owner_role: raw || '产品经理' } };
   if (field === 'status') return { patch: { status: raw as ProjectStatus } };
   if (field === 'risk_note') return { patch: { risk_note: raw.trim() } };
-  const dateLabel =
-    field === 'plan_start_date'
-      ? '计划开始日'
-      : field === 'plan_finish_date'
-        ? '计划完成日'
-        : field === 'actual_finish_date'
-          ? '实际完成日'
-          : '下次跟进';
   const trimmed = raw.trim();
   if (trimmed && !isValidIsoDate(trimmed)) {
-    return { error: `${dateLabel}格式应为 YYYY-MM-DD` };
+    return { error: dateFormatError(trimmed) };
   }
   const date = fromDateInputValue(raw);
   if (field === 'plan_start_date') return { patch: { plan_start_date: date } };
@@ -397,8 +399,16 @@ export function buildDraftPatch(
   const patch: ProjectPatch = {};
   for (const field of changed) {
     const built = buildProjectPatch(field, draft[field] ?? '');
-    if (built.error || !built.patch) return { error: built.error ?? '输入有误，请检查' };
+    if (built.error || !built.patch) {
+      return { error: built.error ?? '填写内容未通过校验，请按提示修改后重试' };
+    }
     Object.assign(patch, built.patch);
+  }
+  if ('plan_start_date' in patch || 'plan_finish_date' in patch) {
+    const start = 'plan_start_date' in patch ? (patch.plan_start_date ?? '') : toDateInputValue(project.plan_start_date);
+    const finish = 'plan_finish_date' in patch ? (patch.plan_finish_date ?? '') : toDateInputValue(project.plan_finish_date);
+    const pairError = planDateRangeError(start, finish);
+    if (pairError) return { error: pairError };
   }
   if (accountChanged) {
     patch.owner_account_id = draft.owner_account_id ?? null;
@@ -409,6 +419,68 @@ export function buildDraftPatch(
   }
   return { patch };
 }
+
+export type ProjectFieldErrors = Partial<Record<ProjectFieldKey, string>>;
+
+export function projectDraftFieldErrors(
+  draft: ProjectDraft,
+  allowedFields: ProjectFieldKey[] = ALL_PROJECT_FIELDS,
+): ProjectFieldErrors {
+  const allowed = new Set(allowedFields);
+  const errors: ProjectFieldErrors = {};
+  if (allowed.has('name')) {
+    const nameError = requiredError('项目名称', draft.name.trim());
+    if (nameError) errors.name = nameError;
+  }
+  for (const field of [
+    'plan_start_date',
+    'plan_finish_date',
+    'actual_finish_date',
+    'next_follow_up',
+  ] as const) {
+    if (!allowed.has(field)) continue;
+    const raw = draft[field].trim();
+    if (raw && !isValidIsoDate(raw)) errors[field] = dateFormatError(raw);
+  }
+  if (
+    (allowed.has('plan_start_date') || allowed.has('plan_finish_date')) &&
+    !errors.plan_start_date &&
+    !errors.plan_finish_date
+  ) {
+    const pairError = planDateRangeError(
+      draft.plan_start_date.trim(),
+      draft.plan_finish_date.trim(),
+    );
+    if (pairError) errors.plan_finish_date = pairError;
+  }
+  if (allowed.has('risk_note') && draft.risk_note.length > 120) {
+    errors.risk_note = `风险备注不能超过 120 个字符，当前 ${draft.risk_note.length} 个`;
+  }
+  return errors;
+}
+
+export function projectPatchErrorDisplay(error: string): {
+  fieldErrors: ProjectFieldErrors;
+  formError: string | null;
+} {
+  if (error.startsWith('计划完成日不能早于计划开始日')) {
+    return { fieldErrors: { plan_finish_date: error }, formError: null };
+  }
+  return { fieldErrors: {}, formError: error };
+}
+
+export const PROJECT_EDIT_FIELD_IDS = [
+  'd-name',
+  'd-owner-account',
+  'd-owner',
+  'd-owner-role',
+  'd-status',
+  'd-plan-start',
+  'd-plan',
+  'd-actual',
+  'd-risk',
+  'd-follow',
+];
 
 export const NODE_PLAN_LABEL = '计划开始日';
 
@@ -473,18 +545,13 @@ export function buildNodePatch(
   const planStart = form.plan_start_date.trim();
   const planDate = form.plan_date.trim();
   const actualDate = form.actual_date.trim();
-  for (const [raw, label] of [
-    [planStart, '计划开始日'],
-    [planDate, '计划完成日'],
-    [actualDate, '实际完成日'],
-  ] as const) {
+  for (const raw of [planStart, planDate, actualDate]) {
     if (raw && !isValidIsoDate(raw)) {
-      return { error: `${label}格式应为 YYYY-MM-DD` };
+      return { error: dateFormatError(raw) };
     }
   }
-  if (planStart && planDate && planDate < planStart) {
-    return { error: '计划完成日不能早于计划开始日' };
-  }
+  const pairError = planDateRangeError(planStart, planDate);
+  if (pairError) return { error: pairError };
   let nodeProgress: number | null;
   if (form.status === '已完成') {
     nodeProgress = 100;
@@ -494,9 +561,9 @@ export function buildNodePatch(
     const trimmed = form.node_progress.trim();
     if (trimmed === '') {
       nodeProgress = null;
-    } else if (!/^\d+$/.test(trimmed) || Number(trimmed) > 100) {
-      return { error: '进度请填 0–100 整数' };
     } else {
+      const progressErrorText = progressError(trimmed);
+      if (progressErrorText) return { error: progressErrorText };
       nodeProgress = Number(trimmed);
     }
   }
@@ -518,6 +585,53 @@ export function buildNodePatch(
   };
 }
 
+export type NodeFieldErrors = Partial<
+  Record<
+    | 'status'
+    | 'owner_name'
+    | 'owner_role'
+    | 'node_progress'
+    | 'plan_start_date'
+    | 'plan_date'
+    | 'actual_date',
+    string
+  >
+>;
+
+export const NODE_EDIT_FIELD_IDS = [
+  'n-edit-status',
+  'n-edit-owner-account',
+  'n-edit-owner',
+  'n-edit-role',
+  'n-edit-progress',
+  'n-edit-plan-start',
+  'n-edit-plan',
+  'n-edit-actual',
+];
+
+export function nodeFormFieldErrors(form: NodeEditForm): NodeFieldErrors {
+  const errors: NodeFieldErrors = {};
+  for (const field of ['plan_start_date', 'plan_date', 'actual_date'] as const) {
+    const raw = form[field].trim();
+    if (raw && !isValidIsoDate(raw)) errors[field] = dateFormatError(raw);
+  }
+  if (!errors.plan_start_date && !errors.plan_date) {
+    const pairError = planDateRangeError(
+      form.plan_start_date.trim(),
+      form.plan_date.trim(),
+    );
+    if (pairError) errors.plan_date = pairError;
+  }
+  if (form.status !== '已完成' && form.status !== '不适用') {
+    const raw = form.node_progress.trim();
+    if (raw) {
+      const progressMessage = progressError(raw);
+      if (progressMessage) errors.node_progress = progressMessage;
+    }
+  }
+  return errors;
+}
+
 export function nodeSaveErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     const mapped = apiErrorMessage(err, '');
@@ -532,7 +646,7 @@ export function nodeSaveErrorMessage(err: unknown): string {
     if (err.status === 404) return '项目不存在';
     if (err.status === 401) return '登录已失效，请重新登录';
   }
-  return '保存失败，请检查填写内容';
+  return '保存失败，请稍后重试';
 }
 
 export type NodeEditSubmitResult =
@@ -547,7 +661,7 @@ export async function submitNodeEdit(
 ): Promise<NodeEditSubmitResult> {
   const built = buildNodePatch(form, options);
   if (!built.patch) {
-    return { ok: false, error: built.error ?? '保存失败，请检查填写内容' };
+    return { ok: false, error: built.error ?? '保存失败，请稍后重试' };
   }
   try {
     await patchNode(projectId, nodeNo, built.patch);
@@ -595,6 +709,10 @@ export function detailEscapeAction(state: {
   return state.editing ? 'exit-edit' : 'none';
 }
 
+export function nodeEditEscapeAction(saving: boolean): 'close' | 'none' {
+  return saving ? 'none' : 'close';
+}
+
 export function NodeEditDialog({
   node,
   form,
@@ -627,6 +745,57 @@ export function NodeEditDialog({
   const roleOptions = OWNER_ROLES.includes(form.owner_role as (typeof OWNER_ROLES)[number])
     ? [...OWNER_ROLES]
     : [form.owner_role || '产品经理', ...OWNER_ROLES];
+  const [errors, setErrors] = useState<NodeFieldErrors>({});
+  const [focusTick, setFocusTick] = useState(0);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (focusTick > 0) focusFirstInvalid(dialogRef.current, NODE_EDIT_FIELD_IDS);
+  }, [focusTick]);
+
+  function validateFields(
+    next: NodeEditForm,
+    subject: (keyof NodeFieldErrors)[],
+    always: boolean,
+  ) {
+    const nextErrors = nodeFormFieldErrors(next);
+    setErrors((prev) => {
+      const merged = { ...prev };
+      for (const key of subject) {
+        if (!always && prev[key] === undefined) continue;
+        if (nextErrors[key]) merged[key] = nextErrors[key];
+        else delete merged[key];
+      }
+      return merged;
+    });
+  }
+
+  function applyForm(
+    next: NodeEditForm,
+    subject: (keyof NodeFieldErrors)[] = [],
+    always = true,
+  ) {
+    formRef.current = next;
+    onChange(next);
+    if (subject.length > 0) validateFields(next, subject, always);
+  }
+
+  function validateOnBlur(subject: (keyof NodeFieldErrors)[]) {
+    validateFields(formRef.current, subject, true);
+  }
+
+  function handleSave() {
+    const nextErrors = nodeFormFieldErrors(formRef.current);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFocusTick((tick) => tick + 1);
+      return;
+    }
+    onSave();
+  }
+
   return (
     <div
       className="overlay"
@@ -636,13 +805,15 @@ export function NodeEditDialog({
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
-        if (!saving) onCancel();
+        if (nodeEditEscapeAction(saving) === 'close') onCancel();
       }}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onCancel();
+        if (event.target === event.currentTarget && nodeEditEscapeAction(saving) === 'close') {
+          onCancel();
+        }
       }}
     >
-      <div className="dialog node-edit-dialog dialog-centered">
+      <div className="dialog node-edit-dialog dialog-centered" ref={dialogRef}>
         <div className="dlg-hd">
           <h2 id="node-edit-title">编辑节点</h2>
           <button
@@ -659,15 +830,17 @@ export function NodeEditDialog({
           <p className="node-edit-identity">
             #{node.node_no} {node.name} · {node.phase} · {form.owner_role || '产品经理'}
           </p>
-          <div className="fields-grid node-edit-fields">
-            <div className="fld">
-              <label htmlFor="n-edit-status">状态</label>
+          <FormFields>
+            <Field label="状态" htmlFor="n-edit-status" optional>
               <select
                 id="n-edit-status"
                 value={form.status}
                 disabled={saving}
                 onChange={(event) =>
-                  onChange(applyNodeStatus(form, event.target.value as NodeStatus))
+                  applyForm(
+                    applyNodeStatus(form, event.target.value as NodeStatus),
+                    ['node_progress'],
+                  )
                 }
               >
                 {NODE_STATUSES.map((status) => (
@@ -676,11 +849,10 @@ export function NodeEditDialog({
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
             {member ? (
               <>
-                <div className="fld">
-                  <label htmlFor="n-edit-owner">节点负责人</label>
+                <Field label="节点负责人" htmlFor="n-edit-owner" optional>
                   <input
                     id="n-edit-owner"
                     type="text"
@@ -688,9 +860,8 @@ export function NodeEditDialog({
                     value={form.owner_name}
                     disabled
                   />
-                </div>
-                <div className="fld">
-                  <label htmlFor="n-edit-role">岗位</label>
+                </Field>
+                <Field label="岗位" htmlFor="n-edit-role" optional>
                   <select id="n-edit-role" value={form.owner_role} disabled>
                     {roleOptions.map((role) => (
                       <option key={role} value={role}>
@@ -698,7 +869,7 @@ export function NodeEditDialog({
                       </option>
                     ))}
                   </select>
-                </div>
+                </Field>
               </>
             ) : (
               <OwnerPicker
@@ -716,7 +887,7 @@ export function NodeEditDialog({
                 onRetryAccounts={onRetryAccounts}
                 disabled={saving}
                 onChange={(next) =>
-                  onChange({
+                  applyForm({
                     ...form,
                     owner_name: next.owner,
                     owner_role: next.owner_role,
@@ -725,48 +896,95 @@ export function NodeEditDialog({
                 }
               />
             )}
-            <div className="fld">
-              <label htmlFor="n-edit-progress">节点进度%</label>
+            <Field
+              label="节点进度%"
+              htmlFor="n-edit-progress"
+              optional
+              error={errors.node_progress}
+            >
               <input
                 id="n-edit-progress"
                 type="text"
                 inputMode="numeric"
+                placeholder="0–100 的整数"
                 value={nodeProgressInputValue(form)}
                 disabled={progressDisabled}
-                onChange={(event) => onChange({ ...form, node_progress: event.target.value })}
+                onBlur={() => validateOnBlur(['node_progress'])}
+                onChange={(event) =>
+                  applyForm(
+                    { ...form, node_progress: event.target.value },
+                    ['node_progress'],
+                    false,
+                  )
+                }
               />
-            </div>
-            <div className="fld">
-              <label htmlFor="n-edit-plan-start">计划开始日</label>
-              <DateField
-                id="n-edit-plan-start"
-                ariaLabel={`节点 ${nodeNo} 计划开始日`}
-                value={form.plan_start_date}
-                disabled={saving}
-                onChange={(value) => onChange({ ...form, plan_start_date: value })}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="n-edit-plan">计划完成日</label>
-              <DateField
-                id="n-edit-plan"
-                ariaLabel={`节点 ${nodeNo} 计划完成日`}
-                value={form.plan_date}
-                disabled={saving}
-                onChange={(value) => onChange({ ...form, plan_date: value })}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="n-edit-actual">实际完成日</label>
+            </Field>
+            <FieldPair>
+              <Field
+                label={NODE_PLAN_LABEL}
+                htmlFor="n-edit-plan-start"
+                optional
+                error={errors.plan_start_date}
+                errorRenderedByChild
+              >
+                <DateField
+                  id="n-edit-plan-start"
+                  ariaLabel={`节点 ${nodeNo} 计划开始日`}
+                  value={form.plan_start_date}
+                  disabled={saving}
+                  error={errors.plan_start_date}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date'])}
+                  onChange={(value) =>
+                    applyForm(
+                      { ...form, plan_start_date: value },
+                      ['plan_start_date', 'plan_date'],
+                    )
+                  }
+                />
+              </Field>
+              <Field
+                label="计划完成日"
+                htmlFor="n-edit-plan"
+                optional
+                error={errors.plan_date}
+                errorRenderedByChild
+              >
+                <DateField
+                  id="n-edit-plan"
+                  ariaLabel={`节点 ${nodeNo} 计划完成日`}
+                  value={form.plan_date}
+                  disabled={saving}
+                  error={errors.plan_date}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date'])}
+                  onChange={(value) =>
+                    applyForm(
+                      { ...form, plan_date: value },
+                      ['plan_start_date', 'plan_date'],
+                    )
+                  }
+                />
+              </Field>
+            </FieldPair>
+            <Field
+              label="实际完成日"
+              htmlFor="n-edit-actual"
+              optional
+              error={errors.actual_date}
+              errorRenderedByChild
+            >
               <DateField
                 id="n-edit-actual"
                 ariaLabel={`节点 ${nodeNo} 实际完成日`}
                 value={form.actual_date}
                 disabled={saving}
-                onChange={(value) => onChange({ ...form, actual_date: value })}
+                error={errors.actual_date}
+                onBlur={() => validateOnBlur(['actual_date'])}
+                onChange={(value) =>
+                  applyForm({ ...form, actual_date: value }, ['actual_date'])
+                }
               />
-            </div>
-          </div>
+            </Field>
+          </FormFields>
           {error && (
             <p className="form-err node-edit-err" role="alert">
               {error}
@@ -777,8 +995,13 @@ export function NodeEditDialog({
           <button type="button" className="btn" disabled={saving} onClick={onCancel}>
             取消
           </button>
-          <button type="button" className="btn btn-primary" disabled={saving} onClick={onSave}>
-            {saving ? '保存中…' : '保存'}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving}
+            onClick={handleSave}
+          >
+            {saving ? '保存中…' : '保存修改'}
           </button>
         </div>
       </div>
@@ -844,7 +1067,9 @@ export function friendlyDetailError(err: unknown): string {
     if (err.status === 401) return '登录已失效，请重新登录';
     if (err.status === 422) {
       const messages = readableMessages(err.body);
-      return messages.length > 0 ? `输入有误：${messages.join('；')}` : '输入有误，请检查';
+      return messages.length > 0
+        ? messages.join('；')
+        : '填写内容未通过校验，请按提示修改后重试';
     }
     return '操作失败，请重试';
   }
@@ -1293,7 +1518,7 @@ export function ProjectHeadActions({
             onClick={onSave}
             disabled={saving}
           >
-            {saving ? '保存中…' : '保存'}
+            {saving ? '保存中…' : '保存修改'}
           </button>
         </>
       ) : (
@@ -1318,6 +1543,8 @@ export function ProjectFields({
   onRetryAccounts,
   onFieldChange,
   onOwnerChange,
+  errors = {},
+  onFieldBlur,
 }: {
   project: ProjectRow;
   draft: ProjectDraft;
@@ -1329,40 +1556,37 @@ export function ProjectFields({
   onRetryAccounts?: () => void;
   onFieldChange: (field: ProjectFieldKey, value: string) => void;
   onOwnerChange: (next: OwnerFields) => void;
+  errors?: ProjectFieldErrors;
+  onFieldBlur?: (field: ProjectFieldKey) => void;
 }) {
   const canEdit = (field: ProjectFieldKey) => editing && editableFields.includes(field);
+  const readOnly = (label: string, value: string | null | undefined, title?: string) => (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="ro" title={title}>
+        {displayText(value)}
+      </div>
+    </div>
+  );
   return (
-    <>
-      <div className="fld">
-        <span className="fld-k">项目编号</span>
-        <div className="ro">{displayText(project.project_no)}</div>
-      </div>
-      <div className="fld">
-        <span className="fld-k">型号</span>
-        <div className="ro">{displayText(project.model)}</div>
-      </div>
-      <div className="fld span2">
-        {canEdit('name') ? (
-          <>
-            <label htmlFor="d-name">项目名称</label>
-            <input
-              id="d-name"
-              type="text"
-              maxLength={60}
-              value={draft.name}
-              disabled={saving}
-              onChange={(event) => onFieldChange('name', event.target.value)}
-            />
-          </>
-        ) : (
-          <>
-            <span className="fld-k">项目名称</span>
-            <div className="ro" title={project.name}>
-              {displayText(project.name)}
-            </div>
-          </>
-        )}
-      </div>
+    <FormFields>
+      {readOnly('项目编号', project.project_no)}
+      {readOnly('型号', project.model)}
+      {canEdit('name') ? (
+        <Field label="项目名称" htmlFor="d-name" required error={errors.name}>
+          <input
+            id="d-name"
+            type="text"
+            maxLength={60}
+            value={draft.name}
+            disabled={saving}
+            onChange={(event) => onFieldChange('name', event.target.value)}
+            onBlur={() => onFieldBlur?.('name')}
+          />
+        </Field>
+      ) : (
+        readOnly('项目名称', project.name, project.name)
+      )}
       {canEdit('owner') || canEdit('owner_role') ? (
         <OwnerPicker
           accountId="d-owner-account"
@@ -1380,134 +1604,137 @@ export function ProjectFields({
           onChange={onOwnerChange}
         />
       ) : (
-        <div className="fld">
-          <span className="fld-k">项目负责人</span>
-          <div className="ro">{ownerDisplayText(project)}</div>
+        readOnly('项目负责人', ownerDisplayText(project))
+      )}
+      {canEdit('status') ? (
+        <Field label="项目状态" htmlFor="d-status" optional>
+          <select
+            id="d-status"
+            value={draft.status}
+            disabled={saving}
+            onChange={(event) => onFieldChange('status', event.target.value)}
+          >
+            {PROJECT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {statusLabel(status)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        <div className="field">
+          <span className="field-label">项目状态</span>
+          <div className="ro">
+            <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+              {statusLabel(project.status)}
+            </span>
+          </div>
         </div>
       )}
-      <div className="fld">
-        {canEdit('status') ? (
-          <>
-            <label htmlFor="d-status">项目状态</label>
-            <select
-              id="d-status"
-              value={draft.status}
-              disabled={saving}
-              onChange={(event) => onFieldChange('status', event.target.value)}
-            >
-              {PROJECT_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {statusLabel(status)}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : (
-          <>
-            <span className="fld-k">项目状态</span>
-            <div className="ro">
-              <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-                {statusLabel(project.status)}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
-      <div className="fld">
+      <FieldPair>
         {canEdit('plan_start_date') ? (
-          <>
-            <label htmlFor="d-plan-start">{NODE_PLAN_LABEL}</label>
+          <Field
+            label={NODE_PLAN_LABEL}
+            htmlFor="d-plan-start"
+            optional
+            error={errors.plan_start_date}
+            errorRenderedByChild
+          >
             <DateField
               id="d-plan-start"
               value={draft.plan_start_date}
               disabled={saving}
+              error={errors.plan_start_date}
+              onBlur={() => onFieldBlur?.('plan_start_date')}
               onChange={(value) => onFieldChange('plan_start_date', value)}
             />
-          </>
+          </Field>
         ) : (
-          <>
-            <span className="fld-k">{NODE_PLAN_LABEL}</span>
-            <div className="ro">{displayText(project.plan_start_date)}</div>
-          </>
+          readOnly(NODE_PLAN_LABEL, project.plan_start_date)
         )}
-      </div>
-      <div className="fld">
         {canEdit('plan_finish_date') ? (
-          <>
-            <label htmlFor="d-plan">计划完成日</label>
+          <Field
+            label="计划完成日"
+            htmlFor="d-plan"
+            optional
+            error={errors.plan_finish_date}
+            errorRenderedByChild
+          >
             <DateField
               id="d-plan"
               value={draft.plan_finish_date}
               disabled={saving}
+              error={errors.plan_finish_date}
+              onBlur={() => onFieldBlur?.('plan_finish_date')}
               onChange={(value) => onFieldChange('plan_finish_date', value)}
             />
-          </>
+          </Field>
         ) : (
-          <>
-            <span className="fld-k">计划完成日</span>
-            <div className="ro">{displayText(project.plan_finish_date)}</div>
-          </>
+          readOnly('计划完成日', project.plan_finish_date)
         )}
-      </div>
-      <div className="fld">
-        {canEdit('actual_finish_date') ? (
-          <>
-            <label htmlFor="d-actual">实际完成日</label>
-            <DateField
-              id="d-actual"
-              value={draft.actual_finish_date}
-              disabled={saving}
-              onChange={(value) => onFieldChange('actual_finish_date', value)}
-            />
-          </>
-        ) : (
-          <>
-            <span className="fld-k">实际完成日</span>
-            <div className="ro">{displayText(project.actual_finish_date)}</div>
-          </>
-        )}
-      </div>
-      <div className="fld span3">
-        {canEdit('risk_note') ? (
-          <>
-            <label htmlFor="d-risk">风险备注</label>
-            <input
-              id="d-risk"
-              type="text"
-              maxLength={120}
-              value={draft.risk_note}
-              disabled={saving}
-              onChange={(event) => onFieldChange('risk_note', event.target.value)}
-            />
-          </>
-        ) : (
-          <>
-            <span className="fld-k">风险备注</span>
-            <div className="ro" title={project.risk_note ?? ''}>
-              {displayText(project.risk_note)}
-            </div>
-          </>
-        )}
-      </div>
-      <div className="fld">
-        {canEdit('next_follow_up') ? (
-          <>
-            <label htmlFor="d-follow">下次跟进</label>
-            <DateField
-              id="d-follow"
-              value={draft.next_follow_up}
-              disabled={saving}
-              onChange={(value) => onFieldChange('next_follow_up', value)}
-            />
-          </>
-        ) : (
-          <>
-            <span className="fld-k">下次跟进</span>
-            <div className="ro">{displayText(project.next_follow_up)}</div>
-          </>
-        )}
-      </div>
-    </>
+      </FieldPair>
+      {canEdit('actual_finish_date') ? (
+        <Field
+          label="实际完成日"
+          htmlFor="d-actual"
+          optional
+          error={errors.actual_finish_date}
+          errorRenderedByChild
+        >
+          <DateField
+            id="d-actual"
+            value={draft.actual_finish_date}
+            disabled={saving}
+            error={errors.actual_finish_date}
+            onBlur={() => onFieldBlur?.('actual_finish_date')}
+            onChange={(value) => onFieldChange('actual_finish_date', value)}
+          />
+        </Field>
+      ) : (
+        readOnly('实际完成日', project.actual_finish_date)
+      )}
+      {canEdit('risk_note') ? (
+        <Field label="风险备注" htmlFor="d-risk" optional error={errors.risk_note}>
+          <textarea
+            id="d-risk"
+            className="risk-note d-risk-note"
+            rows={2}
+            maxLength={120}
+            value={draft.risk_note}
+            disabled={saving}
+            onChange={(event) => onFieldChange('risk_note', event.target.value)}
+            onBlur={() => onFieldBlur?.('risk_note')}
+          />
+        </Field>
+      ) : (
+        <div className="field">
+          <span className="field-label">风险备注</span>
+          <div className="ro" title={project.risk_note ?? ''}>
+            {displayText(project.risk_note)}
+          </div>
+        </div>
+      )}
+      {canEdit('next_follow_up') ? (
+        <Field
+          label="下次跟进"
+          htmlFor="d-follow"
+          optional
+          error={errors.next_follow_up}
+          errorRenderedByChild
+        >
+          <DateField
+            id="d-follow"
+            value={draft.next_follow_up}
+            disabled={saving}
+            error={errors.next_follow_up}
+            onBlur={() => onFieldBlur?.('next_follow_up')}
+            onChange={(value) => onFieldChange('next_follow_up', value)}
+          />
+        </Field>
+      ) : (
+        readOnly('下次跟进', project.next_follow_up)
+      )}
+    </FormFields>
   );
 }
 
@@ -1540,8 +1767,13 @@ export default function ProjectDetailPage({
   const [reloadTick, setReloadTick] = useState(0);
 
   const [draft, setDraft] = useState<ProjectDraft | null>(null);
+  const draftRef = useRef<ProjectDraft | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<ProjectFieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [editFocusTick, setEditFocusTick] = useState(0);
+  const editFieldsRef = useRef<HTMLDivElement>(null);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
   const [nodeEdit, setNodeEdit] = useState<{ node: ProjectNode; form: NodeEditForm } | null>(
@@ -1574,6 +1806,17 @@ export default function ProjectDetailPage({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
+  function assignDraft(next: ProjectDraft | null) {
+    draftRef.current = next;
+    setDraft(next);
+  }
+
+  useEffect(() => {
+    if (editFocusTick > 0) {
+      focusFirstInvalid(editFieldsRef.current, PROJECT_EDIT_FIELD_IDS);
+    }
+  }, [editFocusTick]);
+
   function showToast(message: string) {
     setToast(message);
     if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
@@ -1591,7 +1834,9 @@ export default function ProjectDetailPage({
     setLoading(true);
     setLoadError(null);
     setDetail(null);
-    setDraft(null);
+    assignDraft(null);
+    setFieldErrors({});
+    setFormError(null);
     setEditing(false);
     setSaving(false);
     setStopConfirmOpen(false);
@@ -1604,7 +1849,9 @@ export default function ProjectDetailPage({
       .then((data) => {
         if (cancelled) return;
         setDetail(data);
-        setDraft(draftFromProject(data.project));
+        assignDraft(draftFromProject(data.project));
+        setFieldErrors({});
+        setFormError(null);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -1732,34 +1979,75 @@ export default function ProjectDetailPage({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving, editing]);
 
-  function updateDraftField(field: ProjectFieldKey, value: string) {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      return { ...prev, [field]: value };
+  function validateDraftSubjects(
+    next: ProjectDraft,
+    fields: ProjectFieldKey[],
+  ) {
+    if (!detail) return;
+    const allowed = editableFieldsForUser(detail.project, user);
+    const all = projectDraftFieldErrors(next, allowed);
+    const subject = new Set(fields);
+    if (subject.has('plan_start_date') || subject.has('plan_finish_date')) {
+      subject.add('plan_start_date');
+      subject.add('plan_finish_date');
+    }
+    setFieldErrors((prev) => {
+      const merged = { ...prev };
+      for (const key of subject) {
+        if (!allowed.includes(key)) continue;
+        if (all[key]) merged[key] = all[key];
+        else delete merged[key];
+      }
+      return merged;
     });
   }
 
+  function updateDraftField(field: ProjectFieldKey, value: string) {
+    const base = draftRef.current;
+    if (!base) return;
+    const next = { ...base, [field]: value };
+    assignDraft(next);
+    setFormError(null);
+    const dateField =
+      field === 'plan_start_date' ||
+      field === 'plan_finish_date' ||
+      field === 'actual_finish_date' ||
+      field === 'next_follow_up';
+    if (dateField || fieldErrors[field] !== undefined) {
+      validateDraftSubjects(next, [field]);
+    }
+  }
+
   function updateDraftOwner(next: OwnerFields) {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        owner: next.owner,
-        owner_role: next.owner_role,
-        owner_account_id: next.owner_account_id,
-      };
+    const base = draftRef.current;
+    if (!base) return;
+    assignDraft({
+      ...base,
+      owner: next.owner,
+      owner_role: next.owner_role,
+      owner_account_id: next.owner_account_id,
     });
+    setFormError(null);
+  }
+
+  function handleDraftFieldBlur(field: ProjectFieldKey) {
+    const current = draftRef.current;
+    if (current) validateDraftSubjects(current, [field]);
   }
 
   function startEdit() {
     if (!detail || saving || !canEditProject(detail.project, user)) return;
-    setDraft(draftFromProject(detail.project));
+    assignDraft(draftFromProject(detail.project));
+    setFieldErrors({});
+    setFormError(null);
     setEditing(true);
   }
 
   function cancelEdit() {
     if (!detail || saving) return;
-    setDraft(draftFromProject(detail.project));
+    assignDraft(draftFromProject(detail.project));
+    setFieldErrors({});
+    setFormError(null);
     setStopConfirmOpen(false);
     setEditing(false);
   }
@@ -1772,7 +2060,9 @@ export default function ProjectDetailPage({
       const result = await submitProjectPatch(projectId, patch, confirmStop);
       if (result.ok) {
         setDetail(result.detail);
-        setDraft(draftFromProject(result.detail.project));
+        assignDraft(draftFromProject(result.detail.project));
+        setFieldErrors({});
+        setFormError(null);
         setEditing(false);
         setStopConfirmOpen(false);
         setNodeEdit(null);
@@ -1784,7 +2074,14 @@ export default function ProjectDetailPage({
         setStopConfirmOpen(true);
       } else {
         setStopConfirmOpen(false);
-        showToast(result.error);
+        const display = projectPatchErrorDisplay(result.error);
+        if (display.fieldErrors.plan_finish_date) {
+          setFieldErrors((prev) => ({ ...prev, ...display.fieldErrors }));
+          setFormError(null);
+          setEditFocusTick((tick) => tick + 1);
+        } else {
+          setFormError(display.formError);
+        }
       }
     } finally {
       setSaving(false);
@@ -1793,9 +2090,22 @@ export default function ProjectDetailPage({
 
   function handleSave() {
     if (!detail || !draft || saving || !editing) return;
-    const built = buildProjectSavePatch(detail.project, draft, user);
+    const allowed = editableFieldsForUser(detail.project, user);
+    const errors = projectDraftFieldErrors(draftRef.current ?? draft, allowed);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setFormError(null);
+      setEditFocusTick((tick) => tick + 1);
+      return;
+    }
+    setFieldErrors({});
+    setFormError(null);
+    const built = buildProjectSavePatch(detail.project, draftRef.current ?? draft, user);
     if (built.error) {
-      showToast(built.error);
+      const display = projectPatchErrorDisplay(built.error);
+      setFieldErrors(display.fieldErrors);
+      setFormError(display.formError);
+      if (display.fieldErrors.plan_finish_date) setEditFocusTick((tick) => tick + 1);
       return;
     }
     if (!built.patch) {
@@ -1811,10 +2121,10 @@ export default function ProjectDetailPage({
 
   function handleConfirmStop() {
     if (!detail || !draft || saving) return;
-    const built = buildProjectSavePatch(detail.project, draft, user);
+    const built = buildProjectSavePatch(detail.project, draftRef.current ?? draft, user);
     if (built.error || !built.patch) {
       setStopConfirmOpen(false);
-      if (built.error) showToast(built.error);
+      if (built.error) setFormError(built.error);
       return;
     }
     void submitPatch(built.patch, true);
@@ -1823,8 +2133,9 @@ export default function ProjectDetailPage({
   function cancelStopConfirm() {
     if (saving) return;
     setStopConfirmOpen(false);
-    setDraft((prev) =>
-      prev && detail ? { ...prev, status: detail.project.status } : prev,
+    const base = draftRef.current;
+    assignDraft(
+      base && detail ? { ...base, status: detail.project.status } : base,
     );
   }
 
@@ -1962,22 +2273,35 @@ export default function ProjectDetailPage({
         </div>
       )}
 
-      <div className="fields-grid" aria-label="项目字段">
+      <div
+        className={stopped ? 'fields-grid' : 'detail-fields-wrap'}
+        aria-label="项目字段"
+        ref={editFieldsRef}
+      >
         {stopped ? (
           <ProjectStoppedFields project={project} />
         ) : (
-          <ProjectFields
-            project={project}
-            draft={currentDraft}
-            editing={editing}
-            editableFields={editableFields}
-            saving={saving}
-            accounts={accounts}
-            accountsError={accountsError}
-            onRetryAccounts={onRetryAccounts}
-            onFieldChange={updateDraftField}
-            onOwnerChange={updateDraftOwner}
-          />
+          <>
+            <ProjectFields
+              project={project}
+              draft={currentDraft}
+              editing={editing}
+              editableFields={editableFields}
+              saving={saving}
+              accounts={accounts}
+              accountsError={accountsError}
+              onRetryAccounts={onRetryAccounts}
+              onFieldChange={updateDraftField}
+              onOwnerChange={updateDraftOwner}
+              errors={fieldErrors}
+              onFieldBlur={handleDraftFieldBlur}
+            />
+            {formError && (
+              <p className="form-err detail-form-err" role="alert">
+                {formError}
+              </p>
+            )}
+          </>
         )}
       </div>
       </div>
@@ -2063,7 +2387,10 @@ export default function ProjectDetailPage({
           form={nodeEdit.form}
           error={nodeError}
           saving={nodeSaving}
-          onChange={(form) => setNodeEdit((prev) => (prev ? { ...prev, form } : prev))}
+          onChange={(form) => {
+            setNodeError(null);
+            setNodeEdit((prev) => (prev ? { ...prev, form } : prev));
+          }}
           onCancel={closeNodeEdit}
           onSave={() => void handleNodeSave()}
           user={user}
@@ -2127,11 +2454,7 @@ export default function ProjectDetailPage({
         </div>
       )}
 
-      {toast !== null && (
-        <div id="toast" role="status" aria-live="polite">
-          {toast}
-        </div>
-      )}
+      {toast !== null && <Toast message={toast} />}
     </div>
   );
 }

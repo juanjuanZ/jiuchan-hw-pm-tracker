@@ -20,6 +20,8 @@ import {
   runReportExport,
   type ExportNotice,
 } from '../ReportPage';
+import SuccessTick from '../../components/SuccessTick';
+import { TOAST_MS } from '../../components/Toast';
 import Heatmap from './Heatmap';
 import './HomePage.css';
 
@@ -408,6 +410,12 @@ export default function HomePage({
   const [dueExpanded, setDueExpanded] = useState(false);
 
   useEffect(() => {
+    if (notice?.kind !== 'success') return;
+    const timer = window.setTimeout(() => setNotice(null), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
     let cancelled = false;
     setOvLoading(true);
     setOvError(false);
@@ -536,6 +544,7 @@ export default function HomePage({
               role="status"
               aria-live="polite"
             >
+              {notice?.kind === 'success' && <SuccessTick />}
               {notice?.text ?? ''}
             </span>
             <div

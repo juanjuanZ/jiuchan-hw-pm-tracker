@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   apiErrorMessage,
   createAccount,
@@ -8,20 +8,41 @@ import {
 import { OWNER_ROLES } from '../api/types';
 import type { Account, AccountCreate, AccountPatch, AuthUser, Role } from '../api/types';
 import { roleLabel } from '../auth/logic';
+import Field, { FormFields } from '../components/Field';
+import SuccessTick from '../components/SuccessTick';
+import {
+  displayNameError,
+  firstErrorKey,
+  focusFirstInvalid,
+  postError,
+  usernameError,
+} from '../components/formValidation';
 import './AccountsPage.css';
+
+export const ACCOUNT_TOASTS = {
+  created: '已新增账号，请复制初始口令',
+  saved: '已保存',
+  reset: '口令已重置，请复制新初始口令',
+  disabled: '已停用',
+  enabled: '已启用',
+} as const;
 
 export type AccountFormValues = {
   username: string;
   display_name: string;
   job_role: string;
   role: Role;
+  is_active: boolean;
 };
+
+export type AccountFieldKey = keyof AccountFormValues;
 
 export const EMPTY_ACCOUNT_FORM: AccountFormValues = {
   username: '',
   display_name: '',
   job_role: '产品经理',
   role: 'member',
+  is_active: true,
 };
 
 export function accountFormFrom(account: Account): AccountFormValues {
@@ -30,7 +51,51 @@ export function accountFormFrom(account: Account): AccountFormValues {
     display_name: account.display_name,
     job_role: account.job_role,
     role: account.role,
+    is_active: account.is_active,
   };
+}
+
+export const ACCOUNT_FIELD_IDS: Record<AccountFieldKey, string> = {
+  username: 'acct-username',
+  display_name: 'acct-display',
+  job_role: 'acct-job',
+  role: 'acct-role',
+  is_active: 'acct-status',
+};
+
+export function accountFieldOrder(mode: 'create' | 'edit'): AccountFieldKey[] {
+  return mode === 'create'
+    ? ['username', 'display_name', 'job_role', 'role']
+    : ['username', 'display_name', 'job_role', 'role', 'is_active'];
+}
+
+export function accountFocusIds(mode: 'create' | 'edit'): string[] {
+  return accountFieldOrder(mode).map((key) =>
+    mode === 'edit' && key === 'username' ? 'acct-username-ro' : ACCOUNT_FIELD_IDS[key],
+  );
+}
+
+export function validateAccountForm(
+  form: AccountFormValues,
+  mode: 'create' | 'edit',
+  isSelf = false,
+): Partial<Record<AccountFieldKey, string>> {
+  const errors: Partial<Record<AccountFieldKey, string>> = {};
+  if (mode === 'create') {
+    const usernameErr = usernameError(form.username);
+    if (usernameErr) errors.username = usernameErr;
+  }
+  const displayErr = displayNameError(form.display_name);
+  if (displayErr) errors.display_name = displayErr;
+  const jobErr = postError(form.job_role);
+  if (jobErr) errors.job_role = jobErr;
+  if (mode === 'edit' && isSelf && form.role === 'member') {
+    errors.role = '不能把自己降级为成员，请保留管理员角色（当前选择成员）';
+  }
+  if (mode === 'edit' && isSelf && !form.is_active) {
+    errors.is_active = '不能停用自己，请保留启用状态（当前选择停用）';
+  }
+  return errors;
 }
 
 export function formatLastLogin(value: string | null): string {
@@ -47,15 +112,16 @@ export function buildAccountCreate(form: AccountFormValues): {
   body?: AccountCreate;
   error?: string;
 } {
-  const username = form.username.trim();
-  const displayName = form.display_name.trim();
-  const jobRole = form.job_role.trim();
-  if (!username) return { error: '请填写用户名' };
-  if (!displayName) return { error: '请填写显示名' };
-  if (displayName.length > 64) return { error: '显示名不能超过 64 个字符' };
-  if (!jobRole) return { error: '请选择岗位' };
+  const errors = validateAccountForm(form, 'create');
+  const first = firstErrorKey(errors, accountFieldOrder('create'));
+  if (first) return { error: errors[first as AccountFieldKey] };
   return {
-    body: { username, display_name: displayName, job_role: jobRole, role: form.role },
+    body: {
+      username: form.username.trim(),
+      display_name: form.display_name.trim(),
+      job_role: form.job_role.trim(),
+      role: form.role,
+    },
   };
 }
 
@@ -63,14 +129,16 @@ export function buildAccountUpdate(
   form: AccountFormValues,
   isSelf: boolean,
 ): { body?: AccountPatch; error?: string } {
-  const displayName = form.display_name.trim();
-  const jobRole = form.job_role.trim();
-  if (!displayName) return { error: '请填写显示名' };
-  if (displayName.length > 64) return { error: '显示名不能超过 64 个字符' };
-  if (!jobRole) return { error: '请选择岗位' };
-  if (isSelf && form.role === 'member') return { error: '不能把自己降级为成员' };
+  const errors = validateAccountForm(form, 'edit', isSelf);
+  const first = firstErrorKey(errors, accountFieldOrder('edit'));
+  if (first) return { error: errors[first as AccountFieldKey] };
   return {
-    body: { display_name: displayName, job_role: jobRole, role: form.role },
+    body: {
+      display_name: form.display_name.trim(),
+      job_role: form.job_role.trim(),
+      role: form.role,
+      is_active: form.is_active,
+    },
   };
 }
 
@@ -80,7 +148,7 @@ export async function createAccountAction(
   { ok: true; username: string; initialPassword: string } | { ok: false; error: string }
 > {
   const built = buildAccountCreate(form);
-  if (!built.body) return { ok: false, error: built.error ?? '请检查填写内容' };
+  if (!built.body) return { ok: false, error: built.error ?? '新增账号失败，请重试' };
   try {
     const result = await createAccount(built.body);
     return {
@@ -99,7 +167,7 @@ export async function updateAccountAction(
   isSelf: boolean,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const built = buildAccountUpdate(form, isSelf);
-  if (!built.body) return { ok: false, error: built.error ?? '请检查填写内容' };
+  if (!built.body) return { ok: false, error: built.error ?? '保存失败，请重试' };
   try {
     await updateAccount(account.id, built.body);
     return { ok: true };
@@ -300,19 +368,93 @@ export function AccountFormDialog({
   onCancel: () => void;
   onSubmit: () => void;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = useRef(false);
+  const [touched, setTouched] = useState<Partial<Record<AccountFieldKey, boolean>>>({});
+  const [attempted, setAttempted] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+
+  const order = accountFieldOrder(mode);
+  const allErrors = validateAccountForm(values, mode, isSelf);
+  const serverErrors: Partial<Record<AccountFieldKey, string>> = {};
+  if (error) {
+    if (mode === 'create' && error === '用户名已存在') serverErrors.username = error;
+    else if (mode === 'edit' && error === '不能把自己降级为成员') serverErrors.role = error;
+    else if (mode === 'edit' && error === '不能停用自己') serverErrors.is_active = error;
+  }
+  const mappedServerError = Object.values(serverErrors).includes(error ?? '');
+  const formError = error && !mappedServerError ? error : null;
+
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    focusFirstInvalid(formRef.current, accountFocusIds(mode));
+  }, [focusTick, mode]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        onCancel();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [saving, onCancel]);
+
+  function fieldError(field: AccountFieldKey): string {
+    const local = attempted || touched[field] ? allErrors[field] ?? '' : '';
+    return local || serverErrors[field] || '';
+  }
+
+  function markTouched(field: AccountFieldKey, immediate = false) {
+    if (!immediate && !attempted && touched[field]) return;
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  }
+
+  function update(field: AccountFieldKey, value: string | boolean, immediate = false) {
+    onChange({ ...values, [field]: value });
+    if (immediate) markTouched(field, true);
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
+    setAttempted(true);
+    if (Object.keys(allErrors).length > 0) {
+      pendingFocusRef.current = true;
+      setFocusTick((t) => t + 1);
+      return;
+    }
     onSubmit();
   }
+
   const jobOptions: string[] = OWNER_ROLES.includes(values.job_role as (typeof OWNER_ROLES)[number])
     ? [...OWNER_ROLES]
-    : [values.job_role || '产品经理', ...OWNER_ROLES];
+    : values.job_role
+      ? [values.job_role, ...OWNER_ROLES]
+      : [...OWNER_ROLES];
+
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={mode === 'create' ? '新增账号' : '编辑账号'}>
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'create' ? '新增账号' : '编辑账号'}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !saving) onCancel();
+      }}
+    >
       <div className="dialog dialog-sm">
         <div className="dlg-hd">
           <h2>{mode === 'create' ? '新增账号' : '编辑账号'}</h2>
           <button
+            ref={closeRef}
             type="button"
             className="icon-btn"
             aria-label="关闭"
@@ -322,77 +464,111 @@ export function AccountFormDialog({
             ×
           </button>
         </div>
-        <form onSubmit={handleSubmit} noValidate>
+        <form ref={formRef} onSubmit={handleSubmit} noValidate>
           <div className="dlg-bd">
-            {mode === 'create' ? (
-              <div className="fld">
-                <label htmlFor="acct-username">用户名*</label>
+            <FormFields>
+              {mode === 'create' ? (
+                <Field label="用户名" htmlFor="acct-username" required error={fieldError('username')}>
+                  <input
+                    id="acct-username"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="小写字母、数字或 . _ -"
+                    value={values.username}
+                    disabled={saving}
+                    onBlur={() => markTouched('username')}
+                    onChange={(event) => update('username', event.target.value)}
+                  />
+                </Field>
+              ) : (
+                <Field label="用户名" htmlFor="acct-username-ro">
+                  <div className="ro" id="acct-username-ro">
+                    {account?.username}
+                  </div>
+                </Field>
+              )}
+              <Field label="显示名" htmlFor="acct-display" required error={fieldError('display_name')}>
                 <input
-                  id="acct-username"
+                  id="acct-display"
                   type="text"
-                  maxLength={40}
-                  autoComplete="off"
-                  value={values.username}
+                  value={values.display_name}
                   disabled={saving}
-                  onChange={(event) => onChange({ ...values, username: event.target.value })}
+                  onBlur={() => markTouched('display_name')}
+                  onChange={(event) => update('display_name', event.target.value)}
                 />
-              </div>
-            ) : (
-              <p className="acct-edit-user">用户名：{account?.username}</p>
-            )}
-            <div className="fld">
-              <label htmlFor="acct-display">显示名*</label>
-              <input
-                id="acct-display"
-                type="text"
-                maxLength={64}
-                value={values.display_name}
-                disabled={saving}
-                onChange={(event) => onChange({ ...values, display_name: event.target.value })}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="acct-job">岗位*</label>
-              <select
-                id="acct-job"
-                value={values.job_role}
-                disabled={saving}
-                onChange={(event) => onChange({ ...values, job_role: event.target.value })}
-              >
-                {jobOptions.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fld">
-              <label htmlFor="acct-role">角色</label>
-              <select
-                id="acct-role"
-                value={values.role}
-                disabled={saving}
-                onChange={(event) => onChange({ ...values, role: event.target.value as Role })}
-              >
-                <option
-                  value="member"
-                  disabled={mode === 'edit' && isSelf}
-                  title={
-                    mode === 'edit' && isSelf
-                      ? selfIsLastAdmin
-                        ? '至少保留一名启用的管理员'
-                        : '不能把自己降级为成员'
-                      : undefined
-                  }
+              </Field>
+              <Field label="岗位" htmlFor="acct-job" required error={fieldError('job_role')}>
+                <select
+                  id="acct-job"
+                  value={values.job_role}
+                  disabled={saving}
+                  onBlur={() => markTouched('job_role')}
+                  onChange={(event) => update('job_role', event.target.value, true)}
                 >
-                  成员
-                </option>
-                <option value="admin">管理员</option>
-              </select>
-            </div>
-            {error && (
+                  <option value="">请选择岗位</option>
+                  {jobOptions.map((role) => (
+                    <option key={role} value={role}>
+                      {role}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="角色" htmlFor="acct-role" optional error={fieldError('role')}>
+                <select
+                  id="acct-role"
+                  value={values.role}
+                  disabled={saving}
+                  onBlur={() => markTouched('role')}
+                  onChange={(event) => update('role', event.target.value as Role, true)}
+                >
+                  <option
+                    value="member"
+                    disabled={mode === 'edit' && isSelf}
+                    title={
+                      mode === 'edit' && isSelf
+                        ? selfIsLastAdmin
+                          ? '至少保留一名启用的管理员'
+                          : '不能把自己降级为成员'
+                        : undefined
+                    }
+                  >
+                    成员
+                  </option>
+                  <option value="admin">管理员</option>
+                </select>
+              </Field>
+              {mode === 'edit' && (
+                <Field label="状态" htmlFor="acct-status" optional error={fieldError('is_active')}>
+                  <select
+                    id="acct-status"
+                    value={values.is_active ? 'active' : 'inactive'}
+                    disabled={saving}
+                    onBlur={() => markTouched('is_active')}
+                    onChange={(event) =>
+                      update('is_active', event.target.value === 'active', true)
+                    }
+                  >
+                    <option value="active">启用</option>
+                    <option
+                      value="inactive"
+                      disabled={isSelf}
+                      title={
+                        isSelf
+                          ? selfIsLastAdmin
+                            ? '至少保留一名启用的管理员'
+                            : '不能停用自己'
+                          : undefined
+                      }
+                    >
+                      停用
+                    </option>
+                  </select>
+                </Field>
+              )}
+            </FormFields>
+            {formError && (
               <p className="form-err acct-form-err" role="alert">
-                {error}
+                {formError}
               </p>
             )}
           </div>
@@ -401,7 +577,7 @@ export function AccountFormDialog({
               取消
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? '保存中…' : '保存'}
+              {saving ? '保存中…' : mode === 'create' ? '新增账号' : '保存修改'}
             </button>
           </div>
         </form>
@@ -429,8 +605,31 @@ export function AccountsConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        onCancel();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [saving, onCancel]);
+
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !saving) onCancel();
+      }}
+    >
       <div className="dialog dialog-sm">
         <div className="dlg-hd">
           <h2>{title}</h2>
@@ -453,7 +652,13 @@ export function AccountsConfirmDialog({
           )}
         </div>
         <div className="dlg-ft">
-          <button type="button" className="btn" onClick={onCancel} disabled={saving}>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="btn"
+            onClick={onCancel}
+            disabled={saving}
+          >
             取消
           </button>
           <button
@@ -470,42 +675,49 @@ export function AccountsConfirmDialog({
   );
 }
 
-export function InitialPasswordDialog({
+export function InitialPasswordReveal({
   username,
   password,
+  message = ACCOUNT_TOASTS.created,
   onCopy,
   onClose,
 }: {
   username: string;
   password: string;
+  message?: string;
   onCopy: () => void;
   onClose: () => void;
 }) {
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="初始口令">
-      <div className="dialog dialog-sm">
-        <div className="dlg-hd">
-          <h2>初始口令</h2>
-        </div>
-        <div className="dlg-bd">
-          <p className="acct-confirm-msg">{username} 的初始口令：</p>
-          <div className="pwd-box">
-            <code className="pwd-value">{password}</code>
-            <button type="button" className="btn" onClick={onCopy}>
-              复制
-            </button>
-          </div>
-          <p className="pwd-warn">仅显示一次，关闭后无法再查看</p>
-        </div>
-        <div className="dlg-ft">
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            我已保存，关闭
-          </button>
-        </div>
+    <div
+      className="pwd-reveal"
+      role="region"
+      aria-label="初始口令"
+      data-autodismiss="false"
+    >
+      <div className="pwd-hd">
+        <SuccessTick />
+        <span>{message}</span>
       </div>
+      <div className="pwd-row">
+        <code className="pwd-code" id="init-pwd" aria-label={`${username} 的初始口令`}>
+          {password}
+        </code>
+        <button type="button" className="btn btn-sm" onClick={onCopy}>
+          复制
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onClose}>
+          我已保存，关闭
+        </button>
+      </div>
+      <p className="pwd-note">
+        初始口令仅显示这一次；离开或刷新本页、或点击「我已保存，关闭」后即清空，不再显示、不可再查看或重开，成员首登需修改密码。
+      </p>
     </div>
   );
 }
+
+export const InitialPasswordDialog = InitialPasswordReveal;
 
 export default function AccountsPage({
   user,
@@ -537,6 +749,7 @@ export default function AccountsPage({
   const [initialPwd, setInitialPwd] = useState<{
     username: string;
     password: string;
+    message: string;
   } | null>(null);
 
   function openCreate() {
@@ -570,9 +783,13 @@ export default function AccountsPage({
       }
       setDialog(null);
       setForm(EMPTY_ACCOUNT_FORM);
-      setInitialPwd({ username: result.username, password: result.initialPassword });
+      setInitialPwd({
+        username: result.username,
+        password: result.initialPassword,
+        message: ACCOUNT_TOASTS.created,
+      });
       onAccountsChanged?.();
-      onToast?.('账号已创建');
+      onToast?.(ACCOUNT_TOASTS.created);
     } else {
       const isSelf = dialog.account.id === user.id;
       const result = await updateAccountAction(dialog.account, form, isSelf);
@@ -583,7 +800,7 @@ export default function AccountsPage({
       }
       setDialog(null);
       onAccountsChanged?.();
-      onToast?.('账号已保存');
+      onToast?.(ACCOUNT_TOASTS.saved);
     }
   }
 
@@ -615,9 +832,13 @@ export default function AccountsPage({
       return;
     }
     setConfirm(null);
-    setInitialPwd({ username: result.username, password: result.initialPassword });
+    setInitialPwd({
+      username: result.username,
+      password: result.initialPassword,
+      message: ACCOUNT_TOASTS.reset,
+    });
     onAccountsChanged?.();
-    onToast?.('口令已重置');
+    onToast?.(ACCOUNT_TOASTS.reset);
   }
 
   async function confirmDisable() {
@@ -636,7 +857,7 @@ export default function AccountsPage({
     }
     setConfirm(null);
     onAccountsChanged?.();
-    onToast?.('账号已停用');
+    onToast?.(ACCOUNT_TOASTS.disabled);
   }
 
   async function handleEnable(account: Account) {
@@ -649,7 +870,7 @@ export default function AccountsPage({
       return;
     }
     onAccountsChanged?.();
-    onToast?.('账号已启用');
+    onToast?.(ACCOUNT_TOASTS.enabled);
   }
 
   async function handleCopy() {
@@ -700,6 +921,7 @@ export default function AccountsPage({
 
       {dialog && (
         <AccountFormDialog
+          key={dialog.mode === 'edit' ? `edit-${dialog.account.id}` : 'create'}
           mode={dialog.mode}
           account={dialog.mode === 'edit' ? dialog.account : undefined}
           values={form}
@@ -713,7 +935,10 @@ export default function AccountsPage({
           }
           saving={formSaving}
           error={formError}
-          onChange={setForm}
+          onChange={(next) => {
+            setForm(next);
+            if (formError) setFormError(null);
+          }}
           onCancel={closeFormDialog}
           onSubmit={() => void submitForm()}
         />
@@ -739,9 +964,10 @@ export default function AccountsPage({
       )}
 
       {initialPwd && (
-        <InitialPasswordDialog
+        <InitialPasswordReveal
           username={initialPwd.username}
           password={initialPwd.password}
+          message={initialPwd.message}
           onCopy={() => void handleCopy()}
           onClose={() => setInitialPwd(null)}
         />

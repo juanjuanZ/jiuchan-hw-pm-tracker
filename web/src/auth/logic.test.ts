@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import {
+  PASSWORD_FIELD_ORDER,
   changePasswordErrorMessage,
   loginErrorMessage,
+  passwordChangeFieldErrors,
   resolveAuthScreen,
   validatePasswordChange,
 } from './logic';
@@ -28,12 +30,12 @@ describe('resolveAuthScreen', () => {
 });
 
 describe('loginErrorMessage', () => {
-  it('maps 401 to a friendly credential message', () => {
+  it('maps 401 to a specific credential message with fix hint', () => {
     expect(loginErrorMessage(new ApiError(401, { detail: 'invalid_credentials' }))).toBe(
-      '用户名或口令错误',
+      '用户名或口令错误，请核对后重新输入（当前输入不匹配）',
     );
     expect(loginErrorMessage(new ApiError(403, { detail: 'account_disabled' }))).toBe(
-      '账号已停用，请联系管理员',
+      '账号已停用，请联系管理员启用（当前账号已停用）',
     );
   });
 
@@ -47,15 +49,15 @@ describe('loginErrorMessage', () => {
 });
 
 describe('validatePasswordChange', () => {
-  it('requires the current password', () => {
+  it('requires the current password with a specific message', () => {
     expect(validatePasswordChange({ current: '', next: 'NewPassw0rd!', confirm: 'NewPassw0rd!' })).toBe(
-      '请输入当前密码',
+      '当前密码不能为空，请填写当前密码（当前为空）',
     );
   });
 
-  it('rejects short new passwords', () => {
+  it('rejects short new passwords with current length', () => {
     expect(validatePasswordChange({ current: 'OldPassw0rd!', next: 'short', confirm: 'short' })).toBe(
-      '新密码至少 8 位',
+      '新密码至少 8 位，请改为 8 位以上的新密码（当前 5 位）',
     );
   });
 
@@ -66,7 +68,7 @@ describe('validatePasswordChange', () => {
         next: 'SamePassw0rd!',
         confirm: 'SamePassw0rd!',
       }),
-    ).toBe('新密码不能与当前密码相同');
+    ).toBe('新密码不能与当前密码相同，请换一个新密码（当前与当前密码相同）');
   });
 
   it('rejects mismatched confirmation', () => {
@@ -76,7 +78,7 @@ describe('validatePasswordChange', () => {
         next: 'NewPassw0rd!',
         confirm: 'OtherPassw0rd!',
       }),
-    ).toBe('两次输入的新密码不一致');
+    ).toBe('两次输入的新密码不一致，请重新输入确认新密码（当前两次不一致）');
   });
 
   it('accepts a valid change', () => {
@@ -90,16 +92,46 @@ describe('validatePasswordChange', () => {
   });
 });
 
+describe('passwordChangeFieldErrors', () => {
+  it('returns errors in visual order with concrete messages', () => {
+    const errors = passwordChangeFieldErrors({
+      current: 'oldpass1',
+      next: 'abc123',
+      confirm: 'abc124',
+    });
+    expect(PASSWORD_FIELD_ORDER.map((key) => Boolean(errors[key]))).toEqual([false, true, true]);
+    expect(errors.next).toBe('新密码至少 8 位，请改为 8 位以上的新密码（当前 6 位）');
+    expect(errors.confirm).toBe('两次输入的新密码不一致，请重新输入确认新密码（当前两次不一致）');
+  });
+
+  it('reports empty required fields and same-as-current password', () => {
+    const empty = passwordChangeFieldErrors({ current: '', next: '', confirm: '' });
+    expect(empty).toEqual({
+      current: '当前密码不能为空，请填写当前密码（当前为空）',
+      next: '新密码不能为空，请填写新密码（当前为空）',
+      confirm: '确认新密码不能为空，请再次输入新密码（当前为空）',
+    });
+    const same = passwordChangeFieldErrors({
+      current: 'SamePassw0rd!',
+      next: 'SamePassw0rd!',
+      confirm: 'SamePassw0rd!',
+    });
+    expect(same).toEqual({
+      next: '新密码不能与当前密码相同，请换一个新密码（当前与当前密码相同）',
+    });
+  });
+});
+
 describe('changePasswordErrorMessage', () => {
-  it('maps backend detail codes to Chinese messages', () => {
+  it('maps backend detail codes to specific Chinese messages', () => {
     expect(changePasswordErrorMessage(new ApiError(400, { detail: 'invalid_current_password' }))).toBe(
-      '当前密码不正确',
+      '当前密码不正确，请重新输入当前密码（当前密码不匹配）',
     );
     expect(changePasswordErrorMessage(new ApiError(400, { detail: 'password_too_short' }))).toBe(
-      '新密码至少 8 位',
+      '新密码至少 8 位，请改为 8 位以上的新密码（当前长度不足）',
     );
     expect(changePasswordErrorMessage(new ApiError(400, { detail: 'password_unchanged' }))).toBe(
-      '新密码不能与当前密码相同',
+      '新密码不能与当前密码相同，请换一个新密码（当前与当前密码相同）',
     );
   });
 

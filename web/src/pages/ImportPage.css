@@ -50,9 +50,17 @@
 }
 
 .imp-banner.ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid var(--ok-line);
   background: var(--ok-soft);
   color: var(--ok);
+}
+
+.imp-banner.ok .ok-check {
+  width: 14px;
+  height: 14px;
 }
 
 .imp-banner.err {

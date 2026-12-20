@@ -10,7 +10,7 @@ import type {
   ProjectStatus,
 } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
-import { TOAST_MS } from './ProjectDetailPage';
+import Toast, { TOAST_MS } from '../components/Toast';
 import './ProjectListPage.css';
 
 export const FILTER_STORAGE_KEY = 'tracker.list.filters';
@@ -588,7 +588,7 @@ export function DeleteConfirmDialog({
             disabled={deleting}
             onClick={onConfirm}
           >
-            确认删除
+            删除项目
           </button>
         </div>
       </div>
@@ -633,46 +633,58 @@ export function FilterRow({
         );
       })}
       <span className="f-divider" aria-hidden="true" />
-      <select
-        className={`sel${filters.stage ? ' is-set' : ''}`}
-        aria-label="按阶段筛选"
-        value={filters.stage ?? ''}
-        onChange={(event) =>
-          onChange(
-            sanitizeFilters({
-              ...filters,
-              stage: (event.target.value || null) as Phase | null,
-            }),
-          )
-        }
-      >
-        <option value="">按阶段</option>
-        {STAGE_OPTIONS.map((stage) => (
-          <option key={stage} value={stage}>
-            {stage}
-          </option>
-        ))}
-      </select>
-      <select
-        className={`sel${filters.status ? ' is-set' : ''}`}
-        aria-label="按状态筛选"
-        value={filters.status ?? ''}
-        onChange={(event) =>
-          onChange(
-            sanitizeFilters({
-              ...filters,
-              status: (event.target.value || null) as ProjectStatus | null,
-            }),
-          )
-        }
-      >
-        <option value="">按状态</option>
-        {STATUS_OPTIONS.map((status) => (
-          <option key={status} value={status}>
-            {statusLabel(status)}
-          </option>
-        ))}
-      </select>
+      <div className="filter-field">
+        <label className="filter-label" htmlFor={`${id ?? 'filter'}-stage`}>
+          阶段
+        </label>
+        <select
+          id={`${id ?? 'filter'}-stage`}
+          className={`sel${filters.stage ? ' is-set' : ''}`}
+          aria-label="按阶段筛选"
+          value={filters.stage ?? ''}
+          onChange={(event) =>
+            onChange(
+              sanitizeFilters({
+                ...filters,
+                stage: (event.target.value || null) as Phase | null,
+              }),
+            )
+          }
+        >
+          <option value="">按阶段</option>
+          {STAGE_OPTIONS.map((stage) => (
+            <option key={stage} value={stage}>
+              {stage}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="filter-field">
+        <label className="filter-label" htmlFor={`${id ?? 'filter'}-status`}>
+          状态
+        </label>
+        <select
+          id={`${id ?? 'filter'}-status`}
+          className={`sel${filters.status ? ' is-set' : ''}`}
+          aria-label="按状态筛选"
+          value={filters.status ?? ''}
+          onChange={(event) =>
+            onChange(
+              sanitizeFilters({
+                ...filters,
+                status: (event.target.value || null) as ProjectStatus | null,
+              }),
+            )
+          }
+        >
+          <option value="">按状态</option>
+          {STATUS_OPTIONS.map((status) => (
+            <option key={status} value={status}>
+              {statusLabel(status)}
+            </option>
+          ))}
+        </select>
+      </div>
       <button
         type="button"
         className="linkbtn f-clear"
@@ -962,11 +974,7 @@ export default function ProjectListPage({
           onConfirm={confirmDelete}
         />
       )}
-      {toast && (
-        <div id="toast" role="status" aria-live="polite">
-          {toast}
-        </div>
-      )}
+      {toast && <Toast message={toast} />}
     </section>
   );
 }

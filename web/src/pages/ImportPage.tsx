@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ApiError, apiErrorMessage, importProjects } from '../api/client';
+import SuccessTick from '../components/SuccessTick';
 import type { ImportErrorItem, ImportResult } from '../api/types';
 import './ImportPage.css';
 
@@ -32,7 +33,10 @@ export function summarizeImport(result: ImportResult): ImportSummary {
     updated: result.updated,
     skipped: result.skipped,
     errorRows,
-    message: errorRows > 0 ? `导入完成，有 ${errorRows} 行错误` : '导入完成',
+    message:
+      errorRows > 0
+        ? `导入完成，有 ${errorRows} 行错误，请查看下方错误明细`
+        : '导入完成，可查看下方统计结果',
   };
 }
 
@@ -234,7 +238,8 @@ export function ImportPanel({ onImported }: { onImported?: () => void }) {
       {view.kind === 'success' && (
         <section className="imp-result" aria-live="polite">
           <div className="imp-banner ok" role="status">
-            {summarizeImport(view.result).message}
+            <SuccessTick />
+            <span>{summarizeImport(view.result).message}</span>
           </div>
           <Stats result={view.result} />
           <ErrorTable errors={view.result.errors} />

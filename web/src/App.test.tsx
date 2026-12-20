@@ -10,6 +10,8 @@ import App, {
   SIDEBAR_STORAGE_KEY,
   ShellView,
   APP_VERSION,
+  PASSWORD_SAVED_TOAST,
+  loginFieldErrors,
   GuideButton,
   ReminderBell,
   markOnboardingSeen,
@@ -155,26 +157,48 @@ describe('App shell views', () => {
     expect(html).toContain('class="auth-brand"');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html).toContain('class="fld"');
-    expect(html).toContain('<label for="lg-account">账号</label>');
-    expect(html).toContain('<label for="lg-password">密码</label>');
+    expect(html).toContain('class="form-fields"');
+    expect(html).toContain('<label class="field-label" for="lg-account">账号<span class="req" aria-label="必填">*</span></label>');
+    expect(html).toContain('<label class="field-label" for="lg-password">密码<span class="req" aria-label="必填">*</span></label>');
     expect(html).toContain('class="btn btn-primary btn-block"');
   });
 
-  it('change password view renders three password inputs and save state', () => {
+  it('change password view renders three required password fields and action button', () => {
     const html = renderToStaticMarkup(
-      <ChangePasswordView submitting={true} error="新密码至少 8 位" onSave={() => {}} />,
+      <ChangePasswordView
+        submitting={true}
+        error="新密码至少 8 位，请改为 8 位以上的新密码（当前 6 位）"
+        onSave={() => {}}
+        onCancel={() => {}}
+      />,
     );
-    expect(html).toContain('修改密码');
-    expect(html).toContain('当前密码');
-    expect(html).toContain('新密码');
-    expect(html).toContain('确认新密码');
+    expect(html).toContain('<h1 class="auth-title">修改密码</h1>');
+    expect(html).toContain('<label class="field-label" for="fp-old">当前密码<span class="req" aria-label="必填">*</span></label>');
+    expect(html).toContain('<label class="field-label" for="fp-new">新密码<span class="req" aria-label="必填">*</span></label>');
+    expect(html).toContain('<label class="field-label" for="fp-confirm">确认新密码<span class="req" aria-label="必填">*</span></label>');
     expect(html.match(/type="password"/g)?.length).toBe(3);
-    expect(html).toContain('保存中…');
+    expect(html).toContain('修改中…');
+    expect(html).not.toContain('保存中…');
+    expect(html).toContain('>取消</button>');
     expect(html).toContain('disabled');
     expect(html).toContain('class="view auth-view"');
     expect(html).toContain('class="auth-panel"');
     expect(html).toContain('class="form-err"');
+    expect(html).toContain('新密码至少 8 位，请改为 8 位以上的新密码（当前 6 位）');
+  });
+
+  it('login validates required fields with concrete copy and change-password has success copy', () => {
+    expect(loginFieldErrors({ username: '', password: '' })).toEqual({
+      username: '账号不能为空，请填写账号（当前为空）',
+      password: '密码不能为空，请填写密码（当前为空）',
+    });
+    expect(PASSWORD_SAVED_TOAST).toBe('已保存，下次登录请使用新密码');
+    const forced = renderToStaticMarkup(
+      <ChangePasswordView submitting={false} error={null} onSave={() => {}} />,
+    );
+    expect(forced).toContain('修改密码');
+    expect(forced).not.toContain('>取消</button>');
+    expect(forced).toContain('aria-required="true"');
   });
 
   it('load error view shows friendly message and retry button', () => {
@@ -205,7 +229,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.14.0');
+    expect(APP_VERSION).toBe('0.14.1');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');

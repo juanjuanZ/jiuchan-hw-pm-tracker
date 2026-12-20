@@ -594,3 +594,35 @@
     grid-column: 1 / -1;
   }
 }
+
+.detail-fields-wrap {
+  padding: 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.detail-fields-wrap .field .ro {
+  min-height: 34px;
+  padding: 7px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.detail-fields-wrap .ro .badge {
+  flex: none;
+}
+
+.detail-fields-wrap .field textarea.risk-note {
+  height: 58px;
+  min-height: 58px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.detail-form-err {
+  margin: 10px 0 0;
+}

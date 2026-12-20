@@ -58,7 +58,7 @@ describe('summarizeImport', () => {
       updated: 3,
       skipped: 1,
       errorRows: 0,
-      message: '导入完成',
+      message: '导入完成，可查看下方统计结果',
     });
   });
 
@@ -72,13 +72,13 @@ describe('summarizeImport', () => {
           { row: 10, column: 'G', field: '节点#1', message: '节点日期无法解析' },
         ],
       }),
-    ).toMatchObject({ errorRows: 2, message: '导入完成，有 2 行错误' });
+    ).toMatchObject({ errorRows: 2, message: '导入完成，有 2 行错误，请查看下方错误明细' });
   });
 
   it('keeps zero counts friendly', () => {
     expect(
       summarizeImport({ inserted: 0, updated: 0, skipped: 0, error_rows: 0, errors: [] }),
-    ).toMatchObject({ inserted: 0, updated: 0, skipped: 0, errorRows: 0, message: '导入完成' });
+    ).toMatchObject({ inserted: 0, updated: 0, skipped: 0, errorRows: 0, message: '导入完成，可查看下方统计结果' });
   });
 });
 

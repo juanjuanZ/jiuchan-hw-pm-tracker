@@ -12,24 +12,32 @@ import {
 } from './api/client';
 import type { Account, AuthUser } from './api/types';
 import OnboardingTour, { type TourNav } from './components/OnboardingTour';
+import Toast from './components/Toast';
+import Field, { FormFields } from './components/Field';
+import { firstErrorKey, focusFirstInvalid, requiredError } from './components/formValidation';
 import {
+  PASSWORD_FIELD_IDS,
+  PASSWORD_FIELD_ORDER,
   changePasswordErrorMessage,
   isAdmin,
   loginErrorMessage,
+  passwordChangeFieldErrors,
   resolveAuthScreen,
   roleLabel,
   validatePasswordChange,
+  type PasswordChangeField,
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
 import AccountsPage from './pages/AccountsPage';
 import HomePage from './pages/home/HomePage';
-import CreateProjectDialog, { type CreateTab } from './pages/CreateProjectDialog';
+import CreateProjectDialog, { CREATE_SUCCESS_TOAST, type CreateTab } from './pages/CreateProjectDialog';
 import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
 import ReminderCenterPage from './pages/ReminderCenterPage';
 import ReminderSettingsPage from './pages/ReminderSettingsPage';
 import { badgeText, bellAriaLabel, pollUnreadCount, UNREAD_POLL_MS } from './pages/reminderLogic';
 import StatsPage from './pages/StatsPage';
+import './App.css';
 
 export type View =
   | { name: 'home' }
@@ -83,7 +91,8 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.14.1';
+export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };
@@ -324,6 +333,30 @@ export function LoadErrorView({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+export type LoginField = 'username' | 'password';
+export const LOGIN_FIELD_IDS: Record<LoginField, string> = {
+  username: 'lg-account',
+  password: 'lg-password',
+};
+export const LOGIN_FIELD_ORDER: LoginField[] = ['username', 'password'];
+export const PASSWORD_MODAL_FIELD_IDS: Record<PasswordChangeField, string> = {
+  current: 'cp-old',
+  next: 'cp-new',
+  confirm: 'cp-confirm',
+};
+
+export function loginFieldErrors(values: {
+  username: string;
+  password: string;
+}): Partial<Record<LoginField, string>> {
+  const errors: Partial<Record<LoginField, string>> = {};
+  const username = requiredError('账号', values.username);
+  if (username) errors.username = username;
+  const password = requiredError('密码', values.password);
+  if (password) errors.password = password;
+  return errors;
+}
+
 export function LoginView({
   submitting,
   error,
@@ -335,16 +368,33 @@ export function LoginView({
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
-  const shownError = localError ?? error;
+  const [touched, setTouched] = useState<Partial<Record<LoginField, boolean>>>({});
+  const [attempted, setAttempted] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingFocus = useRef(false);
+  const errors = loginFieldErrors({ username, password });
+  const fieldError = (field: LoginField) =>
+    attempted || touched[field] ? (errors[field] ?? '') : '';
+
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    pendingFocus.current = false;
+    focusFirstInvalid(formRef.current, LOGIN_FIELD_ORDER.map((field) => LOGIN_FIELD_IDS[field]));
+  }, [focusTick]);
+
+  const localShown = LOGIN_FIELD_ORDER.some((field) => fieldError(field));
+  const shownError = localShown ? null : error;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!username.trim() || !password) {
-      setLocalError('请输入账号和密码');
+    if (submitting) return;
+    setAttempted(true);
+    if (firstErrorKey(errors, LOGIN_FIELD_ORDER)) {
+      pendingFocus.current = true;
+      setFocusTick((n) => n + 1);
       return;
     }
-    setLocalError(null);
     onLogin(username.trim(), password);
   }
 
@@ -358,29 +408,31 @@ export function LoginView({
           <span className="auth-title">项目跟踪／汇报工具</span>
         </div>
         <h1 className="auth-title">登录</h1>
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="fld">
-            <label htmlFor="lg-account">账号</label>
-            <input
-              id="lg-account"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="lg-password">密码</label>
-            <input
-              id="lg-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
+        <form ref={formRef} onSubmit={handleSubmit} noValidate>
+          <FormFields>
+            <Field label="账号" htmlFor="lg-account" required error={fieldError('username')}>
+              <input
+                id="lg-account"
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
+                disabled={submitting}
+              />
+            </Field>
+            <Field label="密码" htmlFor="lg-password" required error={fieldError('password')}>
+              <input
+                id="lg-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, password: true }))}
+                disabled={submitting}
+              />
+            </Field>
+          </FormFields>
           {shownError && (
             <p className="form-err" role="alert">
               {shownError}
@@ -399,17 +451,49 @@ export function ChangePasswordView({
   submitting,
   error,
   onSave,
+  onCancel,
 }: {
   submitting: boolean;
   error: string | null;
   onSave: (current: string, next: string, confirm: string) => void;
+  onCancel?: () => void;
 }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [touched, setTouched] = useState<Partial<Record<PasswordChangeField, boolean>>>({});
+  const [attempted, setAttempted] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingFocus = useRef(false);
+  const values = { current, next, confirm };
+  const errors = passwordChangeFieldErrors(values);
+  const fieldError = (field: PasswordChangeField) =>
+    attempted || touched[field] ? (errors[field] ?? '') : '';
+  const markTouched = (field: PasswordChangeField) =>
+    setTouched((prev) => ({ ...prev, [field]: true }));
+
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    pendingFocus.current = false;
+    focusFirstInvalid(
+      formRef.current,
+      PASSWORD_FIELD_ORDER.map((field) => PASSWORD_FIELD_IDS[field]),
+    );
+  }, [focusTick]);
+
+  const localShown = PASSWORD_FIELD_ORDER.some((field) => fieldError(field));
+  const shownError = localShown ? null : error;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
+    setAttempted(true);
+    if (firstErrorKey(errors, PASSWORD_FIELD_ORDER)) {
+      pendingFocus.current = true;
+      setFocusTick((n) => n + 1);
+      return;
+    }
     onSave(current, next, confirm);
   }
 
@@ -423,48 +507,57 @@ export function ChangePasswordView({
           <span className="auth-title">项目跟踪／汇报工具</span>
         </div>
         <h1 className="auth-title">修改密码</h1>
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="fld">
-            <label htmlFor="fp-old">当前密码</label>
-            <input
-              id="fp-old"
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="fp-new">新密码</label>
-            <input
-              id="fp-new"
-              type="password"
-              autoComplete="new-password"
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="fp-confirm">确认新密码</label>
-            <input
-              id="fp-confirm"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          {error && (
+        <form ref={formRef} onSubmit={handleSubmit} noValidate>
+          <FormFields>
+            <Field label="当前密码" htmlFor="fp-old" required error={fieldError('current')}>
+              <input
+                id="fp-old"
+                type="password"
+                autoComplete="current-password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                onBlur={() => markTouched('current')}
+                disabled={submitting}
+              />
+            </Field>
+            <Field label="新密码" htmlFor="fp-new" required error={fieldError('next')}>
+              <input
+                id="fp-new"
+                type="password"
+                autoComplete="new-password"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+                onBlur={() => markTouched('next')}
+                disabled={submitting}
+              />
+            </Field>
+            <Field label="确认新密码" htmlFor="fp-confirm" required error={fieldError('confirm')}>
+              <input
+                id="fp-confirm"
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                onBlur={() => markTouched('confirm')}
+                disabled={submitting}
+              />
+            </Field>
+          </FormFields>
+          {shownError && (
             <p className="form-err" role="alert">
-              {error}
+              {shownError}
             </p>
           )}
-          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-            {submitting ? '保存中…' : '保存'}
-          </button>
+          <div className="auth-actions">
+            {onCancel && (
+              <button type="button" className="btn" onClick={onCancel} disabled={submitting}>
+                取消
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? '修改中…' : '修改密码'}
+            </button>
+          </div>
         </form>
       </div>
     </div>
@@ -567,6 +660,8 @@ export function ShellView({
   onReplayTour,
   onOpenReminders,
   onOpenReminderSettings,
+  initialToast = null,
+  onInitialToastShown,
 }: {
   user: AuthUser;
   view: View;
@@ -591,6 +686,8 @@ export function ShellView({
   onReplayTour?: () => void;
   onOpenReminders?: () => void;
   onOpenReminderSettings?: () => void;
+  initialToast?: string | null;
+  onInitialToastShown?: () => void;
 }) {
   const active = activeNav(view);
   const admin = isAdmin(user);
@@ -626,6 +723,19 @@ export function ShellView({
       window.clearInterval(timer);
     };
   }, []);
+  const [pwdTouched, setPwdTouched] = useState<Partial<Record<PasswordChangeField, boolean>>>({});
+  const [pwdAttempted, setPwdAttempted] = useState(false);
+  const [pwdFocusTick, setPwdFocusTick] = useState(0);
+  const pwdFormRef = useRef<HTMLFormElement>(null);
+  const pwdCloseRef = useRef<HTMLButtonElement>(null);
+  const pwdPendingFocus = useRef(false);
+  const initialToastShown = useRef(false);
+  const pwdValues = { current: pwdCurrent, next: pwdNext, confirm: pwdConfirm };
+  const pwdErrors = passwordChangeFieldErrors(pwdValues);
+  const pwdFieldError = (field: PasswordChangeField) =>
+    pwdAttempted || pwdTouched[field] ? (pwdErrors[field] ?? '') : '';
+  const pwdLocalShown = PASSWORD_FIELD_ORDER.some((field) => pwdFieldError(field));
+  const pwdShownError = pwdLocalShown ? null : pwdError;
 
   useEffect(() => {
     document.body.classList.add('has-shell');
@@ -649,6 +759,36 @@ export function ShellView({
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
   }
 
+  useEffect(() => {
+    if (initialToastShown.current || !initialToast) return;
+    initialToastShown.current = true;
+    showToast(initialToast);
+    onInitialToastShown?.();
+  }, [initialToast]);
+
+  useEffect(() => {
+    if (!pwdOpen) return;
+    pwdCloseRef.current?.focus();
+  }, [pwdOpen]);
+
+  useEffect(() => {
+    if (!pwdOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') closePwdDialog();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [pwdOpen, pwdSaving]);
+
+  useEffect(() => {
+    if (!pwdPendingFocus.current) return;
+    pwdPendingFocus.current = false;
+    focusFirstInvalid(
+      pwdFormRef.current,
+      PASSWORD_FIELD_ORDER.map((field) => PASSWORD_MODAL_FIELD_IDS[field]),
+    );
+  }, [pwdFocusTick]);
+
   const bumpData = () => setDataRefresh((n) => n + 1);
   const listProps = {
     onOpenProject,
@@ -664,6 +804,8 @@ export function ShellView({
     setPwdNext('');
     setPwdConfirm('');
     setPwdError(null);
+    setPwdTouched({});
+    setPwdAttempted(false);
     setPwdOpen(true);
   }
 
@@ -676,13 +818,10 @@ export function ShellView({
   function submitPwd(e: FormEvent) {
     e.preventDefault();
     if (pwdSaving) return;
-    const validation = validatePasswordChange({
-      current: pwdCurrent,
-      next: pwdNext,
-      confirm: pwdConfirm,
-    });
-    if (validation) {
-      setPwdError(validation);
+    setPwdAttempted(true);
+    if (firstErrorKey(pwdErrors, PASSWORD_FIELD_ORDER)) {
+      pwdPendingFocus.current = true;
+      setPwdFocusTick((n) => n + 1);
       return;
     }
     setPwdError(null);
@@ -693,7 +832,9 @@ export function ShellView({
         setPwdCurrent('');
         setPwdNext('');
         setPwdConfirm('');
-        showToast('密码已修改');
+        setPwdTouched({});
+        setPwdAttempted(false);
+        showToast(PASSWORD_SAVED_TOAST);
       })
       .catch((err: unknown) => setPwdError(changePasswordErrorMessage(err)))
       .finally(() => setPwdSaving(false));
@@ -891,7 +1032,7 @@ export function ShellView({
           onChanged={bumpData}
           onCreated={() => {
             bumpData();
-            showToast('已创建');
+            showToast(CREATE_SUCCESS_TOAST);
           }}
           accounts={accounts}
           accountsError={accountsError}
@@ -899,11 +1040,20 @@ export function ShellView({
         />
       )}
       {pwdOpen && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-label="修改密码">
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="修改密码"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closePwdDialog();
+          }}
+        >
           <div className="dialog dialog-sm">
             <div className="dlg-hd">
               <h2>修改密码</h2>
               <button
+                ref={pwdCloseRef}
                 type="button"
                 className="icon-btn"
                 aria-label="关闭"
@@ -913,44 +1063,46 @@ export function ShellView({
                 ×
               </button>
             </div>
-            <form onSubmit={submitPwd} noValidate>
+            <form ref={pwdFormRef} onSubmit={submitPwd} noValidate>
               <div className="dlg-bd">
-                <div className="fld">
-                  <label htmlFor="cp-old">当前密码</label>
-                  <input
-                    id="cp-old"
-                    type="password"
-                    autoComplete="current-password"
-                    value={pwdCurrent}
-                    onChange={(e) => setPwdCurrent(e.target.value)}
-                    disabled={pwdSaving}
-                  />
-                </div>
-                <div className="fld">
-                  <label htmlFor="cp-new">新密码</label>
-                  <input
-                    id="cp-new"
-                    type="password"
-                    autoComplete="new-password"
-                    value={pwdNext}
-                    onChange={(e) => setPwdNext(e.target.value)}
-                    disabled={pwdSaving}
-                  />
-                </div>
-                <div className="fld">
-                  <label htmlFor="cp-confirm">确认新密码</label>
-                  <input
-                    id="cp-confirm"
-                    type="password"
-                    autoComplete="new-password"
-                    value={pwdConfirm}
-                    onChange={(e) => setPwdConfirm(e.target.value)}
-                    disabled={pwdSaving}
-                  />
-                </div>
-                {pwdError && (
+                <FormFields>
+                  <Field label="当前密码" htmlFor="cp-old" required error={pwdFieldError('current')}>
+                    <input
+                      id="cp-old"
+                      type="password"
+                      autoComplete="current-password"
+                      value={pwdCurrent}
+                      onChange={(e) => setPwdCurrent(e.target.value)}
+                      onBlur={() => setPwdTouched((prev) => ({ ...prev, current: true }))}
+                      disabled={pwdSaving}
+                    />
+                  </Field>
+                  <Field label="新密码" htmlFor="cp-new" required error={pwdFieldError('next')}>
+                    <input
+                      id="cp-new"
+                      type="password"
+                      autoComplete="new-password"
+                      value={pwdNext}
+                      onChange={(e) => setPwdNext(e.target.value)}
+                      onBlur={() => setPwdTouched((prev) => ({ ...prev, next: true }))}
+                      disabled={pwdSaving}
+                    />
+                  </Field>
+                  <Field label="确认新密码" htmlFor="cp-confirm" required error={pwdFieldError('confirm')}>
+                    <input
+                      id="cp-confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      value={pwdConfirm}
+                      onChange={(e) => setPwdConfirm(e.target.value)}
+                      onBlur={() => setPwdTouched((prev) => ({ ...prev, confirm: true }))}
+                      disabled={pwdSaving}
+                    />
+                  </Field>
+                </FormFields>
+                {pwdShownError && (
                   <p className="form-err" role="alert" style={{ marginTop: 10 }}>
-                    {pwdError}
+                    {pwdShownError}
                   </p>
                 )}
               </div>
@@ -959,18 +1111,14 @@ export function ShellView({
                   取消
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={pwdSaving}>
-                  {pwdSaving ? '保存中…' : '保存'}
+                  {pwdSaving ? '修改中…' : '修改密码'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-      {toast && (
-        <div id="toast" role="status" aria-live="polite">
-          {toast}
-        </div>
-      )}
+      {toast && <Toast message={toast} />}
     </div>
   );
 }
@@ -983,6 +1131,7 @@ export default function App() {
   const [createTab, setCreateTab] = useState<CreateTab>('single');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shellToast, setShellToast] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -1056,6 +1205,7 @@ export default function App() {
       .then((u) => {
         setUser(u);
         setView(DEFAULT_VIEW);
+        setShellToast(null);
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => setError(loginErrorMessage(err)))
@@ -1075,6 +1225,7 @@ export default function App() {
       .then((u) => {
         setUser(u);
         setView(DEFAULT_VIEW);
+        setShellToast(PASSWORD_SAVED_TOAST);
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => setError(changePasswordErrorMessage(err)))
@@ -1096,6 +1247,7 @@ export default function App() {
         setAccounts([]);
         setAccountsError(null);
         setError(null);
+        setShellToast(null);
         setScreen('login');
       })
       .catch(() => setLogoutError('退出失败，请重试'))
@@ -1166,7 +1318,12 @@ export default function App() {
   }
   if (screen === 'change-password') {
     return (
-      <ChangePasswordView submitting={submitting} error={error} onSave={handleSavePassword} />
+      <ChangePasswordView
+        submitting={submitting || loggingOut}
+        error={error ?? logoutError}
+        onSave={handleSavePassword}
+        onCancel={handleLogout}
+      />
     );
   }
   if (screen === 'shell' && user) {
@@ -1197,6 +1354,8 @@ export default function App() {
           onReplayTour={handleReplayTour}
           onOpenReminders={() => setView({ name: 'reminders' })}
           onOpenReminderSettings={() => setView({ name: 'reminder-settings' })}
+          initialToast={shellToast}
+          onInitialToastShown={() => setShellToast(null)}
         />
         {tourOpen && (
           <OnboardingTour

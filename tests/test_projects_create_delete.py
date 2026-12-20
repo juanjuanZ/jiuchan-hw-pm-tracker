@@ -29,7 +29,7 @@ def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
 def test_health_reports_version_0_12_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.14.0"
+    assert resp.json()["version"] == "0.14.1"
 
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):
@@ -180,6 +180,55 @@ def test_create_validation_422(ready_client, settings, payload):
     resp = ready_client.post("/api/projects", json=payload)
     assert resp.status_code == 422
     assert _counts(settings) == (0, 0, 0)
+
+
+def test_create_plan_finish_before_start_422_specific_message(ready_client, settings):
+    resp = ready_client.post(
+        "/api/projects",
+        json={
+            "project_no": "R-001",
+            "name": "范围错误",
+            "plan_start_date": "2026-12-20",
+            "plan_finish_date": "2026-12-18",
+        },
+    )
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    expected = "计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）"
+    assert isinstance(detail, list)
+    assert any(expected in str(item.get("msg", "")) for item in detail), detail
+    assert _counts(settings) == (0, 0, 0)
+
+
+def test_create_plan_dates_equal_or_missing_allowed(ready_client):
+    equal = _create(
+        ready_client,
+        project_no="R-002",
+        name="同一天",
+        plan_start_date="2026-12-20",
+        plan_finish_date="2026-12-20",
+    )
+    assert equal.status_code == 201
+    assert equal.json()["project"]["plan_start_date"] == "2026-12-20"
+    assert equal.json()["project"]["plan_finish_date"] == "2026-12-20"
+
+    only_start = _create(
+        ready_client,
+        project_no="R-003",
+        name="仅开始",
+        plan_start_date="2026-12-20",
+    )
+    assert only_start.status_code == 201
+    assert only_start.json()["project"]["plan_finish_date"] is None
+
+    only_finish = _create(
+        ready_client,
+        project_no="R-004",
+        name="仅完成",
+        plan_finish_date="2026-12-18",
+    )
+    assert only_finish.status_code == 201
+    assert only_finish.json()["project"]["plan_start_date"] is None
 
 
 def test_delete_removes_project_nodes_and_logs_and_recreate_succeeds(ready_client, settings):

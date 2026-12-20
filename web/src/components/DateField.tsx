@@ -62,18 +62,22 @@ export function parseDateText(raw: string, required = false): DateTextParse {
   const text = raw.trim();
   if (!text) {
     return required
-      ? { ok: false, error: '必填日期不能为空' }
+      ? { ok: false, error: '日期不能为空，请填写日期（当前为空）' }
       : { ok: true, value: '' };
   }
+  const bad = {
+    ok: false as const,
+    error: `日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「${text}」）`,
+  };
   let match = /^(\d{4})(\d{2})(\d{2})$/.exec(text);
   if (!match) match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(text);
   if (!match) {
-    return { ok: false, error: '日期无效' };
+    return bad;
   }
   const [, y, m, d] = match;
   const iso = `${y}-${pad2(Number(m))}-${pad2(Number(d))}`;
   if (!isValidIsoDate(iso)) {
-    return { ok: false, error: '日期无效' };
+    return bad;
   }
   return { ok: true, value: iso };
 }
@@ -665,8 +669,10 @@ export default function DateField({
       setError('');
       emit(parsed.value);
     } else {
-      setDraft(value);
-      setError('');
+      const raw = draft.trim();
+      setDraft(raw);
+      setError(parsed.error);
+      if (raw) emit(raw);
     }
     setOpen(false);
     setFocusDay(false);
