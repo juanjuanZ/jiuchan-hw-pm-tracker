@@ -372,6 +372,35 @@ def test_patch_account_audit_disable_enable_and_role_sessions(app, settings, rea
         engine.dispose()
 
 
+def test_display_name_boundary_64_and_65(ready_client):
+    name64 = "名" * 64
+    name65 = "名" * 65
+
+    created = _create_account(ready_client, username="maxname", display_name=name64)
+    assert created.status_code == 201, created.text
+    account = created.json()["account"]
+    assert account["display_name"] == name64
+    account_id = account["id"]
+
+    too_long = _create_account(
+        ready_client, username="toolong", display_name=name65
+    )
+    assert too_long.status_code == 422, too_long.text
+    assert "显示名不能超过 64 个字符" in too_long.text
+
+    patched = ready_client.patch(
+        f"/api/accounts/{account_id}", json={"display_name": name64}
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["account"]["display_name"] == name64
+
+    patch_too_long = ready_client.patch(
+        f"/api/accounts/{account_id}", json={"display_name": name65}
+    )
+    assert patch_too_long.status_code == 422, patch_too_long.text
+    assert "显示名不能超过 64 个字符" in patch_too_long.text
+
+
 def test_patch_account_not_found_validation_and_password_reset_revokes_target(
     app, settings, ready_client
 ):

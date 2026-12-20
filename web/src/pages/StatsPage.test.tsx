@@ -1,12 +1,16 @@
+import * as React from 'react';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listProjects } from '../api/client';
 import { stageLabel, statusLabel } from '../api/types';
+import Collapse from '../components/Collapse';
 import StatsPage, {
   DrillDialog,
   StatsContent,
   TrendChart,
   loadStatsData,
+  type StatsContentProps,
 } from './StatsPage';
 import {
   CLEARED_STATS_FILTERS,
@@ -58,11 +62,204 @@ import { FIXED_TODAY, makeStatsProjects } from './stats/fixtures';
 
 function section(html: string, label: string): string {
   const re = new RegExp(
-    `<section class="stats-block[^"]*" aria-label="${label}">([\\s\\S]*?)<\\/section>`,
+    `<section[^>]*aria-label="${label}"[^>]*>([\\s\\S]*?)<\\/section>`,
   );
   const match = re.exec(html);
   if (!match) throw new Error(`section not found: ${label}`);
   return match[1];
+}
+
+type TestElement = ReactElement<Record<string, unknown>>;
+
+const reactInternals = (
+  React as unknown as {
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: {
+      ReactCurrentDispatcher: { current: unknown };
+    };
+  }
+).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+
+type HookFrame = { values: unknown[]; slot: number };
+
+function makeHookDispatcher(frame: HookFrame) {
+  return {
+    useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+      const index = frame.slot++;
+      let entry = frame.values[index] as { value: T } | undefined;
+      if (!entry) {
+        entry = {
+          value: typeof initial === 'function' ? (initial as () => T)() : initial,
+        };
+        frame.values[index] = entry;
+      }
+      const set = (next: T | ((prev: T) => T)) => {
+        entry!.value =
+          typeof next === 'function' ? (next as (prev: T) => T)(entry!.value) : next;
+      };
+      return [entry.value, set];
+    },
+  };
+}
+
+function createStatsHarness(overrides: Partial<StatsContentProps> = {}) {
+  const frame: HookFrame = { values: [], slot: 0 };
+  let current!: TestElement;
+  const render = () => {
+    const prev = reactInternals.ReactCurrentDispatcher.current;
+    reactInternals.ReactCurrentDispatcher.current = makeHookDispatcher(frame);
+    frame.slot = 0;
+    try {
+      current = (StatsContent as unknown as (p: StatsContentProps) => TestElement)({
+        data: makeStatsProjects(),
+        today: FIXED_TODAY,
+        ...overrides,
+      });
+    } finally {
+      reactInternals.ReactCurrentDispatcher.current = prev;
+    }
+    return current;
+  };
+  render();
+  return { render, tree: () => current };
+}
+
+function collectElements(node: ReactNode, out: TestElement[] = []): TestElement[] {
+  if (Array.isArray(node)) {
+    for (const child of node) collectElements(child, out);
+  } else if (isValidElement(node)) {
+    const el = node as TestElement;
+    out.push(el);
+    collectElements(el.props.children as ReactNode, out);
+  }
+  return out;
+}
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (isValidElement(node)) return textOf((node as TestElement).props.children as ReactNode);
+  return '';
+}
+
+function block(tree: TestElement, label: string): TestElement {
+  const found = collectElements(tree).find(
+    (el) => el.type === Collapse && el.props.label === label,
+  );
+  if (!found) throw new Error(`block not found: ${label}`);
+  return found;
+}
+
+function blockHtml(blockEl: TestElement): string {
+  return renderToStaticMarkup(blockEl);
+}
+
+function blockToggle(blockEl: TestElement) {
+  const prev = reactInternals.ReactCurrentDispatcher.current;
+  reactInternals.ReactCurrentDispatcher.current = { useId: () => ':r-block:' };
+  let rendered: TestElement;
+  try {
+    rendered = (
+      blockEl.type as unknown as (p: Record<string, unknown>) => TestElement
+    )(blockEl.props);
+  } finally {
+    reactInternals.ReactCurrentDispatcher.current = prev;
+  }
+  const elements = collectElements(rendered);
+  const button = elements.find(
+    (el) => el.type === 'button' && String(el.props.className).includes('collapse-toggle'),
+  )!;
+  const chev = elements.find((el) => el.props.className === 'collapse-chev')!;
+  return { rendered, button, chev };
+}
+
+function clickToggle(blockEl: TestElement) {
+  (blockToggle(blockEl).button.props.onClick as () => void)();
+}
+
+function actionsButtons(blockEl: TestElement): TestElement[] {
+  const actions = blockEl.props.actions as ReactNode;
+  if (!isValidElement(actions)) return [];
+  let expanded: ReactNode = actions;
+  if (typeof actions.type === 'function') {
+    expanded = (
+      actions.type as unknown as (p: Record<string, unknown>) => ReactNode
+    )(actions.props as Record<string, unknown>);
+  }
+  return collectElements(expanded).filter(
+    (el) => el.type === 'button' && typeof el.props['aria-label'] === 'string',
+  );
+}
+
+function clickExport(blockEl: TestElement, kind: 'CSV' | 'Excel') {
+  const button = actionsButtons(blockEl).find((el) =>
+    String(el.props['aria-label']).endsWith(kind),
+  );
+  if (!button) throw new Error(`export button not found: ${kind}`);
+  (button.props.onClick as () => void)();
+}
+
+function rawButtonByText(tree: TestElement, text: string): TestElement {
+  const button = collectElements(tree).find(
+    (el) => el.type === 'button' && textOf(el.props.children as ReactNode).trim() === text,
+  );
+  if (!button) throw new Error(`button not found: ${text}`);
+  return button;
+}
+
+function clickButtonByText(tree: TestElement, text: string) {
+  (rawButtonByText(tree, text).props.onClick as () => void)();
+}
+
+function buttonPressed(tree: TestElement, text: string): boolean {
+  return rawButtonByText(tree, text).props['aria-pressed'] === true;
+}
+
+function selectByLabel(tree: TestElement, label: string): TestElement {
+  const select = collectElements(tree).find(
+    (el) => el.type === 'select' && el.props['aria-label'] === label,
+  );
+  if (!select) throw new Error(`select not found: ${label}`);
+  return select;
+}
+
+function clickKpi(tree: TestElement, label: string) {
+  const kpi = collectElements(tree).find(
+    (el) => typeof el.type === 'function' && el.props.label === label,
+  );
+  if (!kpi) throw new Error(`kpi not found: ${label}`);
+  const rendered = (
+    kpi.type as unknown as (p: Record<string, unknown>) => ReactNode
+  )(kpi.props) as TestElement;
+  const button = collectElements(rendered).find(
+    (el) => el.type === 'button' && String(el.props['aria-label']).startsWith('查看'),
+  )!;
+  (button.props.onClick as () => void)();
+}
+
+function stubDownloads(): { filename: string; blob: Blob }[] {
+  const downloads: { filename: string; blob: Blob }[] = [];
+  let pending: Blob | null = null;
+  const anchor = {
+    href: '',
+    download: '',
+    style: {} as Record<string, string>,
+    click: vi.fn(() => {
+      if (pending) downloads.push({ filename: anchor.download, blob: pending });
+    }),
+    remove: vi.fn(),
+  };
+  vi.stubGlobal('URL', {
+    createObjectURL: vi.fn((blob: Blob) => {
+      pending = blob;
+      return 'blob:stats';
+    }),
+    revokeObjectURL: vi.fn(),
+  });
+  vi.stubGlobal('document', {
+    createElement: vi.fn(() => anchor),
+    body: { appendChild: vi.fn() },
+  });
+  return downloads;
 }
 
 afterEach(() => {
@@ -1111,5 +1308,246 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(chart).toContain('stats-bar-rect tc-new');
     expect(chart).toContain('stats-bar-rect tc-due');
     expect(chart).toContain('2026年12月 新增项目：1');
+  });
+});
+
+describe('E2/E5/E6 stats block collapse behavior', () => {
+  const blockLabels = ['项目进度', '人力统计', '风险与卡点', '趋势'];
+  const bodyMarkers: Record<string, string> = {
+    项目进度: '>状态分布<',
+    人力统计: 'aria-label="人力统计视图"',
+    风险与卡点: '超期节点排行',
+    趋势: 'aria-label="趋势柱状图"',
+  };
+  const headerMarkers: Record<string, string> = {
+    项目进度: 'aria-label="导出项目进度 CSV"',
+    人力统计: 'aria-label="导出人力统计-按人 CSV"',
+    风险与卡点: 'aria-label="超期节点排序"',
+    趋势: 'aria-label="导出趋势 CSV"',
+  };
+
+  it('E2 defaults all blocks open, toggles one block at a time, restores, and remounts open', () => {
+    const h = createStatsHarness();
+
+    for (const label of blockLabels) {
+      const b = block(h.tree(), label);
+      expect(b.props.open).toBe(true);
+      const { button, chev } = blockToggle(b);
+      expect(button.props['aria-expanded']).toBe(true);
+      expect(chev.props.children).toBe('▾');
+      const html = blockHtml(b);
+      expect(html).toContain('collapse-body');
+      expect(html).toContain(bodyMarkers[label]);
+    }
+
+    for (const label of blockLabels) {
+      clickToggle(block(h.tree(), label));
+      h.render();
+
+      const collapsed = block(h.tree(), label);
+      expect(collapsed.props.open).toBe(false);
+      const rendered = blockToggle(collapsed);
+      expect(rendered.button.props['aria-expanded']).toBe(false);
+      expect(rendered.chev.props.children).toBe('▸');
+      const html = blockHtml(collapsed);
+      expect(html).toContain('is-collapsed');
+      expect(html).not.toContain('collapse-body');
+      expect(html).not.toContain(bodyMarkers[label]);
+      expect(html).toContain(headerMarkers[label]);
+
+      for (const other of blockLabels) {
+        if (other === label) continue;
+        const otherBlock = block(h.tree(), other);
+        expect(otherBlock.props.open).toBe(true);
+        expect(blockHtml(otherBlock)).toContain('collapse-body');
+      }
+
+      clickToggle(block(h.tree(), label));
+      h.render();
+      const restored = block(h.tree(), label);
+      expect(restored.props.open).toBe(true);
+      expect(blockToggle(restored).button.props['aria-expanded']).toBe(true);
+      expect(blockToggle(restored).chev.props.children).toBe('▾');
+      expect(blockHtml(restored)).toContain(bodyMarkers[label]);
+    }
+
+    clickToggle(block(h.tree(), '项目进度'));
+    clickToggle(block(h.tree(), '趋势'));
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+
+    const fresh = createStatsHarness();
+    for (const label of blockLabels) {
+      expect(block(fresh.tree(), label).props.open).toBe(true);
+    }
+  });
+
+  it('E5 export/actions do not toggle blocks; in-block controls and drill keep collapse state', () => {
+    const downloads = stubDownloads();
+    const h = createStatsHarness();
+
+    clickToggle(block(h.tree(), '项目进度'));
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    const progressHtml = blockHtml(block(h.tree(), '项目进度'));
+    expect(progressHtml).toContain('aria-label="导出项目进度 CSV"');
+    expect(progressHtml).toContain('aria-label="导出项目进度 Excel"');
+
+    clickExport(block(h.tree(), '项目进度'), 'CSV');
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(downloads.at(-1)?.filename).toBe('统计-项目进度-20261218.csv');
+
+    clickExport(block(h.tree(), '项目进度'), 'Excel');
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(downloads.at(-1)?.filename).toBe('统计-项目进度-20261218.xlsx');
+
+    clickExport(block(h.tree(), '人力统计'), 'Excel');
+    h.render();
+    expect(block(h.tree(), '人力统计').props.open).toBe(true);
+    expect(downloads.at(-1)?.filename).toBe('统计-人力统计-按人-20261218.xlsx');
+
+    const riskRendered = blockToggle(block(h.tree(), '风险与卡点')).rendered;
+    const riskSort = collectElements(riskRendered).find(
+      (el) => el.type === 'select' && el.props['aria-label'] === '超期节点排序',
+    )!;
+    (riskSort.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: 'project' },
+    });
+    h.render();
+    expect(block(h.tree(), '风险与卡点').props.open).toBe(true);
+
+    clickButtonByText(h.tree(), '按岗位');
+    h.render();
+    expect(block(h.tree(), '人力统计').props.open).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(buttonPressed(h.tree(), '按岗位')).toBe(true);
+    expect(blockHtml(block(h.tree(), '人力统计'))).toContain(
+      'aria-label="导出人力统计-按岗位 CSV"',
+    );
+
+    clickButtonByText(h.tree(), '按季');
+    h.render();
+    clickButtonByText(h.tree(), '近 12 季');
+    h.render();
+    expect(block(h.tree(), '趋势').props.open).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(buttonPressed(h.tree(), '按季')).toBe(true);
+    expect(buttonPressed(h.tree(), '近 12 季')).toBe(true);
+
+    clickToggle(block(h.tree(), '项目进度'));
+    clickToggle(block(h.tree(), '趋势'));
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(true);
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+    clickKpi(h.tree(), '项目数');
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.type === DrillDialog)).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(true);
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+  });
+
+  it('E6 collapse/filter/view/trend/drill interactions do not fetch and preserve state', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const h = createStatsHarness();
+
+    clickToggle(block(h.tree(), '项目进度'));
+    clickToggle(block(h.tree(), '人力统计'));
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(block(h.tree(), '人力统计').props.open).toBe(false);
+
+    (selectByLabel(h.tree(), '时间范围').props.onChange as (
+      e: { target: { value: string } },
+    ) => void)({ target: { value: 'month' } });
+    h.render();
+    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(block(h.tree(), '人力统计').props.open).toBe(false);
+
+    clickToggle(block(h.tree(), '项目进度'));
+    h.render();
+    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+    expect(block(h.tree(), '项目进度').props.open).toBe(true);
+    clickToggle(block(h.tree(), '项目进度'));
+    h.render();
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+
+    clickButtonByText(h.tree(), '按季');
+    h.render();
+    clickButtonByText(h.tree(), '近 12 季');
+    h.render();
+    expect(block(h.tree(), '趋势').props.open).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(block(h.tree(), '人力统计').props.open).toBe(false);
+    expect(buttonPressed(h.tree(), '按季')).toBe(true);
+    expect(buttonPressed(h.tree(), '近 12 季')).toBe(true);
+
+    clickToggle(block(h.tree(), '人力统计'));
+    clickToggle(block(h.tree(), '趋势'));
+    h.render();
+    clickButtonByText(h.tree(), '按岗位');
+    h.render();
+    expect(block(h.tree(), '人力统计').props.open).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+    expect(buttonPressed(h.tree(), '按岗位')).toBe(true);
+
+    clickToggle(block(h.tree(), '项目进度'));
+    h.render();
+    expect(buttonPressed(h.tree(), '按岗位')).toBe(true);
+    expect(buttonPressed(h.tree(), '按季')).toBe(true);
+    expect(buttonPressed(h.tree(), '近 12 季')).toBe(true);
+
+    clickKpi(h.tree(), '项目数');
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.type === DrillDialog)).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(true);
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+
+    clickToggle(block(h.tree(), '项目进度'));
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.type === DrillDialog)).toBe(true);
+    expect(block(h.tree(), '项目进度').props.open).toBe(false);
+    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('E6 export result is identical whether the block is open or collapsed', async () => {
+    const downloads = stubDownloads();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const h = createStatsHarness();
+
+    clickExport(block(h.tree(), '趋势'), 'CSV');
+    const openCsv = downloads.at(-1)!;
+    clickExport(block(h.tree(), '趋势'), 'Excel');
+    const openXlsx = downloads.at(-1)!;
+
+    clickToggle(block(h.tree(), '趋势'));
+    h.render();
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+
+    clickExport(block(h.tree(), '趋势'), 'CSV');
+    const closedCsv = downloads.at(-1)!;
+    clickExport(block(h.tree(), '趋势'), 'Excel');
+    const closedXlsx = downloads.at(-1)!;
+    h.render();
+    expect(block(h.tree(), '趋势').props.open).toBe(false);
+
+    expect(closedCsv.filename).toBe(openCsv.filename);
+    expect(closedCsv.blob.type).toBe(openCsv.blob.type);
+    expect(await closedCsv.blob.text()).toBe(await openCsv.blob.text());
+    expect(closedXlsx.filename).toBe(openXlsx.filename);
+    expect(closedXlsx.blob.type).toBe(openXlsx.blob.type);
+    expect(Array.from(new Uint8Array(await closedXlsx.blob.arrayBuffer()))).toEqual(
+      Array.from(new Uint8Array(await openXlsx.blob.arrayBuffer())),
+    );
+    expect(consoleError).not.toHaveBeenCalled();
   });
 });
