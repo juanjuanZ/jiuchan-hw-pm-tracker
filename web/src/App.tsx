@@ -75,7 +75,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.12.1';
+export const APP_VERSION = '0.12.2';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };

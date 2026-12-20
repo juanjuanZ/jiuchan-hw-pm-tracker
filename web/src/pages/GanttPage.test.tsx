@@ -6,6 +6,7 @@ import GanttPage, {
   GanttBar,
   GanttBoard,
   GanttDateCell,
+  GanttFocusOverlay,
   GanttQuickPanel,
   GanttRows,
   bindGanttEscape,
@@ -25,6 +26,11 @@ import {
   GANTT_STAGES,
   clearGanttUi,
   ganttDataRange,
+  ganttDataMonths,
+  ganttFocusBand,
+  ganttFocusHit,
+  ganttJump,
+  ganttScrollLeft,
   ganttViewForWidth,
   ganttUiReducer,
   formatNodeProgress,
@@ -148,7 +154,7 @@ describe('todayShanghai', () => {
 describe('gtView', () => {
   it('月视图：从起点日起 1 个日历月（+1 月 −1 天），日刻度 30', () => {
     const v = gtView('month', '2026-12-20');
-    expect(v.label).toBe('2026年12月');
+    expect(v.label).toBe('2026 年 12 月');
     expect(v.first).toBe('2026-12-20');
     expect(v.start).toBe('2026-12-20');
     expect(v.last).toBe('2027-01-19');
@@ -169,7 +175,7 @@ describe('gtView', () => {
 
   it('季视图：从起点日起 3 个日历月，不按周一/1 号回填', () => {
     const v = gtView('quarter', '2026-12-20');
-    expect(v.label).toBe('2026年Q4');
+    expect(v.label).toBe('2026 年 Q4');
     expect(v.first).toBe('2026-12-20');
     expect(v.start).toBe('2026-12-20');
     expect(v.last).toBe('2027-03-19');
@@ -182,7 +188,7 @@ describe('gtView', () => {
 
   it('年视图：从起点日起 1 年，总宽 720', () => {
     const v = gtView('year', '2026-12-20');
-    expect(v.label).toBe('2026年–2027年');
+    expect(v.label).toBe('2026 年');
     expect(v.first).toBe('2026-12-20');
     expect(v.start).toBe('2026-12-20');
     expect(v.last).toBe('2027-12-19');
@@ -354,9 +360,9 @@ describe('条与菱形规则', () => {
 
     expect(projectBarClass(makeProject({ status: '已完成' }))).toBe('gt-pbar is-done');
     expect(projectBarClass(makeProject({ status: '进行中' }))).toBe('gt-pbar is-run');
-    expect(projectBarClass(makeProject({ status: '暂停中' }))).toBe('gt-pbar is-run');
+    expect(projectBarClass(makeProject({ status: '暂停中' }))).toBe('gt-pbar is-pause');
     expect(projectBarClass(makeProject({ status: '后续工作' }))).toBe('gt-pbar is-idle');
-    expect(projectBarClass(makeProject({ status: '停止' }))).toBe('gt-pbar is-idle');
+    expect(projectBarClass(makeProject({ status: '停止' }))).toBe('gt-pbar is-stop');
     expect(projectBarClass(makeProject({ status: '进行中', lag: 2 }))).toBe(
       'gt-pbar is-run is-alert',
     );
@@ -375,6 +381,48 @@ describe('条与菱形规则', () => {
       />,
     );
     expect(noFill).not.toContain('gt-fill');
+  });
+
+  it('A 案条内进度/超期文字、超期里程碑角点与窄条轨道文字', () => {
+    const normal = renderToStaticMarkup(
+      <GanttBar
+        placement={gtPlacement('2026-12-05', '2026-12-10', '2026-12-10', V, 50)}
+        cls="gt-pbar is-run"
+      />,
+    );
+    expect(normal).toContain('class="gt-pct" style="left:4px"');
+    expect(normal).toContain('49%');
+    expect(normal).not.toContain('gt-lagt');
+
+    const wideAlert = renderToStaticMarkup(
+      <GanttBar
+        placement={gtPlacement('2026-12-05', '2026-12-10', '2026-12-10', V, 50)}
+        cls="gt-pbar is-run is-alert"
+        lagDays={2}
+      />,
+    );
+    expect(wideAlert).toContain('class="gt-lagt" style="left:4px"');
+    expect(wideAlert).toContain('超期 2 天');
+    expect(wideAlert).toContain('class="gt-pct" style="left:54px"');
+    expect(wideAlert).not.toContain('on-track');
+
+    const narrowAlert = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'bar', left: 1, width: 40, contL: false, contR: false, fillPct: 50 }}
+        cls="gt-pbar is-run is-alert"
+        lagDays={2}
+      />,
+    );
+    expect(narrowAlert).toContain('class="gt-lagt on-track" style="left:28px"');
+    expect(narrowAlert).not.toContain('class="gt-pct"');
+
+    const alertMark = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'mark', left: 10 }}
+        cls="gt-pbar is-run is-alert"
+      />,
+    );
+    expect(alertMark).toContain('gt-lamp');
   });
 });
 
@@ -510,7 +558,7 @@ describe('静态渲染', () => {
     expect(html).toContain('id="gt-next"');
     expect(html).toContain('aria-label="后一个月"');
     expect(html).toContain('id="gt-month"');
-    expect(html).toContain('2026年12月');
+    expect(html).toContain('2026 年 12 月');
     expect(html).toContain('data-scale="month"');
     expect(html).toContain('data-scale="quarter"');
     expect(html).toContain('data-scale="year"');
@@ -1040,7 +1088,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     const q = gtView('quarter', start, lastData);
     expect(q.first).toBe('2026-12-20');
     expect(q.last).toBe('2027-03-19');
-    expect(q.label).toBe('2026年Q4');
+    expect(q.label).toBe('2026 年 Q4');
     const y = gtView('year', start, lastData);
     expect(y.first).toBe('2026-12-20');
     expect(y.last).toBe('2027-12-19');
@@ -1077,8 +1125,8 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     const yhtml = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(yhtml).toContain('2026年–2027年');
-    expect(yhtml).toMatch(/class="gt-rh-mo2(?: is-today)?" style="left:0;width:\d+px">12月</);
+    expect(yhtml).toContain('2026 年');
+    expect(yhtml).toMatch(/class="gt-rh-mo2(?: is-today)?" style="left:0;width:\d+px">12 月</);
   });
 
   it('无任何计划日期时回退到今天为起点', () => {
@@ -1115,7 +1163,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     const html = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(html).toContain('id="gt-month" class="gt-month">2026年Q4</span>');
+    expect(html).toContain('id="gt-month-label">2026 年 Q4</span>');
     expect(html).toContain('gt-rh-wk is-today');
     expect(html).toMatch(/class="gt-rh-wk is-today" style="left:0;width:49px">12\/18</);
     expect(html).toContain('style="left:484px"');
@@ -1129,7 +1177,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     const html = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(html).toContain('id="gt-month" class="gt-month">2026年11月</span>');
+    expect(html).toContain('id="gt-month-label">2026 年 11 月</span>');
     expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day"><b>20<\/b>/);
 
     state = ganttUiReducer(state, { type: 'scale', value: 'quarter' });
@@ -1158,19 +1206,19 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     const all = renderToStaticMarkup(
       <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
     );
-    expect(all).toContain('id="gt-month" class="gt-month">2026年12月</span>');
+    expect(all).toContain('id="gt-month-label">2026 年 12 月</span>');
     expect(all).toContain('data-code="P-002"');
     saveGanttUi({ ...initGanttUi(today), hideDone: true });
     const hidden = renderToStaticMarkup(
       <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
     );
-    expect(hidden).toContain('id="gt-month" class="gt-month">2027年1月</span>');
+    expect(hidden).toContain('id="gt-month-label">2027 年 1 月</span>');
     expect(hidden).not.toContain('data-code="P-002"');
     saveGanttUi({ ...initGanttUi(today), hideDone: true, anchor: '2026-11-15' });
     const manual = renderToStaticMarkup(
       <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
     );
-    expect(manual).toContain('id="gt-month" class="gt-month">2026年11月</span>');
+    expect(manual).toContain('id="gt-month-label">2026 年 11 月</span>');
   });
 });
 
@@ -1268,7 +1316,7 @@ describe('甘特返回保留状态', () => {
     const html = renderToStaticMarkup(
       <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(html).toContain('2027年Q1');
+    expect(html).toContain('2027 年 Q1');
     expect(html).toContain('is-lhide');
     expect(html).toContain('aria-label="展开左表"');
     expect(html).toContain('>序号</span>');
@@ -1289,7 +1337,7 @@ describe('甘特返回保留状态', () => {
     const html = renderToStaticMarkup(
       <GanttBoard projects={hideFixture()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(html).toContain('2026年12月');
+    expect(html).toContain('2026 年 12 月');
     expect(html).not.toContain('is-lhide');
     expect(html).toContain('aria-label="收起左表"');
     expect(html).toContain('>负责人</span>');
@@ -2313,6 +2361,168 @@ describe('速览选中状态、面板按钮与 Esc', () => {
     expect(plain).not.toContain('is-sel');
     expect(plain).not.toContain('aria-selected');
     expect(plain).not.toContain('aria-pressed');
+  });
+});
+
+describe('时间快速跳转逻辑', () => {
+  it('月/季/年/日跳转锚点与聚焦范围对齐示意图', () => {
+    expect(ganttJump({ kind: 'month', year: 2026, month: 2 })).toEqual({
+      anchor: '2026-02-01',
+      focus: { from: '2026-02-01', to: '2026-02-28', day: '2026-02-01' },
+    });
+    expect(ganttJump({ kind: 'quarter', year: 2026, quarter: 4 })).toEqual({
+      anchor: '2026-10-01',
+      focus: { from: '2026-10-01', to: '2026-12-31', day: '2026-10-01' },
+    });
+    expect(ganttJump({ kind: 'year', year: 2027 })).toEqual({
+      anchor: '2027-01-01',
+      focus: { from: '2027-01-01', to: '2027-12-31', day: '2027-01-01' },
+    });
+    expect(ganttJump({ kind: 'day', date: '2026-12-20' })).toEqual({
+      anchor: '2026-12-01',
+      focus: { from: '2026-12-20', to: '2026-12-20', day: '2026-12-20' },
+    });
+  });
+
+  it('数据月份去重排序并覆盖反向与跨年区间', () => {
+    expect(
+      ganttDataMonths([
+        makeProject({ planStart: '2026-11-20', planEnd: '2027-02-05' }),
+        makeProject({ planStart: '2027-02-05', planEnd: '2026-12-01' }),
+        makeProject({ planStart: '', planEnd: '' }),
+      ]),
+    ).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+  });
+
+  it('表头聚焦命中与聚焦带按可见窗口裁切', () => {
+    const V = gtView('month', '2026-12-01');
+    const focus = { from: '2026-12-05', to: '2026-12-07', day: '2026-12-05' };
+    expect(ganttFocusHit(null, '2026-12-01', '2026-12-31')).toBe(false);
+    expect(ganttFocusHit(focus, '2026-12-07', '2026-12-31')).toBe(true);
+    expect(ganttFocusHit(focus, '2026-12-08', '2026-12-31')).toBe(false);
+    expect(ganttFocusBand(focus, V, 480)).toEqual({ left: 600, width: 90 });
+
+    const clipped = ganttFocusBand(
+      { from: '2026-11-28', to: '2026-12-03', day: '2026-11-28' },
+      V,
+      480,
+    );
+    expect(clipped).toEqual({ left: 480, width: 90 });
+    expect(
+      ganttFocusBand(
+        { from: '2026-12-20', to: '2026-12-20', day: '2026-12-20' },
+        V,
+        480,
+      ),
+    ).toEqual({ left: 1050, width: 30 });
+    expect(
+      ganttFocusBand(
+        { from: '2027-05-01', to: '2027-05-01', day: '2027-05-01' },
+        V,
+        480,
+      ),
+    ).toBeNull();
+  });
+
+  it('年视图单日聚焦带加宽可见，月/季视图保持不变', () => {
+    const yV = gtView('year', '2026-12-20');
+    const yFocus = { from: '2026-12-20', to: '2026-12-20', day: '2026-12-20' };
+    expect(ganttFocusBand(yFocus, yV, 480)).toEqual({ left: 480, width: 10 });
+    const yHtml = renderToStaticMarkup(
+      <GanttFocusOverlay V={yV} focus={yFocus} leftOff={480} />,
+    );
+    expect(yHtml).toContain('class="gt-focus is-year-day"');
+    expect(yHtml).toContain('style="left:480px;width:10px"');
+    expect(yHtml).not.toContain('hidden=""');
+
+    const yRange = { from: '2026-12-20', to: '2027-12-19', day: '2026-12-20' };
+    expect(ganttFocusBand(yRange, yV, 480)).toEqual({ left: 480, width: 720 });
+    const yRangeHtml = renderToStaticMarkup(
+      <GanttFocusOverlay V={yV} focus={yRange} leftOff={480} />,
+    );
+    expect(yRangeHtml).toContain('class="gt-focus"');
+    expect(yRangeHtml).not.toContain('is-year-day');
+
+    const mV = gtView('month', '2026-12-01');
+    const mFocus = { from: '2026-12-20', to: '2026-12-20', day: '2026-12-20' };
+    expect(ganttFocusBand(mFocus, mV, 480)).toEqual({ left: 1050, width: 30 });
+    const mHtml = renderToStaticMarkup(
+      <GanttFocusOverlay V={mV} focus={mFocus} leftOff={480} />,
+    );
+    expect(mHtml).toContain('class="gt-focus"');
+    expect(mHtml).not.toContain('is-year-day');
+    expect(mHtml).toContain('style="left:1050px;width:30px"');
+
+    const qV = gtView('quarter', '2026-12-20');
+    const qFocus = { from: '2026-12-20', to: '2026-12-20', day: '2026-12-20' };
+    expect(ganttFocusBand(qFocus, qV, 480)).toEqual({ left: 480, width: 7 });
+    const qHtml = renderToStaticMarkup(
+      <GanttFocusOverlay V={qV} focus={qFocus} leftOff={480} />,
+    );
+    expect(qHtml).not.toContain('is-year-day');
+  });
+
+  it('跳转横向滚动定位到目标前 16px 并夹在可滚范围内', () => {
+    const V = gtView('month', '2026-12-01');
+    const focus = { from: '2026-12-10', to: '2026-12-10', day: '2026-12-10' };
+    expect(ganttScrollLeft(null, V, 2000, 800)).toBe(0);
+    expect(ganttScrollLeft(focus, V, 2000, 800)).toBe(254);
+    expect(
+      ganttScrollLeft(
+        { from: '2026-12-25', to: '2026-12-25', day: '2026-12-25' },
+        V,
+        2000,
+        800,
+      ),
+    ).toBe(704);
+    expect(
+      ganttScrollLeft(
+        { from: '2027-05-01', to: '2027-05-01', day: '2027-05-01' },
+        V,
+        2000,
+        800,
+      ),
+    ).toBe(0);
+    expect(
+      ganttScrollLeft(
+        { from: '2026-12-01', to: '2026-12-01', day: '2026-12-01' },
+        V,
+        2000,
+        800,
+      ),
+    ).toBe(0);
+  });
+
+  it('jump reducer 写入锚点并保持其它状态', () => {
+    const state = ganttUiReducer(initGanttUi('2026-12-20'), {
+      type: 'jump',
+      anchor: '2027-03-01',
+    });
+    expect(state.anchor).toBe('2027-03-01');
+    expect(state.scale).toBe('month');
+  });
+
+  it('GanttBoard 渲染快速跳转按钮、对话框与隐藏聚焦带', () => {
+    const today = '2026-12-20';
+    const projects = [
+      makeProject({
+        planStart: '2026-12-05',
+        planEnd: '2027-02-01',
+      }),
+    ];
+    const html = renderToStaticMarkup(
+      <GanttBoard projects={projects} today={today} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('id="gt-month"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('aria-controls="gt-panel"');
+    expect(html).toContain('class="gt-jp-panel"');
+    expect(html).toContain('跳到某天');
+    expect(html).toMatch(/id="gt-focus"[^>]*hidden=""/);
+    expect(html).toContain(
+      'data-ym="2026-12" aria-current="true">12 月<i class="gt-jp-dot" aria-hidden="true"></i>',
+    );
+    expect(html).toContain('data-ym="2026-11">11 月</button>');
   });
 });
 

@@ -20,12 +20,13 @@ import {
 export { formatProgress, isRunStatus, todayShanghai };
 
 export const STATS_RANGES = ['month', 'quarter', 'year', 'all'] as const;
-export type StatsRange = (typeof STATS_RANGES)[number];
+export type StatsRange = (typeof STATS_RANGES)[number] | 'custom';
 export const STATS_RANGE_LABELS: Record<StatsRange, string> = {
   month: '本月',
   quarter: '本季',
   year: '本年',
   all: '全部',
+  custom: '自定义',
 };
 
 export const PROJECT_STATUSES: ProjectStatus[] = [
@@ -57,6 +58,8 @@ export const STATS_CAVEAT =
 
 export type StatsFilters = {
   range: StatsRange;
+  customStart: string;
+  customEnd: string;
   projectId: number | null;
   owner: string;
   role: string;
@@ -65,6 +68,8 @@ export type StatsFilters = {
 
 export const DEFAULT_STATS_FILTERS: StatsFilters = {
   range: 'year',
+  customStart: '',
+  customEnd: '',
   projectId: null,
   owner: '',
   role: '',
@@ -73,6 +78,8 @@ export const DEFAULT_STATS_FILTERS: StatsFilters = {
 
 export const CLEARED_STATS_FILTERS: StatsFilters = {
   range: 'all',
+  customStart: '',
+  customEnd: '',
   projectId: null,
   owner: '',
   role: '',
@@ -124,7 +131,7 @@ export function ownerLabel(name: string | null | undefined, role: string): strin
 function monthPeriod(y: number, m: number): Period {
   return {
     key: `${y}-${pad2(m)}`,
-    label: `${y}年${m}月`,
+    label: `${y} 年 ${m} 月`,
     start: gtDate(y, m, 1),
     end: gtDate(y, m, daysInMonth(y, m)),
   };
@@ -135,7 +142,7 @@ function quarterPeriod(y: number, qStart: number): Period {
   const endMonth = qStart + 2;
   return {
     key: `${y}-Q${q}`,
-    label: `${y}年Q${q}`,
+    label: `${y} 年 Q${q}`,
     start: gtDate(y, qStart, 1),
     end: gtDate(y, endMonth, daysInMonth(y, endMonth)),
   };
@@ -156,7 +163,36 @@ function periodAt(today: string, mode: TrendMode, offset: number): Period {
   return quarterPeriod(py, pq * 3 + 1);
 }
 
-export function rangeBounds(range: StatsRange, today: string): DateBounds {
+function customBounds(start: string, end: string): DateBounds {
+  if (
+    !start ||
+    !end ||
+    dateKey(start) !== start ||
+    dateKey(end) !== end ||
+    start > end
+  ) {
+    return null;
+  }
+  return { start, end };
+}
+
+export function statsRangeLabel(
+  range: StatsRange,
+  customStart = '',
+  customEnd = '',
+): string {
+  if (range !== 'custom') return STATS_RANGE_LABELS[range];
+  const bounds = customBounds(customStart, customEnd);
+  return bounds ? `自定义 ${bounds.start} 至 ${bounds.end}` : '自定义';
+}
+
+export function rangeBounds(
+  range: StatsRange,
+  today: string,
+  customStart = '',
+  customEnd = '',
+): DateBounds {
+  if (range === 'custom') return customBounds(customStart, customEnd);
   if (range === 'all') return null;
   if (range === 'year') {
     const y = today.slice(0, 4);
@@ -173,7 +209,20 @@ export type ComparisonRanges = {
   previousLabel: string;
 };
 
-export function comparisonRanges(range: StatsRange, today: string): ComparisonRanges {
+export function comparisonRanges(
+  range: StatsRange,
+  today: string,
+  customStart = '',
+  customEnd = '',
+): ComparisonRanges {
+  if (range === 'custom') {
+    return {
+      current: customBounds(customStart, customEnd),
+      previous: null,
+      currentLabel: statsRangeLabel('custom', customStart, customEnd),
+      previousLabel: '不对比',
+    };
+  }
   if (range === 'all') {
     return { current: null, previous: null, currentLabel: '全部', previousLabel: '上期' };
   }
@@ -392,7 +441,7 @@ export function computeProjectProgress(
     const actual = dateKey(r.actual_finish_date);
     return !!plan && actual <= plan;
   }).length;
-  const bounds = rangeBounds(filters.range, today);
+  const bounds = rangeBounds(filters.range, today, filters.customStart, filters.customEnd);
   return {
     total,
     statusCounts,
@@ -426,7 +475,7 @@ export function drillProjects(
   today: string,
 ): ProjectRow[] {
   const rows = filteredProjects(projects, filters).map((p) => p.row);
-  const bounds = rangeBounds(filters.range, today);
+  const bounds = rangeBounds(filters.range, today, filters.customStart, filters.customEnd);
   switch (kind.type) {
     case 'all':
       return rows;
@@ -803,7 +852,7 @@ export function computeTrend(
       dueNodes: countDueNodes(details, bounds),
     };
   });
-  const ranges = comparisonRanges(filters.range, today);
+  const ranges = comparisonRanges(filters.range, today, filters.customStart, filters.customEnd);
   const counters: Record<TrendMetric, (bounds: DateBounds) => number> = {
     newProjects: (b) => countNewProjects(rows, b),
     doneProjects: (b) => countDoneProjects(rows, b),

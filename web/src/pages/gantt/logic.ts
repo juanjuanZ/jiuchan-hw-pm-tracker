@@ -175,7 +175,16 @@ export function gtNodeOverdue(
 }
 
 export function projectBarClass(p: Pick<GanttProject, 'status' | 'lag'>): string {
-  const state = p.status === '已完成' ? 'is-done' : isRunStatus(p.status) ? 'is-run' : 'is-idle';
+  const state =
+    p.status === '已完成'
+      ? 'is-done'
+      : p.status === '暂停中'
+        ? 'is-pause'
+        : p.status === '停止'
+          ? 'is-stop'
+          : isRunStatus(p.status)
+            ? 'is-run'
+            : 'is-idle';
   return `gt-pbar ${state}${p.lag > 0 && p.status !== '已完成' ? ' is-alert' : ''}`;
 }
 
@@ -255,6 +264,7 @@ export type GanttUiAction =
   | { type: 'scale'; value: GanttScale }
   | { type: 'shift'; delta: number; from: string }
   | { type: 'today'; today: string }
+  | { type: 'jump'; anchor: string }
   | { type: 'left' }
   | { type: 'hideDone'; checked: boolean }
   | { type: 'project'; id: number }
@@ -394,6 +404,8 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
       return { ...state, anchor: shiftGanttDate(action.from, state.scale, action.delta) };
     case 'today':
       return { ...state, anchor: action.today };
+    case 'jump':
+      return { ...state, anchor: action.anchor };
     case 'left':
       return { ...state, leftHidden: !state.leftHidden };
     case 'hideDone':
@@ -490,12 +502,10 @@ export function gtView(scale: GanttScale, startIso: string, lastData?: string | 
   const q = Math.floor((m - 1) / 3) + 1;
   const label =
     scale === 'month'
-      ? `${y}年${m}月`
+      ? `${y} 年 ${m} 月`
       : scale === 'quarter'
-        ? `${y}年Q${q}`
-        : last.slice(0, 4) === String(y)
-          ? `${y}年`
-          : `${y}年–${last.slice(0, 4)}年`;
+        ? `${y} 年 Q${q}`
+        : `${y} 年`;
   const px = scale === 'month' ? GT_DW : scale === 'quarter' ? 7 : 720 / span;
   return {
     scale,
@@ -604,4 +614,114 @@ export function gtPlacement(
     return { kind: 'mark', left: mx - 8 };
   }
   return null;
+}
+
+
+export type GanttFocus = { from: string; to: string; day: string };
+
+export type GanttJumpTarget =
+  | { kind: 'month'; year: number; month: number }
+  | { kind: 'quarter'; year: number; quarter: number }
+  | { kind: 'year'; year: number }
+  | { kind: 'day'; date: string };
+
+export function ganttJump(target: GanttJumpTarget): { anchor: string; focus: GanttFocus } {
+  if (target.kind === 'month') {
+    const anchor = gtDate(target.year, target.month, 1);
+    return {
+      anchor,
+      focus: {
+        from: anchor,
+        to: gtDate(target.year, target.month, daysInMonth(target.year, target.month)),
+        day: anchor,
+      },
+    };
+  }
+  if (target.kind === 'quarter') {
+    const sm = (target.quarter - 1) * 3 + 1;
+    const em = sm + 2;
+    const anchor = gtDate(target.year, sm, 1);
+    return {
+      anchor,
+      focus: {
+        from: anchor,
+        to: gtDate(target.year, em, daysInMonth(target.year, em)),
+        day: anchor,
+      },
+    };
+  }
+  if (target.kind === 'year') {
+    const anchor = `${target.year}-01-01`;
+    return {
+      anchor,
+      focus: { from: anchor, to: `${target.year}-12-31`, day: anchor },
+    };
+  }
+  return {
+    anchor: `${target.date.slice(0, 7)}-01`,
+    focus: { from: target.date, to: target.date, day: target.date },
+  };
+}
+
+export function ganttDataMonths(
+  projects: Pick<GanttProject, 'planStart' | 'planEnd'>[],
+): string[] {
+  const set = new Set<string>();
+  for (const p of projects) {
+    let s = p.planStart;
+    let e = p.planEnd;
+    if (!s || !e) continue;
+    if (s > e) [s, e] = [e, s];
+    let y = Number(s.slice(0, 4));
+    let m = Number(s.slice(5, 7));
+    const ey = Number(e.slice(0, 4));
+    const em = Number(e.slice(5, 7));
+    while (y < ey || (y === ey && m <= em)) {
+      set.add(`${y}-${String(m).padStart(2, '0')}`);
+      m++;
+      if (m > 12) {
+        m = 1;
+        y++;
+      }
+    }
+  }
+  return [...set].sort();
+}
+
+export function ganttFocusHit(focus: GanttFocus | null, a: string, b: string): boolean {
+  if (!focus) return false;
+  const from = focus.from < focus.to ? focus.from : focus.to;
+  const to = focus.from < focus.to ? focus.to : focus.from;
+  return a <= to && b >= from;
+}
+
+export function ganttFocusBand(
+  focus: GanttFocus | null,
+  V: GanttView,
+  leftOff: number,
+): { left: number; width: number } | null {
+  if (!focus) return null;
+  const from = focus.from < focus.to ? focus.from : focus.to;
+  const to = focus.from < focus.to ? focus.to : focus.from;
+  const cs = from < V.clipStart ? V.clipStart : from;
+  const ce = to > V.clipEnd ? V.clipEnd : to;
+  if (cs > ce) return null;
+  const minWidth = V.scale === 'year' && from === to ? 10 : 3;
+  return {
+    left: leftOff + (dayNum(cs) - dayNum(V.start)) * V.px,
+    width: Math.max(Math.round((dayNum(ce) - dayNum(cs) + 1) * V.px), minWidth),
+  };
+}
+
+export function ganttScrollLeft(
+  focus: GanttFocus | null,
+  V: GanttView,
+  scrollWidth: number,
+  clientWidth: number,
+): number {
+  if (!focus) return 0;
+  if (focus.day < V.clipStart || focus.day > V.clipEnd) return 0;
+  const x = (dayNum(focus.day) - dayNum(V.start)) * V.px;
+  const max = Math.max(0, scrollWidth - clientWidth);
+  return Math.max(0, Math.min(max, Math.round(x <= 0 ? 0 : x - 16)));
 }

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listProjects } from '../api/client';
 import { stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
+import PeriodPicker from '../components/PeriodPicker';
 import StatsPage, {
   DrillDialog,
   StatsContent,
@@ -41,6 +42,7 @@ import {
   recentPeriods,
   roleOptions,
   statsErrorMessage,
+  statsRangeLabel,
 } from './stats/logic';
 import {
   CSV_BOM,
@@ -214,6 +216,12 @@ function buttonPressed(tree: TestElement, text: string): boolean {
   return rawButtonByText(tree, text).props['aria-pressed'] === true;
 }
 
+function periodPicker(tree: TestElement): TestElement {
+  const picker = collectElements(tree).find((el) => el.type === PeriodPicker);
+  if (!picker) throw new Error('PeriodPicker not found');
+  return picker;
+}
+
 function selectByLabel(tree: TestElement, label: string): TestElement {
   const select = collectElements(tree).find(
     (el) => el.type === 'select' && el.props['aria-label'] === label,
@@ -280,6 +288,8 @@ describe('S1 filters, ranges and options', () => {
   it('defaults to this year and clears to all', () => {
     expect(DEFAULT_STATS_FILTERS).toEqual({
       range: 'year',
+      customStart: '',
+      customEnd: '',
       projectId: null,
       owner: '',
       role: '',
@@ -287,6 +297,8 @@ describe('S1 filters, ranges and options', () => {
     });
     expect(CLEARED_STATS_FILTERS).toEqual({
       range: 'all',
+      customStart: '',
+      customEnd: '',
       projectId: null,
       owner: '',
       role: '',
@@ -325,6 +337,26 @@ describe('S1 filters, ranges and options', () => {
       current: null,
       previous: null,
     });
+    expect(rangeBounds('custom', FIXED_TODAY, '2026-12-01', '2026-12-15')).toEqual({
+      start: '2026-12-01',
+      end: '2026-12-15',
+    });
+    expect(rangeBounds('custom', FIXED_TODAY, '2026-12-15', '2026-12-15')).toEqual({
+      start: '2026-12-15',
+      end: '2026-12-15',
+    });
+    expect(rangeBounds('custom', FIXED_TODAY, '2026-12-16', '2026-12-15')).toBeNull();
+    expect(rangeBounds('custom', FIXED_TODAY, '', '2026-12-15')).toBeNull();
+    expect(comparisonRanges('custom', FIXED_TODAY, '2026-12-01', '2026-12-15')).toEqual({
+      current: { start: '2026-12-01', end: '2026-12-15' },
+      previous: null,
+      currentLabel: '自定义 2026-12-01 至 2026-12-15',
+      previousLabel: '不对比',
+    });
+    expect(statsRangeLabel('custom', '2026-12-01', '2026-12-15')).toBe(
+      '自定义 2026-12-01 至 2026-12-15',
+    );
+    expect(statsRangeLabel('year')).toBe('本年');
   });
 
   it('builds project, owner and role options from sanitized fixture data', () => {
@@ -393,6 +425,30 @@ describe('S2 project progress block', () => {
     );
     expect(all.periodNew).toBe(5);
     expect(all.periodDone).toBe(1);
+    const custom = computeProjectProgress(
+      data,
+      {
+        ...DEFAULT_STATS_FILTERS,
+        range: 'custom',
+        customStart: '2026-12-01',
+        customEnd: '2026-12-15',
+      },
+      FIXED_TODAY,
+    );
+    expect(custom.periodNew).toBe(1);
+    expect(custom.periodDone).toBe(0);
+    const customIds = drillProjects(
+      data,
+      {
+        ...DEFAULT_STATS_FILTERS,
+        range: 'custom',
+        customStart: '2026-12-01',
+        customEnd: '2026-12-15',
+      },
+      { type: 'periodNew' },
+      FIXED_TODAY,
+    ).map((r) => r.id);
+    expect(customIds).toEqual([4]);
   });
 
   it('drills down to matching project rows for each metric', () => {
@@ -721,7 +777,7 @@ describe('S6 trend block', () => {
     expect(recentPeriods(FIXED_TODAY, 'quarter', 6)[5]).toMatchObject({
       start: '2026-10-01',
       end: '2026-12-31',
-      label: '2026年Q4',
+      label: '2026 年 Q4',
     });
   });
 
@@ -736,7 +792,7 @@ describe('S6 trend block', () => {
       ['2026-11', 1, 1, 2, 3],
       ['2026-12', 1, 0, 1, 6],
     ]);
-    expect(trend.points[5].label).toBe('2026年12月');
+    expect(trend.points[5].label).toBe('2026 年 12 月');
     expect(trend.comparison.map((c) => [c.metric, c.current, c.previous, c.diff, c.arrow])).toEqual([
       ['newProjects', 4, 1, 3, '▲'],
       ['doneProjects', 1, 0, 1, '▲'],
@@ -811,6 +867,24 @@ describe('S6 trend block', () => {
       ['doneNodes', 3, null, null],
       ['dueNodes', 9, null, null],
     ]);
+    const custom = computeTrend(
+      data,
+      {
+        ...DEFAULT_STATS_FILTERS,
+        range: 'custom',
+        customStart: '2026-12-01',
+        customEnd: '2026-12-15',
+      },
+      FIXED_TODAY,
+    );
+    expect(custom.currentLabel).toBe('自定义 2026-12-01 至 2026-12-15');
+    expect(custom.previousLabel).toBe('不对比');
+    expect(custom.comparison.find((c) => c.metric === 'newProjects')).toMatchObject({
+      current: 1,
+      previous: null,
+      diff: null,
+    });
+    expect(custom.comparison.every((c) => c.previous === null && c.diff === null)).toBe(true);
     const owner = computeTrend(
       data,
       { ...DEFAULT_STATS_FILTERS, owner: '李工' },
@@ -1104,7 +1178,12 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(html).toContain('口径限制：历史超期无留痕不还原');
     expect(html).toContain(STATS_CAVEAT);
     expect(html).toContain('aria-label="时间范围"');
-    expect(html).toContain('<option value="year" selected="">本年</option>');
+    expect(html).toContain('aria-label="快捷时间范围"');
+    expect(html).toMatch(/class="period-btn is-active"[^>]*aria-pressed="true"[^>]*>本年</);
+    expect(html).toContain('>2026-01-01 ~ 2026-12-31</button>');
+    expect(html).not.toContain('>本周</button>');
+    expect(html).not.toContain('>最近 30 天</button>');
+    expect(html).not.toContain('<select aria-label="时间范围"');
     expect(html).toContain('全部项目');
     expect(html).toContain('全部负责人');
     expect(html).toContain('全部岗位');
@@ -1152,8 +1231,8 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(trend).toContain('本期 vs 上期（本年 vs 上年）');
     expect(trend).toContain('趋势柱状图');
     expect(trend).toContain('<rect');
-    expect(trend).toContain('2026年12月');
-    expect(trend).not.toContain('2026年1月');
+    expect(trend).toContain('2026 年 12 月');
+    expect(trend).not.toContain('2026 年 1 月');
     expect((trend.match(/class="stats-bar-rect/g) ?? []).length).toBe(24);
   });
 
@@ -1170,7 +1249,7 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
         }}
       />,
     );
-    expect(ownerHtml).toContain('<option value="all" selected="">全部</option>');
+    expect(ownerHtml).toMatch(/class="period-btn is-active"[^>]*aria-pressed="true"[^>]*>全部</);
     const risk = section(ownerHtml, '风险与卡点');
     expect(risk).toContain('DEMO-003');
     expect(risk).not.toContain('DEMO-001');
@@ -1192,7 +1271,7 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect(emptyRisk).not.toContain('aria-label="打开项目');
     const statusTrend = section(statusHtml, '趋势');
     expect(statusTrend).toContain('趋势柱状图');
-    expect(statusTrend).toContain('2026年11月');
+    expect(statusTrend).toContain('2026 年 11 月');
 
     const roleHtml = renderToStaticMarkup(
       <StatsContent
@@ -1217,9 +1296,36 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
       />,
     );
     const quarterTrend = section(quarterHtml, '趋势');
-    expect(quarterTrend).toContain('2024年Q1');
-    expect(quarterTrend).toContain('2026年Q4');
+    expect(quarterTrend).toContain('2024 年 Q1');
+    expect(quarterTrend).toContain('2026 年 Q4');
+    expect(quarterTrend).toContain('>Q4</text>');
     expect(quarterTrend).toContain('aria-pressed="true">近 12 季</button>');
+  });
+
+  it('renders custom range fields, current range and hides previous comparison', () => {
+    const html = renderToStaticMarkup(
+      <StatsContent
+        data={makeStatsProjects()}
+        today={FIXED_TODAY}
+        initialFilters={{
+          ...DEFAULT_STATS_FILTERS,
+          range: 'custom',
+          customStart: '2026-12-01',
+          customEnd: '2026-12-15',
+        }}
+      />,
+    );
+    expect(html).toContain('id="period-custom-start"');
+    expect(html).toContain('id="period-custom-end"');
+    expect(html).toContain('value="2026-12-01"');
+    expect(html).toContain('value="2026-12-15"');
+    expect(html).toContain('>2026-12-01 ~ 2026-12-15</button>');
+    const progress = section(html, '项目进度');
+    expect(progress).toContain('自定义新增项目');
+    expect(progress).toContain('created_at 在自定义 2026-12-01 至 2026-12-15');
+    const trend = section(html, '趋势');
+    expect(trend).toContain('本期 vs 上期（自定义 2026-12-01 至 2026-12-15 vs 不对比）');
+    expect(trend).toContain('本期 1 · 上期 —');
   });
 
   it('renders empty states with no NaN/Infinity and exports zero-row headers', () => {
@@ -1247,6 +1353,10 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
       />,
     );
     expect(cleared).toContain('disabled="">清空</button>');
+    expect(cleared).toContain('aria-label="选择时间范围"');
+    expect(cleared).toMatch(/class="period-range-btn"[^>]*>全部</);
+    expect(cleared).toMatch(/class="period-btn is-active"[^>]*aria-pressed="true"[^>]*>全部</);
+    expect(cleared).toMatch(/id="period-panel"[^>]*hidden/);
   });
 
   it('renders drill dialogs and trend chart with accessible markup', () => {
@@ -1307,7 +1417,9 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     expect((chart.match(/<rect/g) ?? []).length).toBe(24);
     expect(chart).toContain('stats-bar-rect tc-new');
     expect(chart).toContain('stats-bar-rect tc-due');
-    expect(chart).toContain('2026年12月 新增项目：1');
+    expect(chart).toContain('2026 年 12 月 新增项目：1');
+    expect(chart).toContain('>12 月</text>');
+    expect(chart).toContain('>7 月</text>');
   });
 });
 
@@ -1461,17 +1573,19 @@ describe('E2/E5/E6 stats block collapse behavior', () => {
     expect(block(h.tree(), '项目进度').props.open).toBe(false);
     expect(block(h.tree(), '人力统计').props.open).toBe(false);
 
-    (selectByLabel(h.tree(), '时间范围').props.onChange as (
-      e: { target: { value: string } },
-    ) => void)({ target: { value: 'month' } });
+    (periodPicker(h.tree()).props.onChange as (next: { key: string; start: string; end: string }) => void)({
+      key: 'month',
+      start: '',
+      end: '',
+    });
     h.render();
-    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+    expect((periodPicker(h.tree()).props.value as { key: string }).key).toBe('month');
     expect(block(h.tree(), '项目进度').props.open).toBe(false);
     expect(block(h.tree(), '人力统计').props.open).toBe(false);
 
     clickToggle(block(h.tree(), '项目进度'));
     h.render();
-    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+    expect((periodPicker(h.tree()).props.value as { key: string }).key).toBe('month');
     expect(block(h.tree(), '项目进度').props.open).toBe(true);
     clickToggle(block(h.tree(), '项目进度'));
     h.render();
@@ -1513,7 +1627,7 @@ describe('E2/E5/E6 stats block collapse behavior', () => {
     h.render();
     expect(collectElements(h.tree()).some((el) => el.type === DrillDialog)).toBe(true);
     expect(block(h.tree(), '项目进度').props.open).toBe(false);
-    expect(selectByLabel(h.tree(), '时间范围').props.value).toBe('month');
+    expect((periodPicker(h.tree()).props.value as { key: string }).key).toBe('month');
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
