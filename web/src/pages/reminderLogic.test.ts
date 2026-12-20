@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ADVANCE_DAY_OPTIONS,
+  DEFAULT_ADVANCE_DAYS,
+  REMINDER_PAGE_SIZE,
+  UNREAD_POLL_MS,
+  advanceDayText,
+  badgeText,
+  bellAriaLabel,
+  formatReminderTime,
+  pollUnreadCount,
+  reminderNodeText,
+  reminderOwnerText,
+  reminderProjectText,
+  reminderStageText,
+  reminderTagClass,
+  reminderTagText,
+} from './reminderLogic';
+
+describe('bell badge helpers', () => {
+  it('badgeText 处理 0 / 1 / 99 / 100 / 120', () => {
+    expect(badgeText(0)).toBe('');
+    expect(badgeText(1)).toBe('1');
+    expect(badgeText(99)).toBe('99');
+    expect(badgeText(100)).toBe('99+');
+    expect(badgeText(120)).toBe('99+');
+  });
+
+  it('bellAriaLabel 有无未读文案不同', () => {
+    expect(bellAriaLabel(0)).toBe('提醒中心');
+    expect(bellAriaLabel(1)).toBe('提醒中心，未读 1 条');
+    expect(bellAriaLabel(12)).toBe('提醒中心，未读 12 条');
+  });
+
+  it('轮询间隔 60s、每页 50、默认提前 3 天', () => {
+    expect(UNREAD_POLL_MS).toBe(60_000);
+    expect(REMINDER_PAGE_SIZE).toBe(50);
+    expect(DEFAULT_ADVANCE_DAYS).toBe(3);
+    expect(ADVANCE_DAY_OPTIONS).toEqual([1, 3, 7]);
+    expect(ADVANCE_DAY_OPTIONS.map(advanceDayText)).toEqual(['1 天', '3 天', '7 天']);
+  });
+
+  it('pollUnreadCount 成功更新、失败保留当前值', async () => {
+    await expect(pollUnreadCount(() => Promise.resolve({ unread_count: 7 }), 3)).resolves.toBe(7);
+    const load = vi.fn(() => Promise.reject(new Error('network')));
+    await expect(pollUnreadCount(load, 3)).resolves.toBe(3);
+  });
+});
+
+describe('提醒展示纯函数', () => {
+  it('三种类型标签文案与样式类', () => {
+    expect(reminderTagText({ type: 'overdue', days: 5 })).toBe('已逾期 5 天');
+    expect(reminderTagText({ type: 'today', days: 0 })).toBe('今天到期');
+    expect(reminderTagText({ type: 'due_soon', days: 3 })).toBe('即将到期（还有 3 天）');
+    expect(reminderTagClass({ type: 'overdue' })).toBe('tag-overdue');
+    expect(reminderTagClass({ type: 'today' })).toBe('tag-today');
+    expect(reminderTagClass({ type: 'due_soon' })).toBe('tag-soon');
+  });
+
+  it('项目、节点、阶段岗位文案', () => {
+    expect(
+      reminderProjectText({ project_name: '示例项目', project_no: 'P-001', project_model: 'M-1' }),
+    ).toBe('示例项目（P-001·M-1）');
+    expect(reminderNodeText({ node_no: 5, node_name: 'EVT 样机' })).toBe('#5 EVT 样机');
+    expect(reminderStageText({ phase: 'EVT', owner_role: '硬件' })).toBe('EVT · 硬件');
+  });
+
+  it('负责人为空显示未指派，否则姓名·岗位', () => {
+    expect(reminderOwnerText({ owner_name: '', owner_role: '硬件' })).toBe('未指派');
+    expect(reminderOwnerText({ owner_name: '   ', owner_role: '' })).toBe('未指派');
+    expect(reminderOwnerText({ owner_name: '张三', owner_role: '硬件' })).toBe('张三 · 硬件');
+  });
+
+  it('时间按 UTC 解析并显示上海时间 YYYY-MM-DD HH:mm', () => {
+    expect(formatReminderTime('2026-12-20T16:10:00')).toBe('2026-12-21 00:10');
+    expect(formatReminderTime('2026-12-20T01:05:00')).toBe('2026-12-20 09:05');
+    expect(formatReminderTime('')).toBe('—');
+    expect(formatReminderTime(null)).toBe('—');
+  });
+});

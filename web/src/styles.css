@@ -355,6 +355,53 @@ body.has-shell .app-shell.is-sb-collapsed #main {
   white-space: nowrap;
 }
 
+.topbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-right .sb-guide-top {
+  margin-left: 0;
+}
+
+.bell-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  color: var(--ink2);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.bell-btn:hover {
+  color: var(--ink);
+}
+
+.bell-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill, 999px);
+  background: var(--danger);
+  color: #fff;
+  border: 2px solid var(--card, #fff);
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bell-btn {
+    transition: none;
+  }
+}
+
 .content {
   flex: 1;
   min-width: 0;

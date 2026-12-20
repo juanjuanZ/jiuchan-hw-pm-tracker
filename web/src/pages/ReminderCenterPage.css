@@ -1,0 +1,282 @@
+.reminders-page {
+  min-width: 0;
+}
+
+.reminders-page .btn-sm {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.rem-settings-btn {
+  gap: 6px;
+}
+
+.rem-panel {
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow-amb);
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 8px;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.panel-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl, 8px);
+  background: var(--bg);
+}
+
+.seg-btn {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--r-ctl, 8px) - 2px);
+  background: transparent;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+}
+
+.seg-btn[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-amb);
+}
+
+.seg-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.rem-panel .state-box {
+  margin-top: 0;
+  padding: 28px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow-amb);
+  background: var(--card);
+}
+
+.rem-panel .state-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rem-panel .state-sub {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+
+.rem-panel .state-box.err {
+  border-color: #f0c9c7;
+}
+
+.rem-panel .state-box.err .state-title {
+  color: var(--danger);
+}
+
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rem-table {
+  min-width: 1160px;
+}
+
+.rem-table th {
+  height: 33px;
+  padding: 0 10px;
+}
+
+.rem-table td {
+  height: 44px;
+  padding: 0 10px;
+}
+
+.rem-row {
+  cursor: pointer;
+}
+
+.rem-row:hover td {
+  background: #f8fafb;
+}
+
+.rem-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.rem-row .c-proj {
+  font-weight: 400;
+}
+
+.rem-row.is-unread .c-proj,
+.rem-row.is-unread .c-node {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rem-row.is-read td {
+  color: var(--ink2);
+}
+
+.rem-row .c-node,
+.rem-row .c-date,
+.rem-row .c-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.rem-row .c-time {
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.rem-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.udot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-tag, 6px);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tag-overdue {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: #f3cbc9;
+}
+
+.tag-today {
+  color: #c2410c;
+  background: #fdf1ec;
+  border-color: #f2d0c0;
+}
+
+.tag-soon {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: #efd9b5;
+}
+
+.c-owner {
+  color: var(--ink2);
+}
+
+.table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0 0;
+  border-top: 0;
+  font-size: 12px;
+  color: var(--ink3);
+}
+
+.rem-skel {
+  min-width: 1160px;
+}
+
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line2);
+}
+
+.sk-row:last-child {
+  border-bottom: 0;
+}
+
+.sk {
+  flex: none;
+  height: 12px;
+  border-radius: var(--r-tag, 6px);
+  background: #eef1f4;
+}
+
+.sk.s1 {
+  width: 132px;
+}
+
+.sk.s2 {
+  width: 220px;
+}
+
+.sk.s3 {
+  width: 120px;
+}
+
+.sk.s4 {
+  width: 96px;
+}
+
+.sk.s5 {
+  width: 140px;
+}
+
+.sk.s6 {
+  width: 110px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-btn {
+    transition: none;
+  }
+}

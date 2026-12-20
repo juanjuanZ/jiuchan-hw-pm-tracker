@@ -13,6 +13,7 @@ from app.config import Settings
 from app.db import create_engine_for
 from app.models import Admin
 from app.services import overdue as overdue_service
+from app.services import reminders as reminder_service
 
 UNINITIALIZED_MSG = "数据库未初始化，请先执行：python -m alembic upgrade head"
 
@@ -86,6 +87,15 @@ def _cmd_backfill_overdue(db: Session) -> int:
     return 0
 
 
+def _cmd_run_reminders(db: Session) -> int:
+    result = reminder_service.run_reminders(db)
+    print(
+        f"生成 {result['created']} 条，已存在 {result['existing']} 条，"
+        f"失效 {result['invalidated']} 条"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -96,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     snapshot.add_argument("--date", dest="date", help="YYYY-MM-DD，默认今天（Asia/Shanghai）")
     sub.add_parser("backfill-overdue-history", help="回填历史已完成且曾逾期节点")
+    sub.add_parser("run-reminders", help="生成站内提醒并失效过期未读提醒")
     args = parser.parse_args(argv)
 
     try:
@@ -114,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_reset_password(db)
         if args.command == "snapshot-overdue":
             return _cmd_snapshot_overdue(db, args.date)
+        if args.command == "run-reminders":
+            return _cmd_run_reminders(db)
         return _cmd_backfill_overdue(db)
     except OperationalError:
         print(UNINITIALIZED_MSG, file=sys.stderr)

@@ -16,6 +16,7 @@ from app.api.heatmap import router as heatmap_router
 from app.api.home import router as home_router
 from app.api.imports import router as imports_router
 from app.api.projects import router as projects_router
+from app.api.reminders import router as reminders_router
 from app.api.reports import router as reports_router
 from app.config import Settings, get_settings
 from app.db import create_engine_for, ensure_db_parent
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None, dist_dir: Path | None = None) -
     app.include_router(home_router)
     app.include_router(imports_router)
     app.include_router(projects_router)
+    app.include_router(reminders_router)
     app.include_router(reports_router)
 
     @app.get("/api/health")

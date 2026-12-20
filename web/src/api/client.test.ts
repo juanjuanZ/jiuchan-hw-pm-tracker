@@ -10,14 +10,20 @@ import {
   exportReport,
   getHealth,
   getProject,
+  getReminderSettings,
+  getReminderUnreadCount,
   getReportSummary,
   importProjects,
   listProjects,
+  listReminders,
   login,
   logout,
+  markAllRemindersRead,
+  markReminderRead,
   me,
   patchNode,
   patchProject,
+  patchReminderSettings,
 } from './client';
 import type { ProjectDetail, ProjectNode, ProjectRow, ReportSummary } from './types';
 
@@ -723,5 +729,108 @@ describe('账号接口', () => {
     const error = await listAccounts().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 403, body: { detail: 'admin_required' } });
+  });
+});
+
+describe('提醒接口', () => {
+  const reminder = {
+    id: 11,
+    type: 'due_soon' as const,
+    days: 3,
+    project_id: 7,
+    project_no: 'P-001',
+    project_name: '示例项目',
+    project_model: 'M-100',
+    node_id: 101,
+    node_no: 5,
+    node_name: 'EVT 样机',
+    phase: 'EVT',
+    owner_role: '硬件',
+    owner_name: '张三',
+    plan_date: '2026-12-23',
+    created_at: '2026-12-20T01:00:00',
+    read_at: null,
+    is_read: false,
+  };
+
+  it('getReminderUnreadCount 读取未读数', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ unread_count: 4 }));
+    const result = await getReminderUnreadCount();
+    expect(result).toEqual({ unread_count: 4 });
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/reminders\/unread-count$/);
+    expect(mock.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin' });
+    expect(mock.mock.calls[0][1]?.method).toBeUndefined();
+  });
+
+  it('listReminders 默认 all / 50 / 0，传入参数拼入查询串', async () => {
+    const mock = stubFetch();
+    mock.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ items: [reminder], total: 1, has_more: false })),
+    );
+    const result = await listReminders();
+    expect(result.items).toEqual([reminder]);
+    expect(String(mock.mock.calls[0][0])).toMatch(
+      /\/api\/reminders\?filter=all&limit=50&offset=0$/,
+    );
+
+    await listReminders({ filter: 'unread', limit: 50, offset: 100 });
+    expect(String(mock.mock.calls[1][0])).toMatch(
+      /\/api\/reminders\?filter=unread&limit=50&offset=100$/,
+    );
+    expect(mock.mock.calls[1][1]?.method).toBeUndefined();
+  });
+
+  it('markAllRemindersRead POST 到 read-all', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ updated: 3, unread_count: 0 }));
+    const result = await markAllRemindersRead();
+    expect(result).toEqual({ updated: 3, unread_count: 0 });
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/reminders\/read-all$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+  });
+
+  it('markReminderRead POST 到条目 read 并返回未读数', async () => {
+    const mock = stubFetch();
+    const read = { ...reminder, read_at: '2026-12-20T02:00:00', is_read: true };
+    mock.mockResolvedValue(jsonResponse({ reminder: read, unread_count: 2 }));
+    const result = await markReminderRead(11);
+    expect(result.unread_count).toBe(2);
+    expect(result.reminder.is_read).toBe(true);
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/reminders\/11\/read$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+  });
+
+  it('getReminderSettings 读取设置', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ advance_days: 3, in_app_enabled: true }));
+    const result = await getReminderSettings();
+    expect(result).toEqual({ advance_days: 3, in_app_enabled: true });
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/reminders\/settings$/);
+    expect(mock.mock.calls[0][1]?.method).toBeUndefined();
+  });
+
+  it('patchReminderSettings 发送 PATCH JSON', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ advance_days: 7, in_app_enabled: false }));
+    const result = await patchReminderSettings({ advance_days: 7, in_app_enabled: false });
+    expect(result).toEqual({ advance_days: 7, in_app_enabled: false });
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/reminders\/settings$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('PATCH');
+    expect(
+      new Headers(mock.mock.calls[0][1]?.headers as HeadersInit).get('Content-Type'),
+    ).toBe('application/json');
+    expect(JSON.parse(String(mock.mock.calls[0][1]?.body))).toEqual({
+      advance_days: 7,
+      in_app_enabled: false,
+    });
+  });
+
+  it('markReminderRead 暴露 reminder_not_found', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ detail: 'reminder_not_found' }, 404));
+    const error = await markReminderRead(99).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 404, body: { detail: 'reminder_not_found' } });
   });
 });
