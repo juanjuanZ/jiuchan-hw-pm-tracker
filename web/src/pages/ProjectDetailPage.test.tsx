@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, getProject, patchNode } from '../api/client';
+import { ApiError, getProject, patchNode, patchProject } from '../api/client';
 import type { AuthUser, ProjectDetail, ProjectNode } from '../api/types';
 import ProjectDetailPage, {
   AutoStrip,
@@ -8,8 +8,18 @@ import ProjectDetailPage, {
   NODE_SAVED_TOAST,
   NODE_STATUSES,
   NodeEditDialog,
+  ProjectFields,
+  ProjectHeadActions,
   ProjectStoppedFields,
   NodeTable,
+  activeClosedPhases,
+  buildProjectSavePatch,
+  canEditProject,
+  detailEscapeAction,
+  editableFieldsForUser,
+  projectSavedToast,
+  submitProjectPatch,
+  toggleClosedPhase,
   TOAST_MS,
   activePhaseFilter,
   applyNodeStatus,
@@ -40,21 +50,23 @@ import ProjectDetailPage, {
   toDateInputValue,
   togglePhaseFilter,
 } from './ProjectDetailPage';
-import type { NodeEditForm, PhaseFilterState } from './ProjectDetailPage';
+import type { ClosedPhasesState, NodeEditForm, PhaseFilterState } from './ProjectDetailPage';
 import type { ProjectRow } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
-  return { ...actual, patchNode: vi.fn(), getProject: vi.fn() };
+  return { ...actual, patchNode: vi.fn(), getProject: vi.fn(), patchProject: vi.fn() };
 });
 
 const mockedPatchNode = vi.mocked(patchNode);
 const mockedGetProject = vi.mocked(getProject);
+const mockedPatchProject = vi.mocked(patchProject);
 
 beforeEach(() => {
   mockedPatchNode.mockReset();
   mockedGetProject.mockReset();
+  mockedPatchProject.mockReset();
 });
 
 function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
@@ -1031,10 +1043,8 @@ function tableRows(
   groups?: Parameters<typeof NodeTable>[0]['groups'],
 ): TreeEl[] {
   const root = NodeTable(tableProps({ onEdit, stopped, ...(groups ? { groups } : {}) })) as unknown as TreeEl;
-  const section = (root.props.children as TreeEl[])[0];
-  const wrap = (section.props.children as TreeEl[]).find(
-    (child) => child.props.className === 'node-table-wrap',
-  )!;
+  const collapse = (root.props.children as TreeEl[])[0];
+  const wrap = collapse.props.children as TreeEl;
   const table = wrap.props.children as TreeEl;
   const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
   const rows = tbody.props.children;
@@ -1052,7 +1062,9 @@ describe('NodeTable', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(html).not.toContain('<input');
     expect(html).not.toContain('<select');
-    expect(html.match(/<button/g)?.length).toBe(1);
+    expect(html.match(/<button/g)?.length).toBe(2);
+    expect(html).toContain('class="collapse-toggle"');
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('>编辑</button>');
     expect(html).toContain('class="node-table-wrap"');
     expect(html).toContain('node-row is-clickable');
@@ -1099,10 +1111,8 @@ describe('NodeTable', () => {
     const root = NodeTable(
       tableProps({ groups: groupNodesByPhase([completed, na]), onEdit }),
     ) as unknown as TreeEl;
-    const section = (root.props.children as TreeEl[])[0];
-    const wrap = (section.props.children as TreeEl[]).find(
-      (child) => child.props.className === 'node-table-wrap',
-    )!;
+    const collapse = (root.props.children as TreeEl[])[0];
+    const wrap = collapse.props.children as TreeEl;
     const table = wrap.props.children as TreeEl;
     const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
     const rows = tbody.props.children as TreeEl[];
@@ -1418,10 +1428,8 @@ describe('member node editing UI', () => {
         canEditNode: (n) => n.owner_account_id === 2,
       }),
     ) as unknown as TreeEl;
-    const section = (root.props.children as TreeEl[])[0];
-    const wrap = (section.props.children as TreeEl[]).find(
-      (child) => child.props.className === 'node-table-wrap',
-    )!;
+    const collapse = (root.props.children as TreeEl[])[0];
+    const wrap = collapse.props.children as TreeEl;
     const table = wrap.props.children as TreeEl;
     const tbody = (table.props.children as TreeEl[]).find((child) => child.type === 'tbody')!;
     const rows = tbody.props.children as TreeEl[];
@@ -1433,5 +1441,431 @@ describe('member node editing UI', () => {
     expect(otherButton.props.onClick).toBeUndefined();
     rows[0].props.onClick();
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 4 }));
+  });
+});
+
+const noop = () => undefined;
+
+function adminUser(): AuthUser {
+  return { ...memberUser, id: 1, username: 'admin', display_name: '管理员', role: 'admin' };
+}
+
+function detailWith(projectOverrides: Partial<ProjectRow> = {}): ProjectDetail {
+  return { project: projectRow(projectOverrides), nodes: [], status_logs: [] };
+}
+
+function fieldsHtml(overrides: Partial<Parameters<typeof ProjectFields>[0]> = {}): string {
+  const project = overrides.project ?? projectRow();
+  const props: Parameters<typeof ProjectFields>[0] = {
+    project,
+    draft: draftFromProject(project),
+    editing: false,
+    editableFields: [],
+    saving: false,
+    onFieldChange: noop,
+    onOwnerChange: noop,
+    ...overrides,
+  };
+  return renderToStaticMarkup(<ProjectFields {...props} />);
+}
+
+describe('project detail read-only default and edit permissions', () => {
+  it('renders all project fields read-only without any form control by default', () => {
+    const html = fieldsHtml({
+      project: projectRow({ risk_note: '交期风险', next_follow_up: '2026-12-20' }),
+      editableFields: editableFieldsForUser(projectRow(), adminUser()),
+      editing: false,
+    });
+    expect(html).not.toMatch(/<(input|select|textarea)/);
+    expect(html).not.toContain('date-field');
+    for (const text of [
+      '项目编号',
+      '型号',
+      '项目名称',
+      '项目负责人',
+      '项目状态',
+      '计划开始日',
+      '计划完成日',
+      '实际完成日',
+      '风险备注',
+      '下次跟进',
+      'P-0001',
+      'M-1',
+      '假项目',
+      '张三 · 产品经理',
+      '进行中',
+      '2026-12-01',
+      '2026-12-31',
+      '交期风险',
+      '2026-12-20',
+    ]) {
+      expect(html).toContain(text);
+    }
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+  });
+
+  it('allows admin edit on active projects with every project field editable except 编号/型号', () => {
+    const project = projectRow();
+    const html = fieldsHtml({
+      project,
+      editing: true,
+      editableFields: editableFieldsForUser(project, adminUser()),
+    });
+    for (const id of [
+      'd-name',
+      'd-owner-account',
+      'd-owner',
+      'd-owner-role',
+      'd-status',
+      'd-plan-start',
+      'd-plan',
+      'd-actual',
+      'd-risk',
+      'd-follow',
+    ]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).not.toContain('id="d-project-no"');
+    expect(html).not.toContain('id="d-model"');
+    expect(html).toContain('P-0001');
+    expect(html).toContain('M-1');
+    expect(html).toContain('value="停止"');
+    expect(html).toContain('>终止</option>');
+  });
+
+  it('shows 编辑 only for admins or owning members on active projects', () => {
+    const active = projectRow({ owner_account_id: 2 });
+    const stopped = projectRow({ owner_account_id: 2, status: '停止' });
+    const mk = (
+      editing: boolean,
+      canEdit: boolean,
+    ): Parameters<typeof ProjectHeadActions>[0] => ({
+      editing,
+      canEdit,
+      dirty: false,
+      saving: false,
+      onEdit: noop,
+      onCancel: noop,
+      onSave: noop,
+    });
+    const readOnlyHead = renderToStaticMarkup(
+      <ProjectHeadActions {...mk(false, false)} />,
+    );
+    expect(readOnlyHead).not.toContain('>编辑<');
+    expect(renderToStaticMarkup(<ProjectHeadActions {...mk(false, true)} />)).toContain(
+      '>编辑</button>',
+    );
+
+    expect(canEditProject(active, adminUser())).toBe(true);
+    expect(canEditProject(active, memberUser)).toBe(true);
+    expect(canEditProject(active, { ...memberUser, id: 3 })).toBe(false);
+    expect(canEditProject(stopped, adminUser())).toBe(false);
+    expect(canEditProject(stopped, memberUser)).toBe(false);
+    expect(canEditProject(active, null)).toBe(false);
+    expect(editableFieldsForUser(active, adminUser())).toHaveLength(9);
+    expect(editableFieldsForUser(active, memberUser)).toEqual(MEMBER_PROJECT_FIELDS);
+    expect(editableFieldsForUser(active, { ...memberUser, id: 3 })).toEqual([]);
+    expect(editableFieldsForUser(stopped, adminUser())).toEqual([]);
+    expect(editableFieldsForUser(stopped, memberUser)).toEqual([]);
+  });
+
+  it('renders only the five member fields as controls while owner members edit', () => {
+    const project = projectRow({ owner_account_id: 2, owner: '爱丽丝' });
+    const draft = {
+      ...draftFromProject(project),
+      name: '不应提交',
+      plan_start_date: '2026-12-05',
+      risk_note: '新风险',
+    };
+    const html = fieldsHtml({
+      project,
+      draft,
+      editing: true,
+      editableFields: editableFieldsForUser(project, memberUser),
+    });
+    expect(html).toContain('id="d-plan-start"');
+    expect(html).toContain('id="d-plan"');
+    expect(html).toContain('id="d-actual"');
+    expect(html).toContain('id="d-risk"');
+    expect(html).toContain('id="d-follow"');
+    expect(html).not.toContain('<select');
+    for (const id of ['d-name', 'd-owner-account', 'd-owner', 'd-owner-role', 'd-status']) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
+    expect(html).toContain('假项目');
+    expect(html).toContain('爱丽丝 · 产品经理');
+    expect(html).toContain('进行中');
+    expect(buildProjectSavePatch(project, draft, memberUser)).toEqual({
+      patch: { plan_start_date: '2026-12-05', risk_note: '新风险' },
+    });
+    expect(buildProjectSavePatch(project, draft, adminUser())).toEqual({
+      patch: { name: '不应提交', plan_start_date: '2026-12-05', risk_note: '新风险' },
+    });
+    expect(buildProjectSavePatch(project, draft, { ...memberUser, id: 3 })).toEqual({
+      empty: true,
+    });
+  });
+
+  it('keeps stopped projects fully read-only for admins and member owners', () => {
+    const stopped = projectRow({ status: '停止', owner_account_id: 2 });
+    const html = renderToStaticMarkup(<ProjectStoppedFields project={stopped} />);
+    expect(html).not.toMatch(/<(input|select|textarea)/);
+    expect(html).toContain('>终止<');
+    expect(canEditProject(stopped, adminUser())).toBe(false);
+    expect(canEditProject(stopped, memberUser)).toBe(false);
+    expect(
+      renderToStaticMarkup(
+        <ProjectHeadActions
+          editing={false}
+          canEdit={canEditProject(stopped, adminUser())}
+          dirty={false}
+          saving={false}
+          onEdit={noop}
+          onCancel={noop}
+          onSave={noop}
+        />,
+      ),
+    ).not.toContain('>编辑<');
+  });
+});
+
+describe('project detail edit save, cancel and escape', () => {
+  it('builds the admin PATCH body and reports saved toast', async () => {
+    const project = projectRow();
+    const draft = {
+      ...draftFromProject(project),
+      name: '新名称',
+      plan_finish_date: '2027-01-15',
+      risk_note: '注意交期',
+    };
+    const built = buildProjectSavePatch(project, draft, adminUser());
+    expect(built).toEqual({
+      patch: { name: '新名称', plan_finish_date: '2027-01-15', risk_note: '注意交期' },
+    });
+    const updated = detailWith({ name: '新名称', plan_finish_date: '2027-01-15', risk_note: '注意交期' });
+    mockedPatchProject.mockResolvedValue(updated);
+    const result = await submitProjectPatch(1, built.patch!);
+    expect(mockedPatchProject).toHaveBeenCalledWith(1, built.patch, undefined);
+    expect(result).toEqual({ ok: true, detail: updated });
+    expect(projectSavedToast(false, '进行中')).toBe('已保存');
+  });
+
+  it('cancels edit via Escape only when no dialog is prioritized', () => {
+    const base = {
+      stopConfirmOpen: false,
+      nodeEdit: false,
+      saving: false,
+      nodeSaving: false,
+      editing: true,
+    };
+    expect(detailEscapeAction(base)).toBe('exit-edit');
+    expect(detailEscapeAction({ ...base, editing: false })).toBe('none');
+    expect(detailEscapeAction({ ...base, stopConfirmOpen: true })).toBe('cancel-stop');
+    expect(detailEscapeAction({ ...base, stopConfirmOpen: true, saving: true })).toBe('none');
+    expect(detailEscapeAction({ ...base, nodeEdit: true })).toBe('close-node');
+    expect(detailEscapeAction({ ...base, nodeEdit: true, nodeSaving: true })).toBe('none');
+    expect(detailEscapeAction({ ...base, saving: true })).toBe('none');
+    const project = projectRow();
+    const draft = { ...draftFromProject(project), name: '草稿' };
+    expect(draftDiffers(project, draft)).toBe(true);
+    expect(draftDiffers(project, draftFromProject(project))).toBe(false);
+  });
+
+  it('keeps draft and surfaces the error when PATCH fails', async () => {
+    mockedPatchProject.mockRejectedValue(new ApiError(500, null));
+    const failed = await submitProjectPatch(1, { name: '新名称' });
+    expect(failed).toEqual({ ok: false, confirmRequired: false, error: '操作失败，请重试' });
+
+    mockedPatchProject.mockRejectedValue(
+      new ApiError(422, { detail: '计划完成日不能早于计划开始日' }),
+    );
+    expect(await submitProjectPatch(1, { plan_finish_date: '2026-11-01' })).toEqual({
+      ok: false,
+      confirmRequired: false,
+      error: '输入有误：计划完成日不能早于计划开始日',
+    });
+    const project = projectRow();
+    const draft = { ...draftFromProject(project), name: '新名称' };
+    expect(draft.name).toBe('新名称');
+    expect(buildProjectSavePatch(project, draft, adminUser())).toEqual({ patch: { name: '新名称' } });
+  });
+
+  it('routes status 停止 through confirm_required, resubmits with confirm, then locks editing', async () => {
+    const project = projectRow();
+    const draft = { ...draftFromProject(project), status: '停止' as const };
+    const built = buildProjectSavePatch(project, draft, adminUser());
+    expect(built).toEqual({ patch: { status: '停止' } });
+    expect(needsStopConfirm(draft.status)).toBe(true);
+
+    mockedPatchProject.mockRejectedValueOnce(new ApiError(422, { detail: 'confirm_required' }));
+    const first = await submitProjectPatch(1, built.patch!, false);
+    expect(first).toEqual({
+      ok: false,
+      confirmRequired: true,
+      error: '请再次确认是否终止项目',
+    });
+    expect(mockedPatchProject).toHaveBeenNthCalledWith(1, 1, { status: '停止' }, undefined);
+
+    const stoppedDetail = detailWith({ status: '停止' });
+    mockedPatchProject.mockResolvedValueOnce(stoppedDetail);
+    const second = await submitProjectPatch(1, built.patch!, true);
+    expect(mockedPatchProject).toHaveBeenNthCalledWith(2, 1, { status: '停止' }, { confirm: true });
+    expect(second).toEqual({ ok: true, detail: stoppedDetail });
+    expect(projectSavedToast(false, '停止')).toBe('已终止，状态变更已记录');
+    expect(projectSavedToast(true, '停止')).toBe('已保存');
+    expect(canEditProject(stoppedDetail.project, adminUser())).toBe(false);
+    expect(editableFieldsForUser(stoppedDetail.project, adminUser())).toEqual([]);
+  });
+
+  it('shows dirty hint and 保存中… only while editing', () => {
+    const editingHtml = renderToStaticMarkup(
+      <ProjectHeadActions
+        editing
+        canEdit
+        dirty
+        saving={false}
+        onEdit={noop}
+        onCancel={noop}
+        onSave={noop}
+      />,
+    );
+    expect(editingHtml).toContain('有未保存修改');
+    expect(editingHtml).toContain('>取消</button>');
+    expect(editingHtml).toContain('>保存</button>');
+    expect(editingHtml).not.toContain('>编辑<');
+
+    const savingHtml = renderToStaticMarkup(
+      <ProjectHeadActions
+        editing
+        canEdit
+        dirty={false}
+        saving
+        onEdit={noop}
+        onCancel={noop}
+        onSave={noop}
+      />,
+    );
+    expect(savingHtml).not.toContain('有未保存修改');
+    expect(savingHtml).toContain('保存中…');
+    expect(savingHtml.match(/disabled=""/g)?.length).toBe(2);
+
+    const readOnlyHtml = renderToStaticMarkup(
+      <ProjectHeadActions
+        editing={false}
+        canEdit={false}
+        dirty
+        saving={false}
+        onEdit={noop}
+        onCancel={noop}
+        onSave={noop}
+      />,
+    );
+    expect(readOnlyHtml).not.toContain('有未保存修改');
+  });
+});
+
+describe('node group collapse behavior', () => {
+  it('renders three expanded node groups with toggle buttons and progress meta by default', () => {
+    const groups = groupNodesByPhase(realNodes());
+    const html = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, phaseProgress: projectRow().phase_progress })} />,
+    );
+    expect(html.match(/class="collapse-toggle"/g)?.length).toBe(3);
+    expect(html.match(/aria-expanded="true"/g)?.length).toBe(3);
+    expect(html).not.toContain('is-collapsed');
+    expect(html).toContain('aria-label="立项节点组"');
+    expect(html).toContain('aria-label="EVT节点组"');
+    expect(html).toContain('aria-label="DVT节点组"');
+    expect(html).toContain('class="collapse-title">立项</span>');
+    expect(html).toContain('class="collapse-title">EVT</span>');
+    expect(html).toContain('class="collapse-title">DVT</span>');
+    expect(html).toContain('已完成 3／3');
+    expect(html).toContain('已完成 1／17');
+    expect(html).toContain('已完成 0／8');
+    expect(html.match(/▾/g)?.length).toBe(3);
+  });
+
+  it('invokes onTogglePhase with the clicked group phase and removes rows when closed', () => {
+    const groups = groupNodesByPhase(realNodes());
+    const onTogglePhase = vi.fn();
+    const root = NodeTable(
+      tableProps({ groups, onTogglePhase }),
+    ) as unknown as TreeEl;
+    const collapses = root.props.children as TreeEl[];
+    expect(collapses.map((item) => item.props.label)).toEqual([
+      '立项节点组',
+      'EVT节点组',
+      'DVT节点组',
+    ]);
+    expect(collapses.map((item) => item.props.open)).toEqual([true, true, true]);
+    collapses[1].props.onToggle();
+    expect(onTogglePhase).toHaveBeenCalledWith('EVT');
+
+    const closedHtml = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, closedPhases: ['EVT'] })} />,
+    );
+    expect(closedHtml.match(/aria-expanded="true"/g)?.length).toBe(2);
+    expect(closedHtml.match(/aria-expanded="false"/g)?.length).toBe(1);
+    expect(closedHtml).toContain('class="collapse is-collapsed node-group"');
+    expect(closedHtml).toContain('aria-label="EVT节点组"');
+    expect(closedHtml).toContain('class="collapse-title">EVT</span>');
+    expect(closedHtml).not.toContain('aria-label="EVT节点明细"');
+    expect(closedHtml).toContain('aria-label="立项节点明细"');
+    expect(closedHtml).toContain('aria-label="DVT节点明细"');
+    expect(closedHtml.match(/▸/g)?.length).toBe(1);
+  });
+
+  it('keeps stopped projects collapsible and hides edit buttons in collapsed groups', () => {
+    const groups = groupNodesByPhase(realNodes());
+    const onTogglePhase = vi.fn();
+    const root = NodeTable(
+      tableProps({ groups, stopped: true, onTogglePhase }),
+    ) as unknown as TreeEl;
+    const collapses = root.props.children as TreeEl[];
+    expect(collapses[0].props.open).toBe(true);
+    collapses[0].props.onToggle();
+    expect(onTogglePhase).toHaveBeenCalledWith('立项');
+
+    const html = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, stopped: true, closedPhases: ['立项'] })} />,
+    );
+    expect(html).toContain('aria-label="立项节点组"');
+    expect(html).toContain('class="collapse is-collapsed node-group"');
+    expect(html).not.toContain('aria-label="立项节点明细"');
+    expect(html.match(/>编辑<\/button>/g)?.length).toBe(25);
+    expect(html.match(/disabled=""/g)?.length).toBe(25);
+  });
+
+  it('tracks closed phases per project, defaults open and resets on project switch', () => {
+    let state: ClosedPhasesState = null;
+    expect(activeClosedPhases(state, 1)).toEqual([]);
+    state = toggleClosedPhase(state, 1, 'EVT');
+    expect(state).toEqual({ projectId: 1, phases: ['EVT'] });
+    expect(activeClosedPhases(state, 1)).toEqual(['EVT']);
+    expect(activeClosedPhases(state, 2)).toEqual([]);
+    state = toggleClosedPhase(state, 1, '立项');
+    expect(activeClosedPhases(state, 1)).toEqual(['EVT', '立项']);
+    state = toggleClosedPhase(state, 1, 'EVT');
+    expect(activeClosedPhases(state, 1)).toEqual(['立项']);
+    expect(activeClosedPhases(state, 2)).toEqual([]);
+    state = toggleClosedPhase(state, 2, 'DVT');
+    expect(activeClosedPhases(state, 2)).toEqual(['DVT']);
+    expect(activeClosedPhases(state, 1)).toEqual([]);
+  });
+
+  it('coexists with phase filter and keeps phase progress counts unchanged when collapsed', () => {
+    const groups = filterNodeGroups(groupNodesByPhase(realNodes()), 'EVT');
+    expect(groups.map((group) => group.phase)).toEqual(['EVT']);
+    const phaseProgress = projectRow().phase_progress;
+    const openHtml = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, phaseProgress })} />,
+    );
+    const closedHtml = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, phaseProgress, closedPhases: ['EVT'] })} />,
+    );
+    expect(openHtml).toContain('已完成 1／17');
+    expect(closedHtml).toContain('已完成 1／17');
+    expect(closedHtml).not.toContain('aria-label="EVT节点明细"');
+    expect(openHtml).toContain('aria-label="EVT节点明细"');
   });
 });

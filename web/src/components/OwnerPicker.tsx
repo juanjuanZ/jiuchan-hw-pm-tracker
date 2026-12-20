@@ -105,7 +105,7 @@ export default function OwnerPicker({
         <input
           id={ownerId}
           type="text"
-          maxLength={20}
+          maxLength={64}
           value={value.owner}
           disabled={disabled || selectedId !== null}
           onChange={(event) => onChange({ ...value, owner: event.target.value })}

@@ -180,6 +180,52 @@ describe('account form helpers', () => {
     });
   });
 
+  it('enforces display name up to 64 chars in create and update', () => {
+    const name64 = '名'.repeat(64);
+    const name65 = '名'.repeat(65);
+    const base = { ...accountFormFrom(account()), display_name: name64 };
+    expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: name64 })).toEqual({
+      body: { username: 'dave', display_name: name64, job_role: '产品经理', role: 'member' },
+    });
+    expect(buildAccountCreate({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: name65 })).toEqual({
+      error: '显示名不能超过 64 个字符',
+    });
+    expect(buildAccountUpdate(base, false)).toEqual({
+      body: { display_name: name64, job_role: '测试', role: 'member' },
+    });
+    expect(buildAccountUpdate({ ...base, display_name: name65 }, false)).toEqual({
+      error: '显示名不能超过 64 个字符',
+    });
+  });
+
+  it('rejects 65-char display names before calling the API', async () => {
+    const name65 = '名'.repeat(65);
+    expect(
+      await createAccountAction({ ...EMPTY_ACCOUNT_FORM, username: 'dave', display_name: name65 }),
+    ).toEqual({ ok: false, error: '显示名不能超过 64 个字符' });
+    expect(mockedCreate).not.toHaveBeenCalled();
+
+    const form = { ...accountFormFrom(account()), display_name: name65 };
+    expect(await updateAccountAction(account(), form, false)).toEqual({
+      ok: false,
+      error: '显示名不能超过 64 个字符',
+    });
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  it('sends the full 64-char display name on update', async () => {
+    const name64 = '名'.repeat(64);
+    mockedUpdate.mockResolvedValueOnce({ account: account({ display_name: name64 }) });
+    expect(
+      await updateAccountAction(account(), { ...accountFormFrom(account()), display_name: name64 }, false),
+    ).toEqual({ ok: true });
+    expect(mockedUpdate).toHaveBeenCalledWith(2, {
+      display_name: name64,
+      job_role: '测试',
+      role: 'member',
+    });
+  });
+
   it('validates update fields and blocks self demotion in the form', () => {
     const values = accountFormFrom(account({ role: 'admin' }));
     expect(buildAccountUpdate({ ...values, display_name: ' ' }, false)).toEqual({
@@ -210,6 +256,8 @@ describe('account dialogs markup', () => {
     expect(html).toContain('<label for="acct-display">显示名*</label>');
     expect(html).toContain('<label for="acct-job">岗位*</label>');
     expect(html).toContain('<label for="acct-role">角色</label>');
+    expect(html).toMatch(/id="acct-username"[^>]*maxlength="40"/i);
+    expect(html).toMatch(/id="acct-display"[^>]*maxlength="64"/i);
     expect(html).toContain('<option value="member"');
     expect(html).toContain('<option value="admin">管理员</option>');
     expect(html).not.toContain('不能把自己降级为成员');
@@ -271,6 +319,22 @@ describe('account dialogs markup', () => {
     expect(html).toContain('<option value="member">成员</option>');
     expect(html).not.toContain('不能把自己降级为成员');
     expect(html).not.toContain('至少保留一名启用的管理员');
+  });
+
+  it('edit dialog shows display name length error', () => {
+    const html = renderToStaticMarkup(
+      <AccountFormDialog
+        mode="edit"
+        account={account()}
+        values={{ ...accountFormFrom(account()), display_name: '名'.repeat(65) }}
+        error="显示名不能超过 64 个字符"
+        onChange={() => {}}
+        onCancel={() => {}}
+        onSubmit={() => {}}
+      />,
+    );
+    expect(html).toContain('显示名不能超过 64 个字符');
+    expect(html).toMatch(/role="alert"[^>]*>显示名不能超过 64 个字符</);
   });
 
   it('initial password dialog shows one-time hint and copy button', () => {

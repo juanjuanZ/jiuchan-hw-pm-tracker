@@ -52,6 +52,7 @@ export function buildAccountCreate(form: AccountFormValues): {
   const jobRole = form.job_role.trim();
   if (!username) return { error: '请填写用户名' };
   if (!displayName) return { error: '请填写显示名' };
+  if (displayName.length > 64) return { error: '显示名不能超过 64 个字符' };
   if (!jobRole) return { error: '请选择岗位' };
   return {
     body: { username, display_name: displayName, job_role: jobRole, role: form.role },
@@ -65,6 +66,7 @@ export function buildAccountUpdate(
   const displayName = form.display_name.trim();
   const jobRole = form.job_role.trim();
   if (!displayName) return { error: '请填写显示名' };
+  if (displayName.length > 64) return { error: '显示名不能超过 64 个字符' };
   if (!jobRole) return { error: '请选择岗位' };
   if (isSelf && form.role === 'member') return { error: '不能把自己降级为成员' };
   return {
@@ -343,7 +345,7 @@ export function AccountFormDialog({
               <input
                 id="acct-display"
                 type="text"
-                maxLength={40}
+                maxLength={64}
                 value={values.display_name}
                 disabled={saving}
                 onChange={(event) => onChange({ ...values, display_name: event.target.value })}

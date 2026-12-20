@@ -15,6 +15,7 @@ import type {
   ProjectStatus,
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
+import Collapse from '../components/Collapse';
 import DateField from '../components/DateField';
 import OwnerPicker from '../components/OwnerPicker';
 import type { OwnerFields } from '../components/OwnerPicker';
@@ -79,6 +80,40 @@ const ALL_PROJECT_FIELDS = PROJECT_FIELDS.map((field) => field.key);
 
 export function editableProjectFields(status: ProjectStatus): ProjectFieldKey[] {
   return status === '停止' ? [] : [...ALL_PROJECT_FIELDS];
+}
+
+export function canEditProject(
+  project: Pick<ProjectRow, 'status' | 'owner_account_id'>,
+  user: AuthUser | null | undefined,
+): boolean {
+  if (project.status === '停止' || !user) return false;
+  if (user.role === 'admin') return true;
+  return user.role === 'member' && project.owner_account_id === user.id;
+}
+
+export function editableFieldsForUser(
+  project: Pick<ProjectRow, 'status' | 'owner_account_id'>,
+  user: AuthUser | null | undefined,
+): ProjectFieldKey[] {
+  if (!canEditProject(project, user)) return [];
+  return user?.role === 'admin' ? [...ALL_PROJECT_FIELDS] : [...MEMBER_PROJECT_FIELDS];
+}
+
+export function buildProjectSavePatch(
+  project: ProjectRow,
+  draft: ProjectDraft,
+  user: AuthUser | null | undefined,
+) {
+  if (user?.role !== 'member') return buildDraftPatch(project, draft);
+  const ownsProject = project.owner_account_id === user.id;
+  return buildDraftPatch(project, draft, {
+    allowedFields: ownsProject ? MEMBER_PROJECT_FIELDS : [],
+    allowOwnerAccount: false,
+  });
+}
+
+export function projectSavedToast(wasStopped: boolean, status: ProjectStatus): string {
+  return !wasStopped && status === '停止' ? '已终止，状态变更已记录' : '已保存';
 }
 
 export function needsStopConfirm(nextStatus: string): boolean {
@@ -169,6 +204,26 @@ export function togglePhaseFilter(
   phase: Phase,
 ): PhaseFilterState {
   return activePhaseFilter(state, projectId) === phase ? null : { projectId, phase };
+}
+
+export type ClosedPhasesState = { projectId: number; phases: Phase[] } | null;
+
+export function activeClosedPhases(state: ClosedPhasesState, projectId: number): Phase[] {
+  return state && state.projectId === projectId ? state.phases : [];
+}
+
+export function toggleClosedPhase(
+  state: ClosedPhasesState,
+  projectId: number,
+  phase: Phase,
+): ClosedPhasesState {
+  const closed = activeClosedPhases(state, projectId);
+  return {
+    projectId,
+    phases: closed.includes(phase)
+      ? closed.filter((item) => item !== phase)
+      : [...closed, phase],
+  };
 }
 
 export function filterNodeGroups(
@@ -396,6 +451,43 @@ export async function submitNodeEdit(
   } catch (err: unknown) {
     return { ok: false, error: nodeSaveErrorMessage(err) };
   }
+}
+
+export type ProjectPatchResult =
+  | { ok: true; detail: ProjectDetail }
+  | { ok: false; confirmRequired: boolean; error: string };
+
+export async function submitProjectPatch(
+  projectId: number,
+  patch: ProjectPatch,
+  confirmStop = false,
+): Promise<ProjectPatchResult> {
+  try {
+    const detail = await patchProject(
+      projectId,
+      patch,
+      confirmStop ? { confirm: true } : undefined,
+    );
+    return { ok: true, detail };
+  } catch (err: unknown) {
+    if (isConfirmRequired(err)) {
+      return { ok: false, confirmRequired: true, error: friendlyDetailError(err) };
+    }
+    return { ok: false, confirmRequired: false, error: friendlyDetailError(err) };
+  }
+}
+
+export function detailEscapeAction(state: {
+  stopConfirmOpen: boolean;
+  nodeEdit: boolean;
+  saving: boolean;
+  nodeSaving: boolean;
+  editing: boolean;
+}): 'cancel-stop' | 'close-node' | 'exit-edit' | 'none' {
+  if (state.stopConfirmOpen) return state.saving ? 'none' : 'cancel-stop';
+  if (state.nodeEdit) return state.nodeSaving ? 'none' : 'close-node';
+  if (state.saving) return 'none';
+  return state.editing ? 'exit-edit' : 'none';
 }
 
 export function NodeEditDialog({
@@ -711,6 +803,8 @@ export function NodeTable({
   today,
   onEdit,
   canEditNode,
+  closedPhases = [],
+  onTogglePhase,
 }: {
   groups: { phase: Phase; nodes: ProjectNode[] }[];
   phaseProgress: Record<Phase, { completed: number; applicable: number }>;
@@ -718,6 +812,8 @@ export function NodeTable({
   today: string;
   onEdit: (node: ProjectNode) => void;
   canEditNode?: (node: ProjectNode) => boolean;
+  closedPhases?: Phase[];
+  onTogglePhase?: (phase: Phase) => void;
 }) {
   return (
     <div>
@@ -727,14 +823,22 @@ export function NodeTable({
           applicable: 0,
         };
         return (
-          <section className="node-group" key={group.phase} aria-label={`${group.phase}节点组`}>
-            <div className="ng-head">
-              <span className="ng-name">{group.phase}</span>
-              <span className="ng-meta">{PHASE_SPAN[group.phase]}</span>
-              <span className="ng-count">
-                已完成 {progress.completed}／{progress.applicable}
-              </span>
-            </div>
+          <Collapse
+            key={group.phase}
+            label={`${group.phase}节点组`}
+            className="node-group"
+            title={group.phase}
+            meta={
+              <>
+                {PHASE_SPAN[group.phase]}
+                <span className="ng-count">
+                  已完成 {progress.completed}／{progress.applicable}
+                </span>
+              </>
+            }
+            open={!closedPhases.includes(group.phase)}
+            onToggle={() => onTogglePhase?.(group.phase)}
+          >
             <div className="node-table-wrap">
             <table className="node-table" aria-label={`${group.phase}节点明细`}>
               <colgroup>
@@ -829,7 +933,7 @@ export function NodeTable({
               </tbody>
             </table>
             </div>
-          </section>
+          </Collapse>
         );
       })}
     </div>
@@ -897,6 +1001,12 @@ export function AutoStrip({
   );
 }
 
+function ownerDisplayText(project: Pick<ProjectRow, 'owner' | 'owner_role'>): string {
+  return project.owner && project.owner.trim() !== '' && project.owner !== '—'
+    ? `${project.owner} · ${project.owner_role || '产品经理'}`
+    : '—';
+}
+
 export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
   return (
     <>
@@ -916,11 +1026,7 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
       </div>
       <div className="fld">
         <span className="fld-k">项目负责人</span>
-        <div className="ro">
-          {project.owner && project.owner.trim() !== '' && project.owner !== '—'
-            ? `${project.owner} · ${project.owner_role || '产品经理'}`
-            : '—'}
-        </div>
+        <div className="ro">{ownerDisplayText(project)}</div>
       </div>
       <div className="fld">
         <span className="fld-k">项目状态</span>
@@ -956,6 +1062,255 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
   );
 }
 
+export function ProjectHeadActions({
+  editing,
+  canEdit,
+  dirty,
+  saving,
+  onEdit,
+  onCancel,
+  onSave,
+}: {
+  editing: boolean;
+  canEdit: boolean;
+  dirty: boolean;
+  saving: boolean;
+  onEdit: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="ph-right">
+      {editing && dirty && <span className="dirty-hint">有未保存修改</span>}
+      {editing ? (
+        <>
+          <button type="button" className="btn" onClick={onCancel} disabled={saving}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onSave}
+            disabled={saving}
+          >
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </>
+      ) : (
+        canEdit && (
+          <button type="button" className="btn btn-primary" onClick={onEdit}>
+            编辑
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+export function ProjectFields({
+  project,
+  draft,
+  editing,
+  editableFields,
+  saving,
+  accounts = [],
+  accountsError = null,
+  onRetryAccounts,
+  onFieldChange,
+  onOwnerChange,
+}: {
+  project: ProjectRow;
+  draft: ProjectDraft;
+  editing: boolean;
+  editableFields: ProjectFieldKey[];
+  saving: boolean;
+  accounts?: Account[];
+  accountsError?: string | null;
+  onRetryAccounts?: () => void;
+  onFieldChange: (field: ProjectFieldKey, value: string) => void;
+  onOwnerChange: (next: OwnerFields) => void;
+}) {
+  const canEdit = (field: ProjectFieldKey) => editing && editableFields.includes(field);
+  return (
+    <>
+      <div className="fld">
+        <span className="fld-k">项目编号</span>
+        <div className="ro">{displayText(project.project_no)}</div>
+      </div>
+      <div className="fld">
+        <span className="fld-k">型号</span>
+        <div className="ro">{displayText(project.model)}</div>
+      </div>
+      <div className="fld span2">
+        {canEdit('name') ? (
+          <>
+            <label htmlFor="d-name">项目名称</label>
+            <input
+              id="d-name"
+              type="text"
+              maxLength={60}
+              value={draft.name}
+              disabled={saving}
+              onChange={(event) => onFieldChange('name', event.target.value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">项目名称</span>
+            <div className="ro" title={project.name}>
+              {displayText(project.name)}
+            </div>
+          </>
+        )}
+      </div>
+      {canEdit('owner') || canEdit('owner_role') ? (
+        <OwnerPicker
+          accountId="d-owner-account"
+          ownerId="d-owner"
+          roleId="d-owner-role"
+          value={{
+            owner: draft.owner,
+            owner_role: draft.owner_role,
+            owner_account_id: draft.owner_account_id,
+          }}
+          accounts={accounts}
+          accountsError={accountsError}
+          onRetryAccounts={onRetryAccounts}
+          disabled={saving}
+          onChange={onOwnerChange}
+        />
+      ) : (
+        <div className="fld">
+          <span className="fld-k">项目负责人</span>
+          <div className="ro">{ownerDisplayText(project)}</div>
+        </div>
+      )}
+      <div className="fld">
+        {canEdit('status') ? (
+          <>
+            <label htmlFor="d-status">项目状态</label>
+            <select
+              id="d-status"
+              value={draft.status}
+              disabled={saving}
+              onChange={(event) => onFieldChange('status', event.target.value)}
+            >
+              {PROJECT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {statusLabel(status)}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <>
+            <span className="fld-k">项目状态</span>
+            <div className="ro">
+              <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
+                {statusLabel(project.status)}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="fld">
+        {canEdit('plan_start_date') ? (
+          <>
+            <label htmlFor="d-plan-start">{NODE_PLAN_LABEL}</label>
+            <DateField
+              id="d-plan-start"
+              value={draft.plan_start_date}
+              disabled={saving}
+              onChange={(value) => onFieldChange('plan_start_date', value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">{NODE_PLAN_LABEL}</span>
+            <div className="ro">{displayText(project.plan_start_date)}</div>
+          </>
+        )}
+      </div>
+      <div className="fld">
+        {canEdit('plan_finish_date') ? (
+          <>
+            <label htmlFor="d-plan">计划完成日</label>
+            <DateField
+              id="d-plan"
+              value={draft.plan_finish_date}
+              disabled={saving}
+              onChange={(value) => onFieldChange('plan_finish_date', value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">计划完成日</span>
+            <div className="ro">{displayText(project.plan_finish_date)}</div>
+          </>
+        )}
+      </div>
+      <div className="fld">
+        {canEdit('actual_finish_date') ? (
+          <>
+            <label htmlFor="d-actual">实际完成日</label>
+            <DateField
+              id="d-actual"
+              value={draft.actual_finish_date}
+              disabled={saving}
+              onChange={(value) => onFieldChange('actual_finish_date', value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">实际完成日</span>
+            <div className="ro">{displayText(project.actual_finish_date)}</div>
+          </>
+        )}
+      </div>
+      <div className="fld span3">
+        {canEdit('risk_note') ? (
+          <>
+            <label htmlFor="d-risk">风险备注</label>
+            <input
+              id="d-risk"
+              type="text"
+              maxLength={120}
+              value={draft.risk_note}
+              disabled={saving}
+              onChange={(event) => onFieldChange('risk_note', event.target.value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">风险备注</span>
+            <div className="ro" title={project.risk_note ?? ''}>
+              {displayText(project.risk_note)}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="fld">
+        {canEdit('next_follow_up') ? (
+          <>
+            <label htmlFor="d-follow">下次跟进</label>
+            <DateField
+              id="d-follow"
+              value={draft.next_follow_up}
+              disabled={saving}
+              onChange={(value) => onFieldChange('next_follow_up', value)}
+            />
+          </>
+        ) : (
+          <>
+            <span className="fld-k">下次跟进</span>
+            <div className="ro">{displayText(project.next_follow_up)}</div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
 export default function ProjectDetailPage({
   projectId,
   onBack,
@@ -977,26 +1332,13 @@ export default function ProjectDetailPage({
 }) {
   const backText = backLabel ?? '‹ 返回项目总表';
   const member = user?.role === 'member';
-  function projectOwner(project: ProjectRow): boolean {
-    return (
-      project.owner_account_id !== null &&
-      project.owner_account_id !== undefined &&
-      project.owner_account_id === user?.id
-    );
-  }
-  function buildPatchForProject(project: ProjectRow, draft: ProjectDraft) {
-    if (!member) return buildDraftPatch(project, draft);
-    return buildDraftPatch(project, draft, {
-      allowedFields: projectOwner(project) ? MEMBER_PROJECT_FIELDS : [],
-      allowOwnerAccount: false,
-    });
-  }
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [draft, setDraft] = useState<ProjectDraft | null>(null);
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
@@ -1007,6 +1349,8 @@ export default function ProjectDetailPage({
   const [nodeSaving, setNodeSaving] = useState(false);
   const [phaseFilterState, setPhaseFilterState] = useState<PhaseFilterState>(null);
   const phaseFilter = activePhaseFilter(phaseFilterState, projectId);
+  const [closedPhasesState, setClosedPhasesState] = useState<ClosedPhasesState>(null);
+  const closedPhases = activeClosedPhases(closedPhasesState, projectId);
   const [onlyMine, setOnlyMine] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
@@ -1034,11 +1378,13 @@ export default function ProjectDetailPage({
     setLoadError(null);
     setDetail(null);
     setDraft(null);
+    setEditing(false);
     setSaving(false);
     setStopConfirmOpen(false);
     setNodeEdit(null);
     setNodeError(null);
     setNodeSaving(false);
+    setClosedPhasesState(null);
     setOnlyMine(false);
     getProject(projectId)
       .then((data) => {
@@ -1066,23 +1412,21 @@ export default function ProjectDetailPage({
     if (!detail) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (stopConfirmOpen) {
-        event.preventDefault();
-        if (!saving) cancelStopConfirm();
-        return;
-      }
-      if (nodeEdit) {
-        event.preventDefault();
-        if (!nodeSaving) closeNodeEdit();
-        return;
-      }
-      if (saving) return;
-      setStopConfirmOpen(false);
-      setDraft(draftFromProject(detail.project));
+      if (stopConfirmOpen || nodeEdit) event.preventDefault();
+      const action = detailEscapeAction({
+        stopConfirmOpen,
+        nodeEdit: nodeEdit !== null,
+        saving,
+        nodeSaving,
+        editing,
+      });
+      if (action === 'cancel-stop') cancelStopConfirm();
+      else if (action === 'close-node') closeNodeEdit();
+      else if (action === 'exit-edit') cancelEdit();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving]);
+  }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving, editing]);
 
   function updateDraftField(field: ProjectFieldKey, value: string) {
     setDraft((prev) => {
@@ -1103,9 +1447,17 @@ export default function ProjectDetailPage({
     });
   }
 
-  function resetDraft() {
+  function startEdit() {
+    if (!detail || saving || !canEditProject(detail.project, user)) return;
+    setDraft(draftFromProject(detail.project));
+    setEditing(true);
+  }
+
+  function cancelEdit() {
     if (!detail || saving) return;
     setDraft(draftFromProject(detail.project));
+    setStopConfirmOpen(false);
+    setEditing(false);
   }
 
   async function submitPatch(patch: ProjectPatch, confirmStop: boolean) {
@@ -1113,24 +1465,21 @@ export default function ProjectDetailPage({
     const wasStopped = detail.project.status === '停止';
     setSaving(true);
     try {
-      const updated = await patchProject(
-        projectId,
-        patch,
-        confirmStop ? { confirm: true } : undefined,
-      );
-      setDetail(updated);
-      setDraft(draftFromProject(updated.project));
-      setStopConfirmOpen(false);
-      setNodeEdit(null);
-      setNodeError(null);
-      showToast(!wasStopped && updated.project.status === '停止' ? '已终止，状态变更已记录' : '已保存');
-      onChanged?.();
-    } catch (err: unknown) {
-      if (isConfirmRequired(err)) {
+      const result = await submitProjectPatch(projectId, patch, confirmStop);
+      if (result.ok) {
+        setDetail(result.detail);
+        setDraft(draftFromProject(result.detail.project));
+        setEditing(false);
+        setStopConfirmOpen(false);
+        setNodeEdit(null);
+        setNodeError(null);
+        showToast(projectSavedToast(wasStopped, result.detail.project.status));
+        onChanged?.();
+      } else if (result.confirmRequired) {
         setStopConfirmOpen(true);
       } else {
         setStopConfirmOpen(false);
-        showToast(friendlyDetailError(err));
+        showToast(result.error);
       }
     } finally {
       setSaving(false);
@@ -1138,8 +1487,8 @@ export default function ProjectDetailPage({
   }
 
   function handleSave() {
-    if (!detail || !draft || saving) return;
-    const built = buildPatchForProject(detail.project, draft);
+    if (!detail || !draft || saving || !editing) return;
+    const built = buildProjectSavePatch(detail.project, draft, user);
     if (built.error) {
       showToast(built.error);
       return;
@@ -1148,7 +1497,7 @@ export default function ProjectDetailPage({
       showToast('没有修改需要保存');
       return;
     }
-    if (!needsStopConfirm(detail.project.status) && draft.status === '停止' && detail.project.status !== '停止') {
+    if (draft.status === '停止' && detail.project.status !== '停止') {
       setStopConfirmOpen(true);
       return;
     }
@@ -1157,7 +1506,7 @@ export default function ProjectDetailPage({
 
   function handleConfirmStop() {
     if (!detail || !draft || saving) return;
-    const built = buildPatchForProject(detail.project, draft);
+    const built = buildProjectSavePatch(detail.project, draft, user);
     if (built.error || !built.patch) {
       setStopConfirmOpen(false);
       if (built.error) showToast(built.error);
@@ -1262,19 +1611,12 @@ export default function ProjectDetailPage({
   const { project, nodes, status_logs: statusLogs } = detail;
   const currentDraft: ProjectDraft = draft ?? draftFromProject(project);
   const stopped = project.status === '停止';
-  const isProjectOwner = projectOwner(project);
-  const memberReadOnly = member && !isProjectOwner;
-  const canEditField = (field: ProjectFieldKey) =>
-    !stopped && (!member || (isProjectOwner && MEMBER_PROJECT_FIELDS.includes(field)));
-  const dirty = !stopped && !memberReadOnly && draftDiffers(project, currentDraft);
+  const canEdit = canEditProject(project, user);
+  const editableFields = editableFieldsForUser(project, user);
+  const dirty = editing && draftDiffers(project, currentDraft);
   const byPhase = filterNodeGroups(groupNodesByPhase(nodes), phaseFilter);
   const groups = onlyMine ? filterOnlyMineGroups(byPhase, user?.id) : byPhase;
   const today = shanghaiToday();
-  const memberRoleOptions = OWNER_ROLES.includes(
-    currentDraft.owner_role as (typeof OWNER_ROLES)[number],
-  )
-    ? [...OWNER_ROLES]
-    : [currentDraft.owner_role || '产品经理', ...OWNER_ROLES];
 
   return (
     <div className="project-detail view">
@@ -1295,25 +1637,15 @@ export default function ProjectDetailPage({
             {statusLabel(project.status)}
           </span>
         </div>
-        <div className="ph-right">
-          {dirty && <span className="dirty-hint">有未保存修改</span>}
-          <button
-            type="button"
-            className="btn"
-            onClick={resetDraft}
-            disabled={stopped || !dirty || saving || memberReadOnly}
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleSave}
-            disabled={stopped || saving || memberReadOnly}
-          >
-            {saving ? '保存中…' : '保存'}
-          </button>
-        </div>
+        <ProjectHeadActions
+          editing={editing}
+          canEdit={canEdit}
+          dirty={dirty}
+          saving={saving}
+          onEdit={startEdit}
+          onCancel={cancelEdit}
+          onSave={handleSave}
+        />
       </div>
 
       {stopped && (
@@ -1326,129 +1658,18 @@ export default function ProjectDetailPage({
         {stopped ? (
           <ProjectStoppedFields project={project} />
         ) : (
-          <>
-            <div className="fld">
-              <span className="fld-k">项目编号</span>
-              <div className="ro">{displayText(project.project_no)}</div>
-            </div>
-            <div className="fld">
-              <span className="fld-k">型号</span>
-              <div className="ro">{displayText(project.model)}</div>
-            </div>
-            <div className="fld span2">
-              <label htmlFor="d-name">项目名称</label>
-              <input
-                id="d-name"
-                type="text"
-                maxLength={60}
-                value={currentDraft.name}
-                disabled={saving || !canEditField('name')}
-                onChange={(event) => updateDraftField('name', event.target.value)}
-              />
-            </div>
-            {member ? (
-              <>
-                <div className="fld">
-                  <label htmlFor="d-owner">项目负责人</label>
-                  <input
-                    id="d-owner"
-                    type="text"
-                    maxLength={20}
-                    value={currentDraft.owner}
-                    disabled
-                  />
-                </div>
-                <div className="fld">
-                  <label htmlFor="d-owner-role">岗位</label>
-                  <select id="d-owner-role" value={currentDraft.owner_role} disabled>
-                    {memberRoleOptions.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </>
-            ) : (
-              <OwnerPicker
-                accountId="d-owner-account"
-                ownerId="d-owner"
-                roleId="d-owner-role"
-                value={{
-                  owner: currentDraft.owner,
-                  owner_role: currentDraft.owner_role,
-                  owner_account_id: currentDraft.owner_account_id,
-                }}
-                accounts={accounts}
-                accountsError={accountsError}
-                onRetryAccounts={onRetryAccounts}
-                disabled={saving || stopped}
-                onChange={updateDraftOwner}
-              />
-            )}
-            <div className="fld">
-              <label htmlFor="d-status">项目状态</label>
-              <select
-                id="d-status"
-                value={currentDraft.status}
-                disabled={saving || !canEditField('status')}
-                onChange={(event) => updateDraftField('status', event.target.value)}
-              >
-                {PROJECT_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {statusLabel(status)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fld">
-              <label htmlFor="d-plan-start">{NODE_PLAN_LABEL}</label>
-              <DateField
-                id="d-plan-start"
-                value={currentDraft.plan_start_date}
-                disabled={saving || !canEditField('plan_start_date')}
-                onChange={(value) => updateDraftField('plan_start_date', value)}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="d-plan">计划完成日</label>
-              <DateField
-                id="d-plan"
-                value={currentDraft.plan_finish_date}
-                disabled={saving || !canEditField('plan_finish_date')}
-                onChange={(value) => updateDraftField('plan_finish_date', value)}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="d-actual">实际完成日</label>
-              <DateField
-                id="d-actual"
-                value={currentDraft.actual_finish_date}
-                disabled={saving || !canEditField('actual_finish_date')}
-                onChange={(value) => updateDraftField('actual_finish_date', value)}
-              />
-            </div>
-            <div className="fld span3">
-              <label htmlFor="d-risk">风险备注</label>
-              <input
-                id="d-risk"
-                type="text"
-                maxLength={120}
-                value={currentDraft.risk_note}
-                disabled={saving || !canEditField('risk_note')}
-                onChange={(event) => updateDraftField('risk_note', event.target.value)}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="d-follow">下次跟进</label>
-              <DateField
-                id="d-follow"
-                value={currentDraft.next_follow_up}
-                disabled={saving || !canEditField('next_follow_up')}
-                onChange={(value) => updateDraftField('next_follow_up', value)}
-              />
-            </div>
-          </>
+          <ProjectFields
+            project={project}
+            draft={currentDraft}
+            editing={editing}
+            editableFields={editableFields}
+            saving={saving}
+            accounts={accounts}
+            accountsError={accountsError}
+            onRetryAccounts={onRetryAccounts}
+            onFieldChange={updateDraftField}
+            onOwnerChange={updateDraftOwner}
+          />
         )}
       </div>
       </div>
@@ -1505,6 +1726,10 @@ export default function ProjectDetailPage({
           today={today}
           onEdit={openNodeEdit}
           canEditNode={member ? (node) => node.owner_account_id === user?.id : undefined}
+          closedPhases={closedPhases}
+          onTogglePhase={(phase) =>
+            setClosedPhasesState((prev) => toggleClosedPhase(prev, projectId, phase))
+          }
         />
       )}
       </div>

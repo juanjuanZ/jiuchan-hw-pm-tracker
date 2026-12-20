@@ -50,10 +50,10 @@
 .gt-lag{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;color:var(--danger);font-variant-numeric:tabular-nums}
 .gt-lag i{width:6px;height:6px;border-radius:50%;background:var(--danger);display:inline-block}
 .gt-grow .gt-l{background:#fafbfc}
-.gt-glabel{width:var(--lw,480px);height:100%;padding:0 8px 0 44px;border:0;background:transparent;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap;display:flex;align-items:center;gap:4px;text-align:left;transition:background .12s,color .12s}
-.gt-glabel:hover{background:var(--gray-soft);color:var(--ink)}
-.gt-glabel:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.gt-gchev{flex:none;font-style:normal;font-size:12px;line-height:1;color:var(--ink3)}
+.gt-glabel{width:var(--lw,480px);height:100%;padding:0 8px 0 44px;border:0;background:transparent;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap;display:flex;align-items:center;gap:4px;text-align:left;cursor:pointer;transition:background .12s,color .12s}
+.gt-glabel:hover{background:#f8fafb;color:var(--ink)}
+.gt-glabel:focus-visible{outline:2px solid var(--brand,#2a6f97);outline-offset:1px;box-shadow:var(--focus-ring,0 0 0 3px rgba(42,111,151,.18))}
+.gt-gchev{flex:none;font-style:normal;font-size:12px;line-height:1;color:var(--ink3,#8a929e);width:12px;text-align:center}
 .gt-gname{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .gt-gspan{flex:none;font-size:11.5px;font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
 .gt-prow:hover .gt-l,.gt-nrow:hover .gt-l{background:#f8fbfd}
@@ -83,7 +83,8 @@
 .gt-ltoggle svg{width:16px;height:16px;display:block}
 .gt-ltoggle .gt-lt-chev{transform-origin:12px 12px;transition:transform .16s ease}
 .gt-ltoggle.is-off .gt-lt-chev{transform:rotate(180deg)}
-.gt-ltoggle:hover{background:var(--brand-soft);border-color:var(--brand-line);color:var(--brand)}
+.gt-ltoggle:hover{background:#f8fafb;border-color:transparent;color:var(--ink);transform:none}
+.gt-ltoggle:focus-visible{outline:2px solid var(--brand,#2a6f97);outline-offset:1px;box-shadow:var(--focus-ring,0 0 0 3px rgba(42,111,151,.18))}
 .gt-seg{display:inline-flex;align-items:center;height:30px;margin-left:4px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--card)}
 .gt-seg button{height:28px;padding:0 11px;border:0;border-left:1px solid var(--line);background:transparent;font-size:12.5px;line-height:1;color:var(--ink2);transition:background .14s ease,color .14s ease}
 .gt-seg button:first-child{border-left:0}

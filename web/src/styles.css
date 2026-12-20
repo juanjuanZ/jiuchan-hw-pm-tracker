@@ -337,14 +337,15 @@ body.has-shell .app-shell.is-sb-collapsed #main {
 }
 
 .sb-toggle:hover {
-  background: var(--line2);
+  background: #f8fafb;
   border-color: transparent;
   color: var(--ink);
 }
 
 .sb-toggle:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--brand, #2a6f97);
   outline-offset: 1px;
+  box-shadow: var(--focus-ring, 0 0 0 3px rgba(42, 111, 151, 0.18));
 }
 
 .topbar-title {

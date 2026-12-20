@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectRow } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
+import Collapse from '../components/Collapse';
 import { formatProgress, STATUS_BADGE_CLASS } from './ProjectListPage';
 import './StatsPage.css';
 import {
@@ -119,21 +120,6 @@ function ExportButtons({
       >
         导出 Excel
       </button>
-    </div>
-  );
-}
-
-function BlockHead({
-  title,
-  actions,
-}: {
-  title: string;
-  actions?: ReactNode;
-}) {
-  return (
-    <div className="stats-block-hd">
-      <h2 className="stats-block-title">{title}</h2>
-      {actions}
     </div>
   );
 }
@@ -487,6 +473,7 @@ export function StatsContent({
   const [trendMode, setTrendMode] = useState<TrendMode>(initialTrendMode);
   const [trendSpan, setTrendSpan] = useState<TrendSpan>(initialTrendSpan);
   const [drill, setDrill] = useState<StatsDrillState | null>(initialDrill);
+  const [closedBlocks, setClosedBlocks] = useState<Set<string>>(() => new Set());
 
   const matched = filteredProjects(data, filters);
   const progress = computeProjectProgress(data, filters, today);
@@ -508,6 +495,15 @@ export function StatsContent({
   function clearFilters() {
     setFilters({ ...CLEARED_STATS_FILTERS });
     setDrill(null);
+  }
+
+  function toggleBlock(key: string) {
+    setClosedBlocks((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   }
 
   function exportBlock(
@@ -690,11 +686,14 @@ export function StatsContent({
       </p>
 
       <div className="stats-grid">
-        <section className="stats-block is-wide" aria-label="项目进度">
-          <BlockHead
-            title="项目进度"
-            actions={exportButtons('项目进度', '项目进度', () => projectTableData)}
-          />
+        <Collapse
+          className="stats-block is-wide"
+          label="项目进度"
+          title={<span className="stats-block-title">项目进度</span>}
+          open={!closedBlocks.has('项目进度')}
+          onToggle={() => toggleBlock('项目进度')}
+          actions={exportButtons('项目进度', '项目进度', () => projectTableData)}
+        >
           <p className="stats-note">
             口径：滞后＝筛选后逾期未完成节点，滞后项目＝有逾期节点的项目；按期＝已完成项目的实际完成日不晚于计划完成日。
           </p>
@@ -866,17 +865,20 @@ export function StatsContent({
               </div>
             </>
           )}
-        </section>
+        </Collapse>
 
-        <section className="stats-block is-wide" aria-label="人力统计">
-          <BlockHead
-            title="人力统计"
-            actions={exportButtons(
-              humanView === 'person' ? '人力统计-按人' : '人力统计-按岗位',
-              '人力统计',
-              () => humanTableData,
-            )}
-          />
+        <Collapse
+          className="stats-block is-wide"
+          label="人力统计"
+          title={<span className="stats-block-title">人力统计</span>}
+          open={!closedBlocks.has('人力统计')}
+          onToggle={() => toggleBlock('人力统计')}
+          actions={exportButtons(
+            humanView === 'person' ? '人力统计-按人' : '人力统计-按岗位',
+            '人力统计',
+            () => humanTableData,
+          )}
+        >
           <p className="stats-note">
             口径：仅统计适用节点（不含「不适用」）；超期＝未完成且计划完成日早于今天；本周到期＝今天起 7 天内到期。按人仅统计已填负责人的适用节点（未指派节点不计入）；按岗位保留「未指派节点数」列。
           </p>
@@ -1088,31 +1090,34 @@ export function StatsContent({
               </table>
             </div>
           )}
-        </section>
+        </Collapse>
 
-        <section className="stats-block is-wide" aria-label="风险与卡点">
-          <BlockHead
-            title="风险与卡点"
-            actions={
-              <div className="stats-actions">
-                <label className="stats-filter">
-                  超期排序
-                  <select
-                    className="sel"
-                    aria-label="超期节点排序"
-                    value={riskSort}
-                    onChange={(e) => setRiskSort(e.target.value as RiskSort)}
-                  >
-                    {RISK_SORTS.map((s) => (
-                      <option key={s} value={s}>
-                        {RISK_SORT_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            }
-          />
+        <Collapse
+          className="stats-block is-wide"
+          label="风险与卡点"
+          title={<span className="stats-block-title">风险与卡点</span>}
+          open={!closedBlocks.has('风险与卡点')}
+          onToggle={() => toggleBlock('风险与卡点')}
+          actions={
+            <div className="stats-actions">
+              <label className="stats-filter">
+                超期排序
+                <select
+                  className="sel"
+                  aria-label="超期节点排序"
+                  value={riskSort}
+                  onChange={(e) => setRiskSort(e.target.value as RiskSort)}
+                >
+                  {RISK_SORTS.map((s) => (
+                    <option key={s} value={s}>
+                      {RISK_SORT_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          }
+        >
           <p className="stats-note">
             口径：超期/临期均指未完成节点，逾期按今天（上海时区）算；点任一行打开项目详情。
           </p>
@@ -1271,13 +1276,16 @@ export function StatsContent({
               </div>
             )}
           </div>
-        </section>
+        </Collapse>
 
-        <section className="stats-block is-wide" aria-label="趋势">
-          <BlockHead
-            title="趋势"
-            actions={exportButtons('趋势', '趋势', () => trendExportTable)}
-          />
+        <Collapse
+          className="stats-block is-wide"
+          label="趋势"
+          title={<span className="stats-block-title">趋势</span>}
+          open={!closedBlocks.has('趋势')}
+          onToggle={() => toggleBlock('趋势')}
+          actions={exportButtons('趋势', '趋势', () => trendExportTable)}
+        >
           <p className="stats-note">
             口径：按各日期字段（created_at／actual_finish_date／actual_date／plan_date）分周期统计；不适用节点不计，未填实际完成日不计完成。
           </p>
@@ -1372,7 +1380,7 @@ export function StatsContent({
             </>
           )}
           <p className="stats-caveat">{STATS_CAVEAT}</p>
-        </section>
+        </Collapse>
       </div>
 
       {drill && (
