@@ -11,6 +11,7 @@ import type {
 } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import Toast, { TOAST_MS } from '../components/Toast';
+import StarIcon from '../components/StarIcon';
 import './ProjectListPage.css';
 
 export const FILTER_STORAGE_KEY = 'tracker.list.filters';
@@ -276,6 +277,8 @@ export function ProjectRowView({
   onToggleSelect,
   onDelete,
   showSelect = true,
+  followed = false,
+  onToggleFollow,
 }: {
   row: ProjectRow;
   onOpenProject?: (projectId: number) => void;
@@ -283,6 +286,8 @@ export function ProjectRowView({
   onToggleSelect?: (projectId: number) => void;
   onDelete?: (row: ProjectRow) => void;
   showSelect?: boolean;
+  followed?: boolean;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const interactive = Boolean(onOpenProject);
   const open = () => onOpenProject?.(row.id);
@@ -326,6 +331,21 @@ export function ProjectRowView({
         <span className="pname" title={titleOf(row.name)}>
           {displayValue(row.name)}
         </span>
+        {onToggleFollow && (
+          <button
+            type="button"
+            className={`tbl-star${followed ? ' is-on' : ''}`}
+            aria-pressed={followed}
+            aria-label={followed ? '取消关注' : '关注'}
+            title={followed ? '取消关注' : '关注'}
+            onClick={(event) => {
+              event.stopPropagation();
+              void Promise.resolve(onToggleFollow(row.id, !followed)).catch(() => {});
+            }}
+          >
+            <StarIcon filled={followed} size={16} />
+          </button>
+        )}
       </td>
       <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
       <td>
@@ -418,6 +438,8 @@ export function ProjectTable({
   id,
   wrapId,
   canManage = true,
+  followedIds,
+  onToggleFollow,
 }: {
   rows: ProjectRow[];
   ariaLabel: string;
@@ -429,6 +451,8 @@ export function ProjectTable({
   id?: string;
   wrapId?: string;
   canManage?: boolean;
+  followedIds?: ReadonlySet<number>;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const selected = selectedIds ?? new Set<number>();
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
@@ -477,6 +501,8 @@ export function ProjectTable({
               onToggleSelect={onToggleSelect}
               onDelete={canManage ? onDelete : undefined}
               showSelect={canManage}
+              followed={followedIds?.has(row.id) ?? false}
+              onToggleFollow={onToggleFollow}
             />
           ))}
         </tbody>
@@ -755,6 +781,8 @@ export default function ProjectListPage({
   onChanged,
   refreshKey = 0,
   canManage = true,
+  followedIds,
+  onToggleFollow,
 }: {
   onOpenProject: (projectId: number) => void;
   onCreateProject?: () => void;
@@ -762,6 +790,8 @@ export default function ProjectListPage({
   onChanged?: () => void;
   refreshKey?: number;
   canManage?: boolean;
+  followedIds?: ReadonlySet<number>;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const [filters, setFilters] = useState<ProjectFilters>(() => loadStoredFilters());
   const [rows, setRows] = useState<ProjectRow[]>([]);
@@ -778,6 +808,7 @@ export default function ProjectListPage({
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const toastTimer = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const followPendingRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -836,6 +867,14 @@ export default function ProjectListPage({
     setToast(message);
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  function handleToggleFollow(projectId: number, followed: boolean) {
+    if (!onToggleFollow || followPendingRef.current.has(projectId)) return;
+    followPendingRef.current.add(projectId);
+    void Promise.resolve(onToggleFollow(projectId, followed))
+      .catch((err: unknown) => showToast(apiErrorMessage(err, '操作失败')))
+      .finally(() => followPendingRef.current.delete(projectId));
   }
 
   function cancelDelete() {
@@ -953,6 +992,8 @@ export default function ProjectListPage({
           onToggleSelectAll={() => setSelectedIds((prev) => toggleSelectedAll(prev, rows))}
           onDelete={askDeleteRow}
           canManage={canManage}
+          followedIds={followedIds}
+          onToggleFollow={onToggleFollow ? handleToggleFollow : undefined}
         />
       ) : (
         <LedgerEmpty

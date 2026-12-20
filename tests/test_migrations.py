@@ -20,6 +20,8 @@ EXPECTED_TABLES = {
     "overdue_snapshot_runs",
     "reminders",
     "reminder_settings",
+    "personal_todos",
+    "project_follows",
 }
 
 
@@ -448,4 +450,93 @@ def test_reminders_migration_up_down_up_preserves_existing_data(tmp_path):
     again = _run_alembic(db_path, "upgrade", "head")
     assert again.returncode == 0, again.stderr
     assert {"reminders", "reminder_settings"} <= _tables(db_path)
+    assert old_tables_unchanged()
+
+
+def _trigger_names(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        return {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            ).fetchall()
+        }
+    finally:
+        conn.close()
+
+
+def _count_rows(db_path, table):
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_workbench_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "workbench_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0009_reminders")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '未开始')"
+        )
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at) "
+            "VALUES (1, 1, 1, 1, 'today', '2026-12-20', '', 0, 'HW-001', '旧项目', "
+            "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO reminder_settings (id, account_id, advance_days, "
+            "in_app_enabled, updated_at) VALUES (1, 1, 7, 1, '2026-12-20 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        return {table: after.get(table) for table in before} == before
+
+    new_tables = {"personal_todos", "project_follows"}
+    trigger = "trg_personal_todos_clear_project"
+
+    up = _run_alembic(db_path, "upgrade", "0010_workbench")
+    assert up.returncode == 0, up.stderr
+    assert new_tables <= _tables(db_path)
+    assert _count_rows(db_path, "personal_todos") == 0
+    assert _count_rows(db_path, "project_follows") == 0
+    assert trigger in _trigger_names(db_path)
+    assert old_tables_unchanged()
+
+    down = _run_alembic(db_path, "downgrade", "0009_reminders")
+    assert down.returncode == 0, down.stderr
+    assert not (new_tables & _tables(db_path))
+    assert trigger not in _trigger_names(db_path)
+    assert old_tables_unchanged()
+
+    again = _run_alembic(db_path, "upgrade", "0010_workbench")
+    assert again.returncode == 0, again.stderr
+    assert new_tables <= _tables(db_path)
+    assert _count_rows(db_path, "personal_todos") == 0
+    assert _count_rows(db_path, "project_follows") == 0
+    assert trigger in _trigger_names(db_path)
     assert old_tables_unchanged()

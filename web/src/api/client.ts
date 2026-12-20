@@ -30,6 +30,13 @@ import type {
   ReminderSettingsPatch,
   ReminderUnreadCount,
   ReportSummary,
+  DeleteTodoResponse,
+  TodoCreatePayload,
+  TodoPatchPayload,
+  TodoResponse,
+  WorkbenchFollowResponse,
+  WorkbenchFollowsResponse,
+  WorkbenchOverview,
 } from './types';
 
 export const DETAIL_MESSAGES: Record<string, string> = {
@@ -45,6 +52,10 @@ export const DETAIL_MESSAGES: Record<string, string> = {
   cannot_reset_self: '修改自己的口令请用修改密码',
   username_exists: '用户名已存在',
   owner_account_not_found: '所选账号不存在',
+  todo_not_found: '待办不存在',
+  project_not_found: '项目不存在',
+  node_not_found: '节点不存在',
+  follow_not_found: '未关注该项目',
 };
 
 export function errorDetail(error: unknown): string | null {
@@ -334,4 +345,49 @@ export function patchReminderSettings(
   body: ReminderSettingsPatch,
 ): Promise<ReminderSettings> {
   return request<ReminderSettings>('/api/reminders/settings', jsonInit('PATCH', body));
+}
+
+export function getWorkbench(): Promise<WorkbenchOverview> {
+  return request<WorkbenchOverview>('/api/workbench');
+}
+
+export function createTodo(input: TodoCreatePayload): Promise<TodoResponse> {
+  return request<TodoResponse>('/api/workbench/todos', jsonInit('POST', input));
+}
+
+export function updateTodo(
+  id: number,
+  patch: TodoPatchPayload,
+): Promise<TodoResponse> {
+  return request<TodoResponse>(`/api/workbench/todos/${id}`, jsonInit('PATCH', patch));
+}
+
+export function deleteTodo(id: number): Promise<DeleteTodoResponse> {
+  return request<DeleteTodoResponse>(`/api/workbench/todos/${id}`, { method: 'DELETE' });
+}
+
+export function getWorkbenchFollows(): Promise<WorkbenchFollowsResponse> {
+  return request<WorkbenchFollowsResponse>('/api/workbench/follows');
+}
+
+export function followProject(projectId: number): Promise<WorkbenchFollowResponse> {
+  return request<WorkbenchFollowResponse>(`/api/workbench/follows/${projectId}`, {
+    method: 'PUT',
+  });
+}
+
+export function unfollowProject(projectId: number): Promise<WorkbenchFollowResponse> {
+  return request<WorkbenchFollowResponse>(`/api/workbench/follows/${projectId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function pinFollow(
+  projectId: number,
+  pinned: boolean,
+): Promise<WorkbenchFollowResponse> {
+  return request<WorkbenchFollowResponse>(
+    `/api/workbench/follows/${projectId}`,
+    jsonInit('PATCH', { pinned }),
+  );
 }

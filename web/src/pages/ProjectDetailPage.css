@@ -626,3 +626,13 @@
 .detail-form-err {
   margin: 10px 0 0;
 }
+
+.detail-star {
+  gap: 4px;
+}
+
+.detail-star.is-on {
+  color: var(--primary, #2563eb);
+  border-color: var(--primary-line, #bfdbfe);
+  background: var(--primary-soft, #eff6ff);
+}

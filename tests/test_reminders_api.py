@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -34,6 +35,11 @@ ITEM_KEYS = {
     "read_at",
     "is_read",
 }
+
+
+@pytest.fixture(autouse=True)
+def _freeze_today(monkeypatch):
+    monkeypatch.setattr("app.services.metrics.today_shanghai", lambda: TODAY)
 
 
 def test_reminder_api_list_pagination_read_only_and_mark_read(

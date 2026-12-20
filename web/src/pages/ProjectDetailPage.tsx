@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import StarIcon from '../components/StarIcon';
 import {
   ApiError,
   apiErrorMessage,
@@ -1748,6 +1749,8 @@ export default function ProjectDetailPage({
   accounts = [],
   accountsError = null,
   onRetryAccounts,
+  followed = false,
+  onToggleFollow,
 }: {
   projectId: number;
   onBack: () => void;
@@ -1758,6 +1761,8 @@ export default function ProjectDetailPage({
   accounts?: Account[];
   accountsError?: string | null;
   onRetryAccounts?: () => void;
+  followed?: boolean;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const backText = backLabel ?? '‹ 返回项目总表';
   const member = user?.role === 'member';
@@ -1789,6 +1794,7 @@ export default function ProjectDetailPage({
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const followPendingRef = useRef<Set<number>>(new Set());
 
   const opLogsGenRef = useRef(0);
   const [opLogs, setOpLogs] = useState<OperationLogsResponse | null>(null);
@@ -1821,6 +1827,14 @@ export default function ProjectDetailPage({
     setToast(message);
     if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  function handleToggleFollowClick(followed: boolean) {
+    if (!onToggleFollow || followPendingRef.current.has(projectId)) return;
+    followPendingRef.current.add(projectId);
+    void Promise.resolve(onToggleFollow(projectId, followed))
+      .catch((err: unknown) => showToast(apiErrorMessage(err, '操作失败')))
+      .finally(() => followPendingRef.current.delete(projectId));
   }
 
   useEffect(() => {
@@ -2255,6 +2269,18 @@ export default function ProjectDetailPage({
           <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
             {statusLabel(project.status)}
           </span>
+          {onToggleFollow && (
+            <button
+              type="button"
+              className={`btn detail-star${followed ? ' is-on' : ''}`}
+              aria-pressed={followed}
+              aria-label={followed ? '取消关注' : '关注'}
+              onClick={() => handleToggleFollowClick(!followed)}
+            >
+              <StarIcon filled={followed} size={14} />
+              <span>{followed ? '已关注' : '关注'}</span>
+            </button>
+          )}
         </div>
         <ProjectHeadActions
           editing={editing}
