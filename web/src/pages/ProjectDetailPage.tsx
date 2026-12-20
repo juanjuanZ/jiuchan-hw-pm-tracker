@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ApiError, apiErrorMessage, getProject, patchNode, patchProject } from '../api/client';
+import {
+  ApiError,
+  apiErrorMessage,
+  getOperationLogs,
+  getProject,
+  patchNode,
+  patchProject,
+} from '../api/client';
 import type {
   Account,
   ApiErrorBody,
   AuthUser,
   NodePatch,
   NodeStatus,
+  OperationLogItem,
+  OperationLogsResponse,
   Phase,
   ProjectDetail,
   ProjectNode,
@@ -226,6 +235,16 @@ export function toggleClosedPhase(
   };
 }
 
+export function expandClosedPhase(
+  state: ClosedPhasesState,
+  projectId: number,
+  phase: Phase,
+): ClosedPhasesState {
+  const closed = activeClosedPhases(state, projectId);
+  if (!closed.includes(phase)) return state;
+  return { projectId, phases: closed.filter((item) => item !== phase) };
+}
+
 export function filterNodeGroups(
   groups: { phase: Phase; nodes: ProjectNode[] }[],
   phaseFilter: Phase | null,
@@ -243,6 +262,92 @@ export function filterOnlyMineGroups(
       nodes: group.nodes.filter((node) => node.owner_account_id === userId),
     }))
     .filter((group) => group.nodes.length > 0);
+}
+
+export const FOCUS_HIGHLIGHT_MS = 2000;
+
+export type FocusResolution =
+  | { status: 'none' }
+  | { status: 'found'; node: ProjectNode; clearPhaseFilter: boolean }
+  | { status: 'missing' };
+
+export function resolveFocusNode(
+  nodes: ProjectNode[],
+  phaseFilter: Phase | null,
+  focusNodeNo: number | undefined,
+): FocusResolution {
+  if (focusNodeNo == null) return { status: 'none' };
+  const node = nodes.find((item) => item.node_no === focusNodeNo);
+  if (!node) return { status: 'missing' };
+  return {
+    status: 'found',
+    node,
+    clearPhaseFilter: phaseFilter !== null && phaseFilter !== node.phase,
+  };
+}
+
+const OPERATION_FIELD_LABELS: Record<string, string> = {
+  status: '状态',
+  owner_name: '节点负责人',
+  owner_role: '岗位',
+  node_progress: '节点进度%',
+  plan_start_date: '计划开始日',
+  plan_date: '计划完成日',
+  actual_date: '实际完成日',
+};
+
+export function operationFieldLabel(
+  log: Pick<OperationLogItem, 'field' | 'field_key'>,
+): string {
+  const field = log.field?.trim();
+  if (field) return field;
+  return OPERATION_FIELD_LABELS[log.field_key] ?? log.field_key;
+}
+
+export function operationLogTarget(
+  log: Pick<OperationLogItem, 'target_type' | 'target'>,
+): string {
+  return log.target_type === 'project' ? '项目' : log.target;
+}
+
+export function operationLogChange(
+  log: Pick<OperationLogItem, 'field' | 'field_key' | 'old_value' | 'new_value'>,
+): string {
+  return `${operationFieldLabel(log)}：${log.old_value ?? '—'} → ${log.new_value ?? '—'}`;
+}
+
+export function mergeOperationLogs(
+  current: OperationLogsResponse,
+  next: OperationLogsResponse,
+): OperationLogsResponse {
+  const seen = new Set(current.items.map((item) => item.id));
+  const items = [...current.items];
+  for (const item of next.items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(item);
+  }
+  return { ...current, items, has_more: next.has_more };
+}
+
+export const OPERATION_LOGS_PAGE_SIZE = 50;
+
+export function loadOperationLogsPage(
+  projectId: number,
+  offset = 0,
+): Promise<OperationLogsResponse> {
+  return getOperationLogs(projectId, { limit: OPERATION_LOGS_PAGE_SIZE, offset });
+}
+
+export function nextOperationLogsTick(tick: number): number {
+  return tick + 1;
+}
+
+export function isStaleOpLogsRequest(
+  requestGen: number,
+  currentGen: number,
+): boolean {
+  return requestGen !== currentGen;
 }
 
 export function buildProjectPatch(
@@ -805,6 +910,7 @@ export function NodeTable({
   canEditNode,
   closedPhases = [],
   onTogglePhase,
+  focusedNodeNo = null,
 }: {
   groups: { phase: Phase; nodes: ProjectNode[] }[];
   phaseProgress: Record<Phase, { completed: number; applicable: number }>;
@@ -814,6 +920,7 @@ export function NodeTable({
   canEditNode?: (node: ProjectNode) => boolean;
   closedPhases?: Phase[];
   onTogglePhase?: (phase: Phase) => void;
+  focusedNodeNo?: number | null;
 }) {
   return (
     <div>
@@ -870,9 +977,17 @@ export function NodeTable({
                   const display = nodeProgressDisplay(node);
                   const overdue = isNodeOverdue(node, today);
                   const editable = !stopped && (canEditNode ? canEditNode(node) : true);
+                  const rowClass = [
+                    'node-row',
+                    editable ? 'is-clickable' : '',
+                    focusedNodeNo === node.node_no ? 'is-focused' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
                   return (
                     <tr
-                      className={editable ? 'node-row is-clickable' : 'node-row'}
+                      className={rowClass}
+                      data-node-no={node.node_no}
                       key={node.node_no}
                       onClick={editable ? () => onEdit(node) : undefined}
                     >
@@ -937,6 +1052,91 @@ export function NodeTable({
         );
       })}
     </div>
+  );
+}
+
+export function FocusMissingNotice() {
+  return (
+    <div className="focus-missing" role="status">
+      该节点已不存在
+    </div>
+  );
+}
+
+export function OperationLogSection({
+  total,
+  items,
+  hasMore,
+  open,
+  loading = false,
+  error = null,
+  loadingMore = false,
+  moreError = null,
+  onToggle,
+  onRetry,
+  onLoadMore,
+}: {
+  total: number;
+  items: OperationLogItem[];
+  hasMore: boolean;
+  open: boolean;
+  loading?: boolean;
+  error?: string | null;
+  loadingMore?: boolean;
+  moreError?: string | null;
+  onToggle: () => void;
+  onRetry: () => void;
+  onLoadMore: () => void;
+}) {
+  return (
+    <Collapse
+      title={`操作记录（${total}）`}
+      label="操作记录"
+      className="op-log-section"
+      open={open}
+      onToggle={onToggle}
+    >
+      {error !== null ? (
+        <div className="op-log-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="linkbtn" onClick={onRetry}>
+            重试
+          </button>
+        </div>
+      ) : loading ? (
+        <p className="op-log-empty">加载中…</p>
+      ) : items.length === 0 ? (
+        <p className="op-log-empty">暂无操作记录</p>
+      ) : (
+        <>
+          <ul className="op-log-list">
+            {items.map((log) => (
+              <li key={log.id} className="op-log-row">
+                <span className="op-log-time">{formatLogTime(log.created_at)}</span>
+                <span className="op-log-operator">{log.operator}</span>
+                <span className="op-log-target">{operationLogTarget(log)}</span>
+                <span className="op-log-change">{operationLogChange(log)}</span>
+              </li>
+            ))}
+          </ul>
+          {moreError !== null && (
+            <div className="op-log-error" role="alert">
+              <span>{moreError}</span>
+            </div>
+          )}
+          {hasMore && (
+            <button
+              type="button"
+              className="btn op-log-more"
+              disabled={loadingMore}
+              onClick={onLoadMore}
+            >
+              {loadingMore ? '加载中…' : '加载更多'}
+            </button>
+          )}
+        </>
+      )}
+    </Collapse>
   );
 }
 
@@ -1315,6 +1515,7 @@ export default function ProjectDetailPage({
   projectId,
   onBack,
   backLabel,
+  focusNodeNo,
   onChanged,
   user = null,
   accounts = [],
@@ -1324,6 +1525,7 @@ export default function ProjectDetailPage({
   projectId: number;
   onBack: () => void;
   backLabel?: string;
+  focusNodeNo?: number;
   onChanged?: () => void;
   user?: AuthUser | null;
   accounts?: Account[];
@@ -1355,6 +1557,18 @@ export default function ProjectDetailPage({
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const opLogsGenRef = useRef(0);
+  const [opLogs, setOpLogs] = useState<OperationLogsResponse | null>(null);
+  const [opLogsError, setOpLogsError] = useState<string | null>(null);
+  const [opLogsTick, setOpLogsTick] = useState(0);
+  const [opLogOpen, setOpLogOpen] = useState(false);
+  const [opLogsLoadingMore, setOpLogsLoadingMore] = useState(false);
+  const [opLogsMoreError, setOpLogsMoreError] = useState<string | null>(null);
+  const [focusedNodeNo, setFocusedNodeNo] = useState<number | null>(null);
+  const [focusMissing, setFocusMissing] = useState(false);
+  const focusHandledRef = useRef<number | undefined>(undefined);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -1402,6 +1616,96 @@ export default function ProjectDetailPage({
       cancelled = true;
     };
   }, [projectId, reloadTick]);
+
+  useEffect(() => {
+    setOpLogOpen(false);
+    setFocusedNodeNo(null);
+    setFocusMissing(false);
+    focusHandledRef.current = undefined;
+  }, [projectId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    opLogsGenRef.current += 1;
+    setOpLogs(null);
+    setOpLogsError(null);
+    setOpLogsMoreError(null);
+    setOpLogsLoadingMore(false);
+    loadOperationLogsPage(projectId)
+      .then((data) => {
+        if (cancelled) return;
+        setOpLogs(data);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setOpLogsError(apiErrorMessage(err, '操作记录加载失败'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, opLogsTick]);
+
+  useEffect(() => {
+    if (focusNodeNo == null) {
+      focusHandledRef.current = undefined;
+      setFocusedNodeNo(null);
+      setFocusMissing(false);
+      return;
+    }
+    if (!detail || focusHandledRef.current === focusNodeNo) return;
+    focusHandledRef.current = focusNodeNo;
+    const resolved = resolveFocusNode(detail.nodes, phaseFilter, focusNodeNo);
+    if (resolved.status === 'missing') {
+      setFocusedNodeNo(null);
+      setFocusMissing(true);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (resolved.status === 'found') {
+      if (resolved.clearPhaseFilter) setPhaseFilterState(null);
+      setClosedPhasesState((prev) =>
+        expandClosedPhase(prev, projectId, resolved.node.phase),
+      );
+      setFocusMissing(false);
+      setFocusedNodeNo(resolved.node.node_no);
+    }
+  }, [detail, focusNodeNo, phaseFilter]);
+
+  useEffect(() => {
+    if (focusedNodeNo == null) return;
+    const row = document.querySelector(`[data-node-no="${focusedNodeNo}"]`);
+    row?.scrollIntoView({ block: 'center' });
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      setFocusedNodeNo(null);
+    }, FOCUS_HIGHLIGHT_MS);
+    return () => {
+      if (focusTimerRef.current !== null) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, [focusedNodeNo]);
+
+  async function loadMoreOperationLogs() {
+    if (!opLogs || opLogsLoadingMore) return;
+    const gen = opLogsGenRef.current;
+    const offset = opLogs.items.length;
+    setOpLogsLoadingMore(true);
+    setOpLogsMoreError(null);
+    try {
+      const next = await loadOperationLogsPage(projectId, offset);
+      if (isStaleOpLogsRequest(gen, opLogsGenRef.current)) return;
+      setOpLogs((prev) => (prev ? mergeOperationLogs(prev, next) : next));
+    } catch (err: unknown) {
+      if (isStaleOpLogsRequest(gen, opLogsGenRef.current)) return;
+      setOpLogsMoreError(apiErrorMessage(err, '加载更多失败'));
+    } finally {
+      if (!isStaleOpLogsRequest(gen, opLogsGenRef.current)) {
+        setOpLogsLoadingMore(false);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!stopConfirmOpen) return;
@@ -1473,6 +1777,7 @@ export default function ProjectDetailPage({
         setStopConfirmOpen(false);
         setNodeEdit(null);
         setNodeError(null);
+        setOpLogsTick(nextOperationLogsTick);
         showToast(projectSavedToast(wasStopped, result.detail.project.status));
         onChanged?.();
       } else if (result.confirmRequired) {
@@ -1565,6 +1870,7 @@ export default function ProjectDetailPage({
       setDetail(result.detail);
       setNodeEdit(null);
       setNodeError(null);
+      setOpLogsTick(nextOperationLogsTick);
       showToast(NODE_SAVED_TOAST);
       onChanged?.();
     } else {
@@ -1625,6 +1931,8 @@ export default function ProjectDetailPage({
           {backText}
         </button>
       </div>
+
+      {focusMissing && <FocusMissingNotice />}
 
       <div data-tour="detail-info">
       <div className="page-head d-head">
@@ -1730,9 +2038,24 @@ export default function ProjectDetailPage({
           onTogglePhase={(phase) =>
             setClosedPhasesState((prev) => toggleClosedPhase(prev, projectId, phase))
           }
+          focusedNodeNo={focusedNodeNo}
         />
       )}
       </div>
+
+      <OperationLogSection
+        total={opLogs?.total ?? 0}
+        items={opLogs?.items ?? []}
+        hasMore={opLogs?.has_more ?? false}
+        open={opLogOpen}
+        loading={opLogs === null && opLogsError === null}
+        error={opLogsError}
+        loadingMore={opLogsLoadingMore}
+        moreError={opLogsMoreError}
+        onToggle={() => setOpLogOpen((prev) => !prev)}
+        onRetry={() => setOpLogsTick(nextOperationLogsTick)}
+        onLoadMore={() => void loadMoreOperationLogs()}
+      />
 
       {nodeEdit && (
         <NodeEditDialog

@@ -20,5 +20,10 @@ async def import_projects(
     if parsed.errors:
         payload = importer.result_to_dict(ImportResult(errors=parsed.errors))
         return JSONResponse(status_code=422, content=payload)
-    result = apply_import(db, parsed.projects, actor=actor_label(auth.admin))
+    result = apply_import(
+        db,
+        parsed.projects,
+        actor=actor_label(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
     return importer.result_to_dict(result)

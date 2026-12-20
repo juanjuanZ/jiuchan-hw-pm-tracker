@@ -9,11 +9,13 @@ import type {
   ExportFormat,
   ExportResult,
   Health,
+  HeatmapDay,
   HomeOverview,
   ImportResult,
   LoginRequest,
   LogoutResponse,
   NodePatch,
+  OverdueHistoryResponse,
   ProjectCreate,
   ProjectDetail,
   ProjectFilters,
@@ -254,6 +256,10 @@ export function getHomeOverview(): Promise<HomeOverview> {
   return request<HomeOverview>('/api/home/overview');
 }
 
+export function getHeatmapDay(date: string): Promise<HeatmapDay> {
+  return request<HeatmapDay>(`/api/heatmap/day?date=${encodeURIComponent(date)}`);
+}
+
 export function getReportSummary(filters: ProjectFilters = {}): Promise<ReportSummary> {
   return request<ReportSummary>(`/api/report/summary${queryString(filters)}`);
 }
@@ -269,4 +275,21 @@ export async function exportReport(
     blob: await response.blob(),
     filename: parseFilename(response.headers.get('content-disposition')),
   };
+}
+
+import type { OperationLogsResponse } from './types';
+
+export function getOperationLogs(
+  projectId: number,
+  opts: { limit?: number; offset?: number } = {},
+): Promise<OperationLogsResponse> {
+  const limit = opts.limit ?? 50;
+  const offset = opts.offset ?? 0;
+  return request<OperationLogsResponse>(
+    `/api/projects/${projectId}/operation-logs?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function getOverdueHistory(): Promise<OverdueHistoryResponse> {
+  return request<OverdueHistoryResponse>('/api/stats/overdue-history');
 }

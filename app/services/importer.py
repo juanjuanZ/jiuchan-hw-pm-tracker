@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Project, ProjectNode, StatusLog
 from app.nodes import NODE_ROLES, NODE_TEMPLATE
+from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
 
 SHEET_NAME = "Sheet1"
@@ -522,9 +523,11 @@ def apply_import(
     projects: list[ParsedProject],
     actor: str = "admin",
     *,
+    operator_account_id: int | None = None,
     now: datetime | None = None,
 ) -> ImportResult:
     now = now or utcnow()
+    operator_label = f"导入（{actor}）"
     result = ImportResult()
     try:
         for parsed in projects:
@@ -567,6 +570,24 @@ def apply_import(
                             actual_date=node.actual_date,
                         )
                     )
+                    record_node_changes(
+                        db,
+                        project,
+                        node.node_no,
+                        template.name,
+                        {},
+                        {
+                            "status": node.status,
+                            "owner_role": template.role,
+                            "owner_name": node.owner_name,
+                            "plan_date": node.plan_date,
+                            "actual_date": node.actual_date,
+                        },
+                        operator=operator_label,
+                        operator_account_id=operator_account_id,
+                        source="导入",
+                        now=now,
+                    )
                 result.inserted += 1
                 continue
 
@@ -587,6 +608,7 @@ def apply_import(
             for node in parsed.nodes:
                 template = NODE_TEMPLATE[node.node_no - 1]
                 row = nodes_by_no.get(node.node_no)
+                before = snapshot_node(row) if row is not None else {}
                 if row is None:
                     row = ProjectNode(
                         project_id=project.id,
@@ -606,13 +628,25 @@ def apply_import(
                 row.status = node.status
                 row.plan_date = node.plan_date
                 row.actual_date = node.actual_date
+                record_node_changes(
+                    db,
+                    project,
+                    node.node_no,
+                    template.name,
+                    before,
+                    snapshot_node(row),
+                    operator=operator_label,
+                    operator_account_id=operator_account_id,
+                    source="导入",
+                    now=now,
+                )
             if old_status != parsed.status:
                 db.add(
                     StatusLog(
                         project_id=project.id,
                         old_status=old_status,
                         new_status=parsed.status,
-                        operator=f"导入（{actor}）",
+                        operator=operator_label,
                         created_at=now,
                     )
                 )

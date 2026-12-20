@@ -1,13 +1,23 @@
+import { isValidElement } from 'react';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, getProject, patchNode, patchProject } from '../api/client';
-import type { AuthUser, ProjectDetail, ProjectNode } from '../api/types';
+import { ApiError, getOperationLogs, getProject, patchNode, patchProject } from '../api/client';
+import type {
+  AuthUser,
+  OperationLogItem,
+  ProjectDetail,
+  ProjectNode,
+} from '../api/types';
 import ProjectDetailPage, {
   AutoStrip,
+  FOCUS_HIGHLIGHT_MS,
+  FocusMissingNotice,
   NODE_PLAN_LABEL,
   NODE_SAVED_TOAST,
   NODE_STATUSES,
   NodeEditDialog,
+  OperationLogSection,
   ProjectFields,
   ProjectHeadActions,
   ProjectStoppedFields,
@@ -20,6 +30,10 @@ import ProjectDetailPage, {
   projectSavedToast,
   submitProjectPatch,
   toggleClosedPhase,
+  expandClosedPhase,
+  loadOperationLogsPage,
+  nextOperationLogsTick,
+  isStaleOpLogsRequest,
   TOAST_MS,
   activePhaseFilter,
   applyNodeStatus,
@@ -39,12 +53,17 @@ import ProjectDetailPage, {
   groupNodesByPhase,
   isNodeOverdue,
   isValidIsoDate,
+  mergeOperationLogs,
   needsStopConfirm,
   nodeEditFormFromNode,
   nodeProgressDisplay,
   nodeProgressInputValue,
   nodeSaveErrorMessage,
   normalizeOwnerInput,
+  operationFieldLabel,
+  operationLogChange,
+  operationLogTarget,
+  resolveFocusNode,
   shanghaiToday,
   submitNodeEdit,
   toDateInputValue,
@@ -56,17 +75,25 @@ import { OWNER_ROLES } from '../api/types';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
-  return { ...actual, patchNode: vi.fn(), getProject: vi.fn(), patchProject: vi.fn() };
+  return {
+    ...actual,
+    patchNode: vi.fn(),
+    getProject: vi.fn(),
+    patchProject: vi.fn(),
+    getOperationLogs: vi.fn(),
+  };
 });
 
 const mockedPatchNode = vi.mocked(patchNode);
 const mockedGetProject = vi.mocked(getProject);
 const mockedPatchProject = vi.mocked(patchProject);
+const mockedGetOperationLogs = vi.mocked(getOperationLogs);
 
 beforeEach(() => {
   mockedPatchNode.mockReset();
   mockedGetProject.mockReset();
   mockedPatchProject.mockReset();
+  mockedGetOperationLogs.mockReset();
 });
 
 function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
@@ -1853,6 +1880,45 @@ describe('node group collapse behavior', () => {
     expect(activeClosedPhases(state, 1)).toEqual([]);
   });
 
+  it('expands a folded phase group when focusing a node inside it', () => {
+    const evtNode = node(4, 'EVT');
+    const groups = groupNodesByPhase([evtNode]);
+    let state: ClosedPhasesState = toggleClosedPhase(
+      toggleClosedPhase(null, 1, '立项'),
+      1,
+      'EVT',
+    );
+    const closedHtml = renderToStaticMarkup(
+      <NodeTable
+        {...tableProps({
+          groups,
+          closedPhases: activeClosedPhases(state, 1),
+          focusedNodeNo: 4,
+        })}
+      />,
+    );
+    expect(closedHtml).not.toContain('data-node-no="4"');
+
+    const resolved = resolveFocusNode([evtNode], null, 4);
+    expect(resolved.status).toBe('found');
+    if (resolved.status !== 'found') return;
+    state = expandClosedPhase(state, 1, resolved.node.phase);
+    expect(activeClosedPhases(state, 1)).toEqual(['立项']);
+    expect(expandClosedPhase(state, 2, 'EVT')).toBe(state);
+
+    const openHtml = renderToStaticMarkup(
+      <NodeTable
+        {...tableProps({
+          groups,
+          closedPhases: activeClosedPhases(state, 1),
+          focusedNodeNo: 4,
+        })}
+      />,
+    );
+    expect(openHtml).toContain('data-node-no="4"');
+    expect(openHtml).toContain('is-focused');
+  });
+
   it('coexists with phase filter and keeps phase progress counts unchanged when collapsed', () => {
     const groups = filterNodeGroups(groupNodesByPhase(realNodes()), 'EVT');
     expect(groups.map((group) => group.phase)).toEqual(['EVT']);
@@ -1867,5 +1933,350 @@ describe('node group collapse behavior', () => {
     expect(closedHtml).toContain('已完成 1／17');
     expect(closedHtml).not.toContain('aria-label="EVT节点明细"');
     expect(openHtml).toContain('aria-label="EVT节点明细"');
+  });
+});
+
+function operationLog(overrides: Partial<OperationLogItem> = {}): OperationLogItem {
+  return {
+    id: 'node-128',
+    kind: 'node_field',
+    created_at: '2026-12-17T14:17:00Z',
+    operator: '张三',
+    operator_account_id: 3,
+    source: '手动',
+    target_type: 'node',
+    node_no: 4,
+    target: '节点 #4 节点名',
+    field: '计划完成日',
+    field_key: 'plan_date',
+    old_value: '2026-12-20',
+    new_value: '2026-12-22',
+    ...overrides,
+  };
+}
+
+const projectStatusLog = operationLog({
+  id: 'status-12',
+  kind: 'project_status',
+  created_at: '2026-12-17T01:00:00Z',
+  operator: '导入（显示名）',
+  operator_account_id: null,
+  source: '导入',
+  target_type: 'project',
+  node_no: null,
+  target: '项目',
+  field: '状态',
+  field_key: 'status',
+  old_value: '进行中',
+  new_value: '暂停中',
+});
+
+function walkElements(node: ReactNode, out: TreeEl[] = []): TreeEl[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walkElements(child, out);
+    return out;
+  }
+  if (!isValidElement(node)) return out;
+  const el = node as unknown as TreeEl;
+  out.push(el);
+  walkElements(el.props.children as ReactNode, out);
+  return out;
+}
+
+function sectionProps(
+  overrides: Partial<Parameters<typeof OperationLogSection>[0]> = {},
+): Parameters<typeof OperationLogSection>[0] {
+  return {
+    total: 57,
+    items: [operationLog(), projectStatusLog],
+    hasMore: false,
+    open: false,
+    onToggle: () => undefined,
+    onRetry: () => undefined,
+    onLoadMore: () => undefined,
+    ...overrides,
+  };
+}
+
+describe('operation log display helpers', () => {
+  it('formats target, field label and old → new change text', () => {
+    expect(operationLogTarget(operationLog())).toBe('节点 #4 节点名');
+    expect(operationLogTarget(projectStatusLog)).toBe('项目');
+    expect(operationLogChange(operationLog())).toBe('计划完成日：2026-12-20 → 2026-12-22');
+    expect(operationLogChange(projectStatusLog)).toBe('状态：进行中 → 暂停中');
+    expect(
+      operationLogChange(operationLog({ old_value: null, new_value: null })),
+    ).toBe('计划完成日：— → —');
+  });
+
+  it('prefers backend field name and falls back to field_key mapping', () => {
+    expect(operationFieldLabel({ field: '节点进度', field_key: 'node_progress' })).toBe('节点进度');
+    expect(operationFieldLabel({ field: '', field_key: 'status' })).toBe('状态');
+    expect(operationFieldLabel({ field: '  ', field_key: 'owner_name' })).toBe('节点负责人');
+    expect(operationFieldLabel({ field: '', field_key: 'owner_role' })).toBe('岗位');
+    expect(operationFieldLabel({ field: '', field_key: 'node_progress' })).toBe('节点进度%');
+    expect(operationFieldLabel({ field: '', field_key: 'plan_start_date' })).toBe('计划开始日');
+    expect(operationFieldLabel({ field: '', field_key: 'plan_date' })).toBe('计划完成日');
+    expect(operationFieldLabel({ field: '', field_key: 'actual_date' })).toBe('实际完成日');
+    expect(operationFieldLabel({ field: '', field_key: 'custom_key' })).toBe('custom_key');
+  });
+
+  it('merges load-more pages by id and keeps the original total', () => {
+    const current = {
+      items: [operationLog({ id: 'a' }), operationLog({ id: 'b' })],
+      total: 57,
+      limit: 50,
+      offset: 0,
+      has_more: true,
+    };
+    const next = {
+      items: [operationLog({ id: 'b' }), operationLog({ id: 'c' })],
+      total: 57,
+      limit: 50,
+      offset: 2,
+      has_more: false,
+    };
+    expect(mergeOperationLogs(current, next)).toEqual({
+      items: [operationLog({ id: 'a' }), operationLog({ id: 'b' }), operationLog({ id: 'c' })],
+      total: 57,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+  });
+});
+
+describe('operation logs refresh after save', () => {
+  it('reloads the first page after a save so new entries and total appear', async () => {
+    const oldLog = operationLog();
+    const newLog = operationLog({
+      id: 'node-129',
+      field: '状态',
+      field_key: 'status',
+      old_value: '未开始',
+      new_value: '进行中',
+    });
+    mockedGetOperationLogs
+      .mockResolvedValueOnce({
+        items: [oldLog],
+        total: 1,
+        limit: 50,
+        offset: 0,
+        has_more: false,
+      })
+      .mockResolvedValueOnce({
+        items: [newLog, oldLog],
+        total: 2,
+        limit: 50,
+        offset: 0,
+        has_more: false,
+      });
+    const before = await loadOperationLogsPage(7);
+    expect(mockedGetOperationLogs).toHaveBeenLastCalledWith(7, { limit: 50, offset: 0 });
+    const beforeHtml = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({
+          total: before.total,
+          items: before.items,
+          hasMore: before.has_more,
+          open: true,
+        })}
+      />,
+    );
+    expect(beforeHtml).toContain('操作记录（1）');
+    expect(beforeHtml).not.toContain('状态：未开始 → 进行中');
+
+    expect(nextOperationLogsTick(0)).toBe(1);
+    const after = await loadOperationLogsPage(7);
+    expect(mockedGetOperationLogs).toHaveBeenCalledTimes(2);
+    const afterHtml = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({
+          total: after.total,
+          items: after.items,
+          hasMore: after.has_more,
+          open: true,
+        })}
+      />,
+    );
+    expect(afterHtml).toContain('操作记录（2）');
+    expect(afterHtml).toContain('状态：未开始 → 进行中');
+  });
+
+  it('treats a load-more response from an older reload generation as stale', () => {
+    expect(isStaleOpLogsRequest(2, 2)).toBe(false);
+    expect(isStaleOpLogsRequest(2, 3)).toBe(true);
+  });
+});
+
+describe('OperationLogSection', () => {
+  it('renders the title with total, collapsed by default with no list in the DOM', () => {
+    const html = renderToStaticMarkup(<OperationLogSection {...sectionProps()} />);
+    expect(html).toContain('操作记录（57）');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('op-log-list');
+    expect(html).not.toContain('节点 #4 节点名');
+  });
+
+  it('expands to show time, operator, target and change; collapses without refetching', () => {
+    mockedGetOperationLogs.mockClear();
+    const expanded = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: true })} />,
+    );
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('op-log-list');
+    expect(expanded).toContain('2026-12-17 22:17');
+    expect(expanded).toContain('张三');
+    expect(expanded).toContain('节点 #4 节点名');
+    expect(expanded).toContain('计划完成日：2026-12-20 → 2026-12-22');
+    expect(expanded).toContain('导入（显示名）');
+    expect(expanded).toContain('项目');
+    expect(expanded).toContain('状态：进行中 → 暂停中');
+
+    const collapsed = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: false })} />,
+    );
+    expect(collapsed).not.toContain('op-log-list');
+    expect(mockedGetOperationLogs).not.toHaveBeenCalled();
+  });
+
+  it('renders empty state and loading state', () => {
+    const empty = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: true, items: [], total: 0 })} />,
+    );
+    expect(empty).toContain('操作记录（0）');
+    expect(empty).toContain('暂无操作记录');
+    const loading = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: true, items: [], loading: true })} />,
+    );
+    expect(loading).toContain('加载中…');
+  });
+
+  it('shows load more only when has_more and disables it while loading', () => {
+    const more = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: true, hasMore: true })} />,
+    );
+    expect(more).toContain('加载更多');
+    expect(more).not.toContain('disabled=""');
+
+    const loadingMore = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({ open: true, hasMore: true, loadingMore: true })}
+      />,
+    );
+    expect(loadingMore).toContain('disabled=""');
+    expect(loadingMore).toContain('加载中…');
+    expect(loadingMore).not.toContain('>加载更多<');
+
+    const noMore = renderToStaticMarkup(
+      <OperationLogSection {...sectionProps({ open: true, hasMore: false, items: [] })} />,
+    );
+    expect(noMore).not.toContain('加载更多');
+  });
+
+  it('wires toggle, retry and load-more callbacks', () => {
+    const onToggle = vi.fn();
+    const onRetry = vi.fn();
+    const onLoadMore = vi.fn();
+    const tree = OperationLogSection(
+      sectionProps({ open: true, hasMore: true, onToggle, onRetry, onLoadMore }),
+    ) as unknown as TreeEl;
+    expect(tree.props.onToggle).toBe(onToggle);
+    const buttons = walkElements(tree.props.children as ReactNode).filter(
+      (el) => el.type === 'button',
+    );
+    const moreButton = buttons.find((el) => el.props.children === '加载更多')!;
+    moreButton.props.onClick();
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    const errorTree = OperationLogSection(
+      sectionProps({ open: true, error: '操作记录加载失败', onRetry }),
+    ) as unknown as TreeEl;
+    const errorButtons = walkElements(errorTree.props.children as ReactNode).filter(
+      (el) => el.type === 'button',
+    );
+    const retryButton = errorButtons.find((el) => el.props.children === '重试')!;
+    retryButton.props.onClick();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows error line with retry and load-more error without blocking detail content', () => {
+    const html = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({ open: true, items: [], error: '操作记录加载失败' })}
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('操作记录加载失败');
+    expect(html).toContain('>重试</button>');
+    expect(html).not.toContain('op-log-list');
+
+    const moreHtml = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({ open: true, hasMore: true, moreError: '加载更多失败' })}
+      />,
+    );
+    expect(moreHtml).toContain('加载更多失败');
+    expect(moreHtml).toContain('>加载更多</button>');
+    expect(moreHtml).toContain('op-log-list');
+  });
+});
+
+describe('focus node resolution', () => {
+  const nodes = [node(4, 'EVT'), node(8, 'DVT')];
+
+  it('returns none when no focus node is requested', () => {
+    expect(resolveFocusNode(nodes, '立项', undefined)).toEqual({ status: 'none' });
+  });
+
+  it('finds the node and clears the phase filter only when it hides the node', () => {
+    expect(resolveFocusNode(nodes, null, 4)).toEqual({
+      status: 'found',
+      node: nodes[0],
+      clearPhaseFilter: false,
+    });
+    expect(resolveFocusNode(nodes, 'EVT', 4)).toEqual({
+      status: 'found',
+      node: nodes[0],
+      clearPhaseFilter: false,
+    });
+    expect(resolveFocusNode(nodes, '立项', 4)).toEqual({
+      status: 'found',
+      node: nodes[0],
+      clearPhaseFilter: true,
+    });
+  });
+
+  it('reports missing nodes', () => {
+    expect(resolveFocusNode(nodes, null, 99)).toEqual({ status: 'missing' });
+  });
+
+  it('exposes the 2s highlight duration and missing notice', () => {
+    expect(FOCUS_HIGHLIGHT_MS).toBe(2000);
+    const html = renderToStaticMarkup(<FocusMissingNotice />);
+    expect(html).toContain('该节点已不存在');
+    expect(html).toContain('role="status"');
+  });
+
+  it('adds data-node-no and highlight class without changing unfocused rows', () => {
+    const groups = groupNodesByPhase([node(4, 'EVT'), node(5, 'EVT')]);
+    const focused = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups, focusedNodeNo: 4 })} />,
+    );
+    expect(focused).toContain('data-node-no="4"');
+    expect(focused).toContain('data-node-no="5"');
+    expect(focused).toMatch(/class="node-row is-clickable is-focused"[^>]*data-node-no="4"/);
+    expect(focused.match(/is-focused/g)?.length).toBe(1);
+
+    const plain = renderToStaticMarkup(<NodeTable {...tableProps({ groups })} />);
+    expect(plain).not.toContain('is-focused');
+    expect(plain).toContain('data-node-no="4"');
+    expect(plain).toContain('data-node-no="5"');
+
+    const page = renderToStaticMarkup(
+      <ProjectDetailPage projectId={1} onBack={() => undefined} />,
+    );
+    expect(page).not.toContain('该节点已不存在');
+    expect(page).not.toContain('is-focused');
   });
 });

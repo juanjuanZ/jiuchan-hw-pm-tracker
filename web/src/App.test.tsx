@@ -20,6 +20,7 @@ import App, {
   type TourSnapshot,
   activeNav,
   detailBackView,
+  detailView,
   homePathname,
   importsPathname,
   readSidebarCollapsed,
@@ -66,7 +67,7 @@ const pageCapture = vi.hoisted(() => ({
   } | null,
   home: null as {
     refreshKey?: number;
-    onOpenProject?: (projectId: number) => void;
+    onOpenProject?: (projectId: number, nodeNo?: number) => void;
     onViewAll?: () => void;
   } | null,
 }));
@@ -87,7 +88,7 @@ vi.mock('./pages/ProjectListPage', () => ({
 vi.mock('./pages/home/HomePage', () => ({
   default: (props: {
     refreshKey?: number;
-    onOpenProject?: (projectId: number) => void;
+    onOpenProject?: (projectId: number, nodeNo?: number) => void;
     onViewAll?: () => void;
   }) => {
     pageCapture.home = props;
@@ -203,7 +204,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.12.2');
+    expect(APP_VERSION).toBe('0.13.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -221,7 +222,7 @@ describe('App shell views', () => {
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
     expect(ganttIdx).toBeLessThan(statsIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.12\.2<\/span>[\s\S]*退出/);
+    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.13\.0<\/span>[\s\S]*退出/);
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -293,13 +294,37 @@ describe('App shell views', () => {
       />,
     );
     const home = pageCapture.home as {
-      onOpenProject?: (projectId: number) => void;
+      onOpenProject?: (projectId: number, nodeNo?: number) => void;
       onViewAll?: () => void;
     } | null;
     home?.onOpenProject?.(7);
+    home?.onOpenProject?.(7, 4);
     home?.onViewAll?.();
-    expect(onOpenProject).toHaveBeenCalledWith(7, 'home');
+    expect(onOpenProject).toHaveBeenNthCalledWith(1, 7, 'home', undefined);
+    expect(onOpenProject).toHaveBeenNthCalledWith(2, 7, 'home', 4);
     expect(onNavigate).toHaveBeenCalledWith('list');
+  });
+
+  it('detailView carries focusNodeNo only when nodeNo is provided', () => {
+    expect(detailView(7)).toEqual({ name: 'detail', projectId: 7 });
+    expect(detailView(7, 'home')).toEqual({ name: 'detail', projectId: 7, from: 'home' });
+    expect(detailView(7, 'gantt', 4)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      from: 'gantt',
+      focusNodeNo: 4,
+    });
+    expect(detailView(7, 'stats', 0)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      from: 'stats',
+      focusNodeNo: 0,
+    });
+    expect(detailView(7, undefined, 4)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      focusNodeNo: 4,
+    });
   });
 
   it('normalizes the legacy /report pathname to the home path', () => {

@@ -287,6 +287,8 @@ export type HomeOverview = {
   calendar: Record<string, HomeCalendarDay>;
   week_due: HomeWeekDueItem[];
   projects: HomeProjectProgress[];
+  overdue_history?: Record<string, { snapshot: boolean; backfilled: boolean }>;
+  history_complete_since?: string | null;
 };
 
 export type ExportFormat = 'xlsx' | 'csv';
@@ -313,3 +315,99 @@ export type ValidationError = {
 };
 
 export type ApiErrorBody = DetailError | ValidationError | ImportResult | string | null;
+
+export type OperationLogItem = {
+  id: string;
+  kind: 'node_field' | 'project_status';
+  created_at: string;
+  operator: string;
+  operator_account_id: number | null;
+  source: string;
+  target_type: 'node' | 'project';
+  node_no: number | null;
+  target: string;
+  field: string;
+  field_key: string;
+  old_value: string | null;
+  new_value: string | null;
+};
+
+export type OperationLogsResponse = {
+  items: OperationLogItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
+export type OverdueHistorySource = 'snapshot' | 'backfill';
+
+export type OverdueHistoryItem = {
+  node_id: number;
+  project_id: number;
+  start_date: string;
+  end_date: string;
+  source: OverdueHistorySource;
+};
+
+export type OverdueHistoryResponse = {
+  items: OverdueHistoryItem[];
+  complete_since: string;
+  caveat: string;
+};
+
+export type HeatmapDayMode = 'history' | 'today' | 'future';
+
+export type HeatmapDayDueItem = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  node_no: number;
+  node_name: string;
+  phase: string | null;
+  owner_role: string | null;
+  owner_name: string | null;
+  status: NodeStatus | null;
+  plan_date: string;
+  overdue_days: number;
+};
+
+export type HeatmapDayOverdueItem = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  node_no: number;
+  node_name: string;
+  phase: string | null;
+  owner_role: string | null;
+  owner_name: string | null;
+  status: NodeStatus | null;
+  plan_finish_date: string;
+  overdue_days: number;
+};
+
+export type HeatmapDayBackfillItem = {
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  node_no: number;
+  node_name: string;
+  phase: string | null;
+  owner_role: string | null;
+  owner_name: string | null;
+  plan_finish_date: string;
+  actual_finish_date: string;
+  overdue_days: number;
+};
+
+export type HeatmapDay = {
+  date: string;
+  today: string;
+  mode: HeatmapDayMode;
+  snapshot_state: 'ok' | 'no_snapshot' | null;
+  caveat: string;
+  due_count: number;
+  due_items: HeatmapDayDueItem[];
+  overdue_items: HeatmapDayOverdueItem[];
+  backfilled_items: HeatmapDayBackfillItem[];
+};

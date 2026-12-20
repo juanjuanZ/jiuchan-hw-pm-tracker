@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.projects import get_filters
 from app.auth import AuthContext, get_db, require_active_auth
+from app.services import overdue as overdue_service
 from app.services import reports as report_service
 from app.services.projects import ProjectFilters
 
@@ -42,3 +43,11 @@ def report_export(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/api/stats/overdue-history")
+def stats_overdue_history(
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_active_auth),
+):
+    return overdue_service.overdue_history_payload(db)

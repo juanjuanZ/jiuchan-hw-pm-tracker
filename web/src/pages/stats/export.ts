@@ -146,13 +146,14 @@ export function laggingTable(rows: RiskLaggingProject[]): TableData {
 
 export function trendTable(trend: TrendStats): TableData {
   return {
-    headers: ['周期', '新增项目', '完成项目', '完成节点', '到期节点'],
+    headers: ['周期', '新增项目', '完成项目', '完成节点', '到期节点', '当期曾有逾期节点数'],
     rows: trend.points.map((p) => [
       p.label,
       p.newProjects,
       p.doneProjects,
       p.doneNodes,
       p.dueNodes,
+      p.everOverdue,
     ]),
   };
 }

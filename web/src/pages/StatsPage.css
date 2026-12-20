@@ -104,7 +104,7 @@
 .stats-kpi-k {
   font-size: 12px;
   color: var(--ink3);
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -319,7 +319,7 @@
 
 .stats-compare {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -405,6 +405,12 @@
 .stats-bar-rect.tc-due {
   background: #d46b08;
   fill: #d46b08;
+}
+
+.stats-swatch.tc-ovd,
+.stats-bar-rect.tc-ovd {
+  background: #b42318;
+  fill: #b42318;
 }
 
 .stats-chart {

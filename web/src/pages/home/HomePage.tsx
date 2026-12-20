@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
-import { exportReport, getHomeOverview, getReportSummary } from '../../api/client';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { ApiError, exportReport, getHomeOverview, getReportSummary } from '../../api/client';
 import type {
   ExportFormat,
-  HomeCalendarDay,
-  HomeCalendarItem,
   HomeKpis as HomeKpisData,
   HomeOverview,
   HomeProjectProgress,
@@ -22,6 +20,7 @@ import {
   runReportExport,
   type ExportNotice,
 } from '../ReportPage';
+import Heatmap from './Heatmap';
 import './HomePage.css';
 
 const NODE_CLASS: Record<string, string> = {
@@ -31,94 +30,10 @@ const NODE_CLASS: Record<string, string> = {
   不适用: 'nd-na',
 };
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const WEEK_HEADS = ['一', '二', '三', '四', '五', '六', '日'];
 const DUE_VISIBLE_LIMIT = 8;
-
-let rememberedCalYear: number | null = null;
 
 export function homeKpiRate(rate: number | null): string {
   return rate === null ? '—' : `${rate}%`;
-}
-
-export function calendarHasData(calendar: Record<string, HomeCalendarDay>): boolean {
-  return Object.values(calendar).some((day) => day.count > 0 || day.items.length > 0);
-}
-
-export type CalCell =
-  | { blank: true }
-  | {
-      blank: false;
-      iso: string;
-      day: number;
-      weekend: boolean;
-      level: 0 | 1 | 2 | 3;
-      today: boolean;
-      overdue: boolean;
-      label: string;
-    };
-
-export function calMonthCells(
-  year: number,
-  month: number,
-  calendar: Record<string, HomeCalendarDay>,
-  today: string,
-): CalCell[] {
-  const lead = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-  const dim = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const cells: CalCell[] = [];
-  for (let i = 0; i < lead; i += 1) cells.push({ blank: true });
-  for (let d = 1; d <= dim; d += 1) {
-    const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const entry = calendar[iso];
-    const cnt = entry?.count ?? 0;
-    const overdue = (entry?.overdue ?? 0) > 0;
-    const wd = (lead + d - 1) % 7;
-    const level = cnt >= 6 ? 3 : cnt >= 3 ? 2 : cnt >= 1 ? 1 : 0;
-    const label = `${month}月${d}日，${cnt ? `${cnt} 个到期节点` : '无到期节点'}${overdue ? '，有超期' : ''}`;
-    cells.push({
-      blank: false,
-      iso,
-      day: d,
-      weekend: wd >= 5,
-      level,
-      today: iso === today,
-      overdue,
-      label,
-    });
-  }
-  return cells;
-}
-
-export function calDayLabel(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return `${m}月${d}日 ${WEEKDAYS[wd]}`;
-}
-
-export type CalPop = { iso: string } | null;
-export type CalPopAction = 'escape' | 'outside' | 'year' | { day: string };
-
-export function reduceCalPop(pop: CalPop, action: CalPopAction): CalPop {
-  if (typeof action === 'string') return null;
-  return pop?.iso === action.day ? null : { iso: action.day };
-}
-
-export function calPopPosition(
-  card: { left: number; top: number },
-  cell: { left: number; top: number; bottom: number; width: number },
-  popW: number,
-  popH: number,
-  vw: number,
-  vh: number,
-): { left: number; top: number } {
-  const left0 = cell.left - card.left + cell.width / 2 - popW / 2;
-  const clamped = Math.min(Math.max(card.left + left0, 8), Math.max(8, vw - popW - 8));
-  let top = cell.bottom - card.top + 6;
-  if (card.top + top + popH > vh - 8 && cell.top - popH - 6 > 8) {
-    top = cell.top - card.top - popH - 6;
-  }
-  return { left: Math.round(clamped - card.left), top: Math.round(top) };
 }
 
 export function visibleWeekDue(items: HomeWeekDueItem[], expanded: boolean): HomeWeekDueItem[] {
@@ -218,229 +133,6 @@ export function HomeKpis({
         </div>
       </div>
     </div>
-  );
-}
-
-export type CalendarHeatProps = {
-  year: number;
-  today: string | null;
-  calendar: Record<string, HomeCalendarDay>;
-  scope: string;
-  loading: boolean;
-  error: boolean;
-  onRetry: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  onToday: () => void;
-  pop: CalPop;
-  popItems: HomeCalendarItem[];
-  popStyle: { left: number; top: number } | null;
-  onDayClick: (iso: string, el: HTMLElement) => void;
-  onOpenProject: (projectId: number) => void;
-  cardRef?: RefObject<HTMLElement>;
-  popRef?: RefObject<HTMLDivElement>;
-};
-
-export function CalendarHeat({
-  year,
-  today,
-  calendar,
-  scope,
-  loading,
-  error,
-  onRetry,
-  onPrev,
-  onNext,
-  onToday,
-  pop,
-  popItems,
-  popStyle,
-  onDayClick,
-  onOpenProject,
-  cardRef,
-  popRef,
-}: CalendarHeatProps) {
-  const ready = !loading && !error && today !== null;
-  const hasData = ready && calendarHasData(calendar);
-  const popIso = pop?.iso ?? null;
-
-  return (
-    <section
-      id="cal-card"
-      className="hcard cal-card"
-      aria-label="日历热力图"
-      data-tour="home-calendar"
-      ref={cardRef}
-    >
-      <div className="hcard-head">
-        <h2 className="sec-title">日历热力图</h2>
-        <span className="sec-sub" id="cal-scope">
-          {scope}
-        </span>
-        <span className="hcard-act">
-          <button type="button" id="cal-today" className="cal-today-btn" onClick={onToday}>
-            今天
-          </button>
-          <span className="cal-nav">
-            <button
-              type="button"
-              id="cal-prev"
-              className="cal-navbtn"
-              aria-label="上一年"
-              onClick={onPrev}
-            >
-              ‹
-            </button>
-            <span className="cal-year" id="cal-year" aria-live="polite">
-              {year}年
-            </span>
-            <button
-              type="button"
-              id="cal-next"
-              className="cal-navbtn"
-              aria-label="下一年"
-              onClick={onNext}
-            >
-              ›
-            </button>
-          </span>
-        </span>
-      </div>
-      <div id="cal-body">
-        {loading || error ? (
-          <CardState loading={loading} error={error} title="日历热力图加载失败" rows={3} onRetry={onRetry} />
-        ) : !hasData ? (
-          <div className="state-box hstate">
-            <p className="state-title">当前没有在跑项目的到期节点</p>
-          </div>
-        ) : (
-          <div className="cal-grid">
-            {Array.from({ length: 12 }, (_, index) => {
-              const month = index + 1;
-              const cells = calMonthCells(year, month, calendar, today ?? '');
-              return (
-                <div key={month} className="cal-m" data-month={month}>
-                  <div className="cal-m-k">{month}月</div>
-                  <div className="cal-wk" aria-hidden="true">
-                    {WEEK_HEADS.map((head) => (
-                      <span key={head}>{head}</span>
-                    ))}
-                  </div>
-                  <div className="cal-days">
-                    {cells.map((cell, cellIndex) =>
-                      cell.blank ? (
-                        <span key={`blank-${cellIndex}`} className="cal-d is-blank" aria-hidden="true" />
-                      ) : (
-                        <button
-                          key={cell.iso}
-                          type="button"
-                          className={[
-                            'cal-d',
-                            cell.weekend ? 'is-wk' : '',
-                            cell.level > 0 ? `lv${cell.level}` : '',
-                            cell.today ? 'is-today' : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          data-day={cell.iso}
-                          aria-label={cell.label}
-                          aria-current={cell.today ? 'date' : undefined}
-                          aria-expanded={popIso === cell.iso ? true : undefined}
-                          onClick={(event) => onDayClick(cell.iso, event.currentTarget)}
-                        >
-                          {cell.day}
-                          {cell.overdue && <i className="cal-dot" aria-hidden="true" />}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      <div className="cal-legend" id="cal-legend" aria-label="图例" hidden={!hasData}>
-        <span className="lg">
-          <i className="sw sw0" aria-hidden="true" />
-          无到期
-        </span>
-        <span className="lg">
-          <i className="sw sw1" aria-hidden="true" />
-          1–2
-        </span>
-        <span className="lg">
-          <i className="sw sw2" aria-hidden="true" />
-          3–5
-        </span>
-        <span className="lg">
-          <i className="sw sw3" aria-hidden="true" />
-          6+
-        </span>
-        <span className="lg">
-          <i className="sw swdot" aria-hidden="true" />
-          有超期
-        </span>
-        <span className="lg">
-          <i className="sw swwk" aria-hidden="true" />
-          周末
-        </span>
-      </div>
-      <div
-        id="cal-pop"
-        className="cal-pop"
-        role="dialog"
-        aria-label="当天到期节点"
-        hidden={!popIso}
-        style={popStyle ?? undefined}
-        ref={popRef}
-      >
-        {popIso &&
-          (popItems.length === 0 ? (
-            <>
-              <div className="cal-pop-head">
-                <span className="cal-pop-day">{calDayLabel(popIso)}</span>
-              </div>
-              <div className="cal-pop-empty">当天没有到期节点</div>
-            </>
-          ) : (
-            <>
-              <div className="cal-pop-head">
-                <span className="cal-pop-day">{calDayLabel(popIso)}</span>
-                <span className="cal-pop-cnt">{popItems.length} 个到期节点</span>
-              </div>
-              <ul className="cal-pop-list">
-                {popItems.map((item) => (
-                  <li key={`${item.project_id}-${item.node_no}`}>
-                    <button
-                      type="button"
-                      className="cal-pop-row"
-                      data-open={item.project_id}
-                      onClick={() => onOpenProject(item.project_id)}
-                    >
-                      <span className="cpr-1">
-                        <span className="cpr-proj">{item.project_name}</span>
-                        <span className={`nbadge ${NODE_CLASS[item.status] ?? 'nd-idle'}`}>
-                          {item.status}
-                        </span>
-                      </span>
-                      <span className="cpr-2">
-                        <span className="cpr-node">
-                          #{item.node_no} {item.node_name}
-                        </span>
-                        <span className="cpr-owner">{item.node_owner || '—'}</span>
-                        {item.overdue_days > 0 && (
-                          <span className="cpr-late">逾期 {item.overdue_days} 天</span>
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ))}
-      </div>
-    </section>
   );
 }
 
@@ -688,13 +380,14 @@ export default function HomePage({
   onViewAll,
   refreshKey = 0,
 }: {
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, nodeNo?: number) => void;
   onViewAll: () => void;
   refreshKey?: number;
 }) {
   const [overview, setOverview] = useState<HomeOverview | null>(null);
   const [ovLoading, setOvLoading] = useState(true);
   const [ovError, setOvError] = useState(false);
+  const [ovForbidden, setOvForbidden] = useState(false);
   const [ovReloadKey, setOvReloadKey] = useState(0);
 
   const [filters, setFilters] = useState<ProjectFilters>({});
@@ -712,35 +405,24 @@ export default function HomePage({
   const itemRefs = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
   const pendingFocus = useRef<'first' | 'last' | null>(null);
 
-  const [calYear, setCalYear] = useState<number>(
-    () => rememberedCalYear ?? new Date().getFullYear(),
-  );
-  const yearTouched = useRef(rememberedCalYear !== null);
-  const [pop, setPop] = useState<CalPop>(null);
-  const [popStyle, setPopStyle] = useState<{ left: number; top: number } | null>(null);
-  const popCellRef = useRef<HTMLElement | null>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLElement>(null);
   const [dueExpanded, setDueExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setOvLoading(true);
     setOvError(false);
+    setOvForbidden(false);
     setOverview(null);
-    setPop(null);
-    popCellRef.current = null;
-    setPopStyle(null);
     getHomeOverview()
       .then((data) => {
         if (cancelled) return;
         setOverview(data);
         setOvLoading(false);
-        if (!yearTouched.current) setCalYear(Number(data.today.slice(0, 4)));
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
-        setOvError(true);
+        if (err instanceof ApiError && err.status === 403) setOvForbidden(true);
+        else setOvError(true);
         setOvLoading(false);
       });
     return () => {
@@ -795,69 +477,6 @@ export default function HomePage({
     };
   }, [menuOpen]);
 
-  const closePop = () => {
-    setPop(null);
-    popCellRef.current = null;
-    setPopStyle(null);
-  };
-
-  useEffect(() => {
-    if (!pop || !popRef.current || !popCellRef.current || !cardRef.current) return;
-    const cardRect = cardRef.current.getBoundingClientRect();
-    const cellRect = popCellRef.current.getBoundingClientRect();
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    setPopStyle(
-      calPopPosition(
-        cardRect,
-        cellRect,
-        popRef.current.offsetWidth,
-        popRef.current.offsetHeight,
-        vw,
-        window.innerHeight,
-      ),
-    );
-  }, [pop]);
-
-  useEffect(() => {
-    if (!pop) return;
-    const handleClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (popRef.current?.contains(target)) return;
-      const el = target as Element;
-      if (typeof el.closest === 'function' && el.closest('.cal-d')) return;
-      closePop();
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closePop();
-    };
-    document.addEventListener('click', handleClick);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('click', handleClick);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, [pop]);
-
-  const applyYear = (year: number) => {
-    rememberedCalYear = year;
-    yearTouched.current = true;
-    setCalYear(year);
-    closePop();
-  };
-
-  const handleDayClick = (iso: string, el: HTMLElement) => {
-    const next = reduceCalPop(pop, { day: iso });
-    if (next) {
-      popCellRef.current = el;
-      setPopStyle(null);
-    } else {
-      popCellRef.current = null;
-      setPopStyle(null);
-    }
-    setPop(next);
-  };
-
   const updateFilters = (next: ProjectFilters) => {
     setFilters(sanitizeFilters(next));
     setNotice(null);
@@ -902,7 +521,6 @@ export default function HomePage({
   };
 
   const today = overview?.today ?? null;
-  const popItems = pop && overview ? overview.calendar[pop.iso]?.items ?? [] : [];
   const retryOverview = () => setOvReloadKey((key) => key + 1);
 
   return (
@@ -994,28 +612,16 @@ export default function HomePage({
         <div data-tour="home-overview">
         <HomeKpis kpis={overview?.kpis ?? null} loaded={overview !== null} />
 
-        <CalendarHeat
-          year={calYear}
+        <Heatmap
           today={today}
           calendar={overview?.calendar ?? {}}
-          scope={
-            overview
-              ? `在跑 ${overview.kpis.running_projects} 个项目 · 节点计划完成日`
-              : ''
-          }
+          overdueHistory={overview?.overdue_history ?? {}}
+          runningProjects={overview?.kpis.running_projects ?? 0}
           loading={ovLoading}
           error={ovError}
+          forbidden={ovForbidden}
           onRetry={retryOverview}
-          onPrev={() => applyYear(calYear - 1)}
-          onNext={() => applyYear(calYear + 1)}
-          onToday={() => applyYear(today ? Number(today.slice(0, 4)) : new Date().getFullYear())}
-          pop={pop}
-          popItems={popItems}
-          popStyle={popStyle}
-          onDayClick={handleDayClick}
           onOpenProject={onOpenProject}
-          cardRef={cardRef}
-          popRef={popRef}
         />
 
         <div className="home-cols" data-tour="home-cols">
