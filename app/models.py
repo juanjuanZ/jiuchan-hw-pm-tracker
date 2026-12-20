@@ -248,3 +248,89 @@ class OverdueSnapshotRun(Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "node_id",
+            "reminder_type",
+            "plan_date",
+            "period_key",
+            name="uq_reminders_account_node_type_plan_period",
+        ),
+        CheckConstraint(
+            "reminder_type IN ('due_soon','today','overdue')",
+            name="ck_reminders_type",
+        ),
+        Index(
+            "ix_reminders_account_created",
+            "account_id",
+            desc("created_at"),
+            desc("id"),
+        ),
+        Index(
+            "ix_reminders_account_unread",
+            "account_id",
+            "read_at",
+            "invalidated_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("admin.id"), nullable=False)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("project_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    reminder_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    plan_date: Mapped[date] = mapped_column(Date, nullable=False)
+    period_key: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="", server_default=""
+    )
+    days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    project_no: Mapped[str] = mapped_column(String(128), nullable=False)
+    project_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    project_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    node_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    node_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    phase: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="", server_default=""
+    )
+    owner_role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="", server_default=""
+    )
+    owner_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ReminderSetting(Base):
+    __tablename__ = "reminder_settings"
+    __table_args__ = (
+        UniqueConstraint("account_id", name="uq_reminder_settings_account"),
+        CheckConstraint(
+            "advance_days IN (1,3,7)", name="ck_reminder_settings_advance_days"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("admin.id", ondelete="CASCADE"), nullable=False
+    )
+    advance_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=text("3")
+    )
+    in_app_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("1")
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

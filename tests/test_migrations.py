@@ -18,6 +18,8 @@ EXPECTED_TABLES = {
     "overdue_snapshots",
     "overdue_backfills",
     "overdue_snapshot_runs",
+    "reminders",
+    "reminder_settings",
 }
 
 
@@ -379,3 +381,71 @@ def test_overdue_history_migration_upgrade_downgrade_preserves_rows(tmp_path):
         ).fetchall() == [(1, "产品立项", "未开始")]
     finally:
         conn.close()
+
+
+def _old_tables_snapshot(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        tables = sorted(
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
+            ).fetchall()
+        )
+        snapshot = {}
+        for table in tables:
+            columns = [
+                row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+            ]
+            rows = conn.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+            snapshot[table] = (columns, rows)
+        return snapshot
+    finally:
+        conn.close()
+
+
+def test_reminders_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "reminders_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0008_overdue_history")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '未开始')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        return {table: after.get(table) for table in before} == before
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert {"reminders", "reminder_settings"} <= _tables(db_path)
+    assert old_tables_unchanged()
+
+    down = _run_alembic(db_path, "downgrade", "0008_overdue_history")
+    assert down.returncode == 0, down.stderr
+    assert not ({"reminders", "reminder_settings"} & _tables(db_path))
+    assert old_tables_unchanged()
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    assert {"reminders", "reminder_settings"} <= _tables(db_path)
+    assert old_tables_unchanged()

@@ -4,6 +4,7 @@ import {
   apiErrorMessage,
   changePassword,
   completeOnboarding,
+  getReminderUnreadCount,
   listAccounts,
   login,
   logout,
@@ -25,15 +26,20 @@ import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { type CreateTab } from './pages/CreateProjectDialog';
 import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
 import ProjectListPage from './pages/ProjectListPage';
+import ReminderCenterPage from './pages/ReminderCenterPage';
+import ReminderSettingsPage from './pages/ReminderSettingsPage';
+import { badgeText, bellAriaLabel, pollUnreadCount, UNREAD_POLL_MS } from './pages/reminderLogic';
 import StatsPage from './pages/StatsPage';
 
 export type View =
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats'; focusNodeNo?: number }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders'; focusNodeNo?: number }
   | { name: 'gantt' }
   | { name: 'stats' }
-  | { name: 'accounts' };
+  | { name: 'accounts' }
+  | { name: 'reminders' }
+  | { name: 'reminder-settings' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
@@ -61,6 +67,8 @@ const PAGE_TITLES: Record<View['name'], string> = {
   gantt: '甘特图',
   stats: '统计',
   accounts: '账号管理',
+  reminders: '提醒中心',
+  'reminder-settings': '个人设置',
 };
 
 export const DEFAULT_VIEW: View = { name: 'home' };
@@ -75,7 +83,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.13.0';
+export const APP_VERSION = '0.14.0';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
   return { ...user, onboarding_completed: user.onboarding_completed ?? false };
@@ -169,11 +177,13 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
   }
 }
 
-export function activeNav(view: View): NavName {
+export function activeNav(view: View): NavName | null {
   if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
   if (view.name === 'accounts') return 'accounts';
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
   if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
+  if (view.name === 'reminders' || view.name === 'reminder-settings') return null;
+  if (view.name === 'detail' && view.from === 'reminders') return null;
   return 'list';
 }
 
@@ -181,12 +191,13 @@ export function detailBackView(view: View): View {
   if (view.name === 'detail' && view.from === 'stats') return { name: 'stats' };
   if (view.name === 'detail' && view.from === 'gantt') return { name: 'gantt' };
   if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
+  if (view.name === 'detail' && view.from === 'reminders') return { name: 'reminders' };
   return { name: 'list' };
 }
 
 export function detailView(
   projectId: number,
-  from?: 'gantt' | 'home' | 'stats',
+  from?: 'gantt' | 'home' | 'stats' | 'reminders',
   nodeNo?: number,
 ): View {
   const base: View =
@@ -196,7 +207,9 @@ export function detailView(
         ? { name: 'detail', projectId, from: 'gantt' }
         : from === 'home'
           ? { name: 'detail', projectId, from: 'home' }
-          : { name: 'detail', projectId };
+          : from === 'reminders'
+            ? { name: 'detail', projectId, from: 'reminders' }
+            : { name: 'detail', projectId };
   return nodeNo != null ? { ...base, focusNodeNo: nodeNo } : base;
 }
 
@@ -498,6 +511,42 @@ export function GuideButton({
   );
 }
 
+export function ReminderBell({
+  count,
+  onClick,
+}: {
+  count: number;
+  onClick?: () => void;
+}) {
+  const text = badgeText(count);
+  return (
+    <button
+      type="button"
+      className="icon-btn bell-btn"
+      aria-label={bellAriaLabel(count)}
+      title="提醒中心"
+      onClick={onClick}
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+      {text && <span className="bell-badge num">{text}</span>}
+    </button>
+  );
+}
+
 export function ShellView({
   user,
   view,
@@ -516,6 +565,8 @@ export function ShellView({
   onBack,
   onLogout,
   onReplayTour,
+  onOpenReminders,
+  onOpenReminderSettings,
 }: {
   user: AuthUser;
   view: View;
@@ -530,10 +581,16 @@ export function ShellView({
   onNavigate: (name: NavName) => void;
   onOpenCreate: (tab: CreateTab) => void;
   onCloseCreate: () => void;
-  onOpenProject: (projectId: number, from?: 'gantt' | 'home' | 'stats', nodeNo?: number) => void;
+  onOpenProject: (
+    projectId: number,
+    from?: 'gantt' | 'home' | 'stats' | 'reminders',
+    nodeNo?: number,
+  ) => void;
   onBack: () => void;
   onLogout: () => void;
   onReplayTour?: () => void;
+  onOpenReminders?: () => void;
+  onOpenReminderSettings?: () => void;
 }) {
   const active = activeNav(view);
   const admin = isAdmin(user);
@@ -547,6 +604,28 @@ export function ShellView({
   const [pwdConfirm, setPwdConfirm] = useState('');
   const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdSaving, setPwdSaving] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const unreadRef = useRef(0);
+
+  function applyUnreadCount(next: number) {
+    unreadRef.current = next;
+    setUnreadCount(next);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    const poll = () => {
+      void pollUnreadCount(getReminderUnreadCount, unreadRef.current).then((next) => {
+        if (!cancelled) applyUnreadCount(next);
+      });
+    };
+    poll();
+    const timer = window.setInterval(poll, UNREAD_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     document.body.classList.add('has-shell');
@@ -724,9 +803,12 @@ export function ShellView({
             </svg>
           </button>
           <h1 className="topbar-title">{PAGE_TITLES[view.name]}</h1>
-          {sidebarCollapsed && (
-            <GuideButton compact onClick={() => onReplayTour?.()} />
-          )}
+          <div className="topbar-right">
+            {sidebarCollapsed && (
+              <GuideButton compact onClick={() => onReplayTour?.()} />
+            )}
+            <ReminderBell count={unreadCount} onClick={onOpenReminders} />
+          </div>
         </header>
         <main className="content">
           {view.name === 'home' && (
@@ -766,7 +848,9 @@ export function ShellView({
                     ? '‹ 返回甘特图'
                     : view.from === 'home'
                       ? '‹ 返回首页'
-                      : undefined
+                      : view.from === 'reminders'
+                        ? '‹ 返回提醒中心'
+                        : undefined
               }
             />
           )}
@@ -781,6 +865,21 @@ export function ShellView({
           )}
           {view.name === 'stats' && (
             <StatsPage onOpenProject={(projectId) => onOpenProject(projectId, 'stats')} />
+          )}
+          {view.name === 'reminders' && (
+            <ReminderCenterPage
+              unreadCount={unreadCount}
+              onUnreadCountChange={applyUnreadCount}
+              onOpenSettings={onOpenReminderSettings}
+              onOpenProject={(projectId, nodeNo) => onOpenProject(projectId, 'reminders', nodeNo)}
+            />
+          )}
+          {view.name === 'reminder-settings' && (
+            <ReminderSettingsPage
+              user={user}
+              onBack={() => onOpenReminders?.()}
+              onUnreadCountChange={applyUnreadCount}
+            />
           )}
         </main>
       </div>
@@ -1096,6 +1195,8 @@ export default function App() {
           onBack={() => setView(detailBackView(view))}
           onLogout={handleLogout}
           onReplayTour={handleReplayTour}
+          onOpenReminders={() => setView({ name: 'reminders' })}
+          onOpenReminderSettings={() => setView({ name: 'reminder-settings' })}
         />
         {tourOpen && (
           <OnboardingTour

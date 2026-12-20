@@ -411,3 +411,57 @@ export type HeatmapDay = {
   overdue_items: HeatmapDayOverdueItem[];
   backfilled_items: HeatmapDayBackfillItem[];
 };
+
+export type ReminderType = 'due_soon' | 'today' | 'overdue';
+export type ReminderFilter = 'unread' | 'all';
+export type AdvanceDays = 1 | 3 | 7;
+
+export type ReminderItem = {
+  id: number;
+  type: ReminderType;
+  days: number;
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  project_model: string;
+  node_id: number;
+  node_no: number;
+  node_name: string;
+  phase: string;
+  owner_role: string;
+  owner_name: string;
+  plan_date: string;
+  created_at: string;
+  read_at: string | null;
+  is_read: boolean;
+};
+
+export type ReminderListResponse = {
+  items: ReminderItem[];
+  total: number;
+  has_more: boolean;
+};
+
+export type ReminderUnreadCount = {
+  unread_count: number;
+};
+
+export type ReminderReadResponse = {
+  reminder: ReminderItem;
+  unread_count: number;
+};
+
+export type ReminderReadAllResponse = {
+  updated: number;
+  unread_count: number;
+};
+
+export type ReminderSettings = {
+  advance_days: AdvanceDays;
+  in_app_enabled: boolean;
+};
+
+export type ReminderSettingsPatch = {
+  advance_days?: AdvanceDays;
+  in_app_enabled?: boolean;
+};

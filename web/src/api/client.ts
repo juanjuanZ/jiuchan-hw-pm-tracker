@@ -22,6 +22,13 @@ import type {
   ProjectNode,
   ProjectPatch,
   ProjectRow,
+  ReminderFilter,
+  ReminderListResponse,
+  ReminderReadAllResponse,
+  ReminderReadResponse,
+  ReminderSettings,
+  ReminderSettingsPatch,
+  ReminderUnreadCount,
   ReportSummary,
 } from './types';
 
@@ -292,4 +299,39 @@ export function getOperationLogs(
 
 export function getOverdueHistory(): Promise<OverdueHistoryResponse> {
   return request<OverdueHistoryResponse>('/api/stats/overdue-history');
+}
+
+export function getReminderUnreadCount(): Promise<ReminderUnreadCount> {
+  return request<ReminderUnreadCount>('/api/reminders/unread-count');
+}
+
+export function listReminders(
+  opts: { filter?: ReminderFilter; limit?: number; offset?: number } = {},
+): Promise<ReminderListResponse> {
+  const filter = opts.filter ?? 'all';
+  const limit = opts.limit ?? 50;
+  const offset = opts.offset ?? 0;
+  return request<ReminderListResponse>(
+    `/api/reminders?filter=${filter}&limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function markAllRemindersRead(): Promise<ReminderReadAllResponse> {
+  return request<ReminderReadAllResponse>('/api/reminders/read-all', { method: 'POST' });
+}
+
+export function markReminderRead(reminderId: number): Promise<ReminderReadResponse> {
+  return request<ReminderReadResponse>(`/api/reminders/${reminderId}/read`, {
+    method: 'POST',
+  });
+}
+
+export function getReminderSettings(): Promise<ReminderSettings> {
+  return request<ReminderSettings>('/api/reminders/settings');
+}
+
+export function patchReminderSettings(
+  body: ReminderSettingsPatch,
+): Promise<ReminderSettings> {
+  return request<ReminderSettings>('/api/reminders/settings', jsonInit('PATCH', body));
 }

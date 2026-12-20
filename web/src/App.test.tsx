@@ -11,6 +11,7 @@ import App, {
   ShellView,
   APP_VERSION,
   GuideButton,
+  ReminderBell,
   markOnboardingSeen,
   normalizeAuthUser,
   refreshAuthUser,
@@ -204,7 +205,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.13.0');
+    expect(APP_VERSION).toBe('0.14.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -222,7 +223,12 @@ describe('App shell views', () => {
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
     expect(ganttIdx).toBeLessThan(statsIdx);
-    expect(html).toMatch(/class="sb-foot"[\s\S]*class="sb-version">v0\.13\.0<\/span>[\s\S]*退出/);
+    const versionPattern = APP_VERSION.replace(/\./g, '\\.');
+    expect(html).toMatch(
+      new RegExp(
+        `class="sb-foot"[\\s\\S]*class="sb-version">v${versionPattern}<\\/span>[\\s\\S]*退出`,
+      ),
+    );
     expect(html).toContain('aria-label="收起侧边栏"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('is-sb-collapsed');
@@ -971,5 +977,47 @@ describe('onboarding auto-start and replay wiring', () => {
       expect(html).toContain(TOUR_STEPS[step].text);
       expect(html).toContain(`data-tour-target="${TOUR_STEPS[step].target}"`);
     }
+  });
+});
+
+describe('reminders shell entries', () => {
+  it('ReminderBell 渲染铃铛与未读红点，aria-label 含未读数', () => {
+    const zero = renderToStaticMarkup(<ReminderBell count={0} />);
+    expect(zero).toContain('aria-label="提醒中心"');
+    expect(zero).toContain('stroke-width="2"');
+    expect(zero).not.toContain('bell-badge');
+    const three = renderToStaticMarkup(<ReminderBell count={3} />);
+    expect(three).toContain('aria-label="提醒中心，未读 3 条"');
+    expect(three).toContain('class="bell-badge num">3</span>');
+    const many = renderToStaticMarkup(<ReminderBell count={120} />);
+    expect(many).toContain('aria-label="提醒中心，未读 120 条"');
+    expect(many).toContain('class="bell-badge num">99+</span>');
+  });
+
+  it('提醒中心/个人设置标题、导航高亮与返回', () => {
+    const reminders = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'reminders' } })} />,
+    );
+    expect(reminders).toContain('class="topbar-title">提醒中心</h1>');
+    expect(reminders).not.toContain('sb-item is-active');
+
+    const settings = renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'reminder-settings' } })} />,
+    );
+    expect(settings).toContain('class="topbar-title">个人设置</h1>');
+    expect(settings).not.toContain('sb-item is-active');
+
+    expect(detailView(7, 'reminders', 4)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      from: 'reminders',
+      focusNodeNo: 4,
+    });
+    expect(detailBackView({ name: 'detail', projectId: 7, from: 'reminders' })).toEqual({
+      name: 'reminders',
+    });
+    expect(activeNav({ name: 'reminders' })).toBeNull();
+    expect(activeNav({ name: 'reminder-settings' })).toBeNull();
+    expect(activeNav({ name: 'detail', projectId: 7, from: 'reminders' })).toBeNull();
   });
 });
