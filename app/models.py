@@ -334,3 +334,56 @@ class ReminderSetting(Base):
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class PersonalTodo(Base):
+    __tablename__ = "personal_todos"
+    __table_args__ = (
+        CheckConstraint(
+            "due_time IS NULL OR due_date IS NOT NULL",
+            name="ck_personal_todos_due_time_requires_date",
+        ),
+        CheckConstraint(
+            "node_no IS NULL OR project_id IS NOT NULL",
+            name="ck_personal_todos_node_requires_project",
+        ),
+        Index("ix_personal_todos_account_id", "account_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("admin.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    node_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class ProjectFollow(Base):
+    __tablename__ = "project_follows"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "project_id", name="uq_project_follows_account_project"
+        ),
+        Index("ix_project_follows_account_id", "account_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("admin.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    pinned: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

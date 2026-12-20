@@ -174,3 +174,30 @@
 .gt-rh-day.is-focus{background:var(--brand-soft)}
 .gt-rh-day.is-focus b,.gt-rh-day.is-focus span{color:var(--brand);font-weight:650}
 @media (prefers-reduced-motion:reduce){.gt-bar,.gt-mark,.gt-dia,.gt-scroll{transition:none}.gt-scroll:hover{transform:none}}
+
+.gantt-star {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg, #fff);
+  font-size: 12px;
+  color: var(--ink2);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.gantt-star:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.gantt-star.is-on {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}

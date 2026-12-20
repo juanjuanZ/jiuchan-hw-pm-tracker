@@ -465,3 +465,113 @@ export type ReminderSettingsPatch = {
   advance_days?: AdvanceDays;
   in_app_enabled?: boolean;
 };
+
+export type WorkbenchTodayTodoItem = {
+  kind: 'todo';
+  key: string;
+  todo_id: number;
+  time: string | null;
+  title: string;
+  project_id: number | null;
+  project_no: string | null;
+  project_name: string | null;
+  project_model: string | null;
+  node_no: number | null;
+  node_name: string | null;
+  completed: boolean;
+};
+
+export type WorkbenchTodayProjectFollowItem = {
+  kind: 'project_follow';
+  key: string;
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  project_model: string;
+  next_follow_up: string | null;
+  plan_finish_date: string | null;
+};
+
+export type WorkbenchTodayNodeItem = {
+  kind: 'node';
+  key: string;
+  project_id: number;
+  project_no: string;
+  project_name: string;
+  project_model: string;
+  node_no: number;
+  node_name: string;
+  phase: string;
+  status: NodeStatus;
+};
+
+export type WorkbenchTodayItem =
+  | WorkbenchTodayTodoItem
+  | WorkbenchTodayProjectFollowItem
+  | WorkbenchTodayNodeItem;
+
+export type TodoPayload = {
+  id: number;
+  title: string;
+  due_date: string | null;
+  due_time: string | null;
+  project_id: number | null;
+  project_no: string | null;
+  project_name: string | null;
+  project_model: string | null;
+  node_no: number | null;
+  node_name: string | null;
+  completed: boolean;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type FollowedProject = ProjectRow & { pinned: boolean };
+
+export type WorkbenchOverview = {
+  today: string;
+  counts: {
+    today: number;
+    todos: number;
+    followed_projects: number;
+  };
+  today_items: WorkbenchTodayItem[];
+  todos: TodoPayload[];
+  followed_projects: FollowedProject[];
+};
+
+export type TodoCreatePayload = {
+  title: string;
+  due_date: string | null;
+  due_time: string | null;
+  project_id: number | null;
+  node_no: number | null;
+};
+
+export type TodoPatchPayload = {
+  title?: string;
+  due_date?: string | null;
+  due_time?: string | null;
+  project_id?: number | null;
+  node_no?: number | null;
+  completed?: boolean;
+};
+
+export type TodoResponse = { todo: TodoPayload };
+export type DeleteTodoResponse = { ok: boolean };
+
+export type WorkbenchFollowItem = {
+  project_id: number;
+  pinned: boolean;
+};
+
+export type WorkbenchFollowsResponse = {
+  items: WorkbenchFollowItem[];
+};
+
+export type WorkbenchFollowResponse = {
+  project_id: number;
+  followed: boolean;
+  pinned: boolean;
+};

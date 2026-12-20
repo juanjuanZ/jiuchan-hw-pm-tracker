@@ -4,11 +4,14 @@ import {
   apiErrorMessage,
   changePassword,
   completeOnboarding,
+  followProject,
   getReminderUnreadCount,
+  getWorkbenchFollows,
   listAccounts,
   login,
   logout,
   me,
+  unfollowProject,
 } from './api/client';
 import type { Account, AuthUser } from './api/types';
 import OnboardingTour, { type TourNav } from './components/OnboardingTour';
@@ -37,12 +40,14 @@ import ReminderCenterPage from './pages/ReminderCenterPage';
 import ReminderSettingsPage from './pages/ReminderSettingsPage';
 import { badgeText, bellAriaLabel, pollUnreadCount, UNREAD_POLL_MS } from './pages/reminderLogic';
 import StatsPage from './pages/StatsPage';
+import WorkbenchPage from './pages/WorkbenchPage';
 import './App.css';
 
 export type View =
+  | { name: 'workbench' }
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders'; focusNodeNo?: number }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench'; focusNodeNo?: number }
   | { name: 'gantt' }
   | { name: 'stats' }
   | { name: 'accounts' }
@@ -51,9 +56,10 @@ export type View =
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'home' | 'list' | 'gantt' | 'stats' | 'accounts';
+type NavName = 'workbench' | 'home' | 'list' | 'gantt' | 'stats' | 'accounts';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
+  { name: 'workbench', label: '我的工作台' },
   { name: 'home', label: '首页' },
   { name: 'list', label: '项目总表' },
   { name: 'gantt', label: '甘特图' },
@@ -61,6 +67,7 @@ const NAV_ITEMS: { name: NavName; label: string }[] = [
 ];
 
 const NAV_VIEWS: Record<NavName, View> = {
+  workbench: { name: 'workbench' },
   home: { name: 'home' },
   list: { name: 'list' },
   gantt: { name: 'gantt' },
@@ -69,6 +76,7 @@ const NAV_VIEWS: Record<NavName, View> = {
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
+  workbench: '我的工作台',
   home: '首页',
   list: '项目总表',
   detail: '项目详情',
@@ -79,7 +87,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   'reminder-settings': '个人设置',
 };
 
-export const DEFAULT_VIEW: View = { name: 'home' };
+export const DEFAULT_VIEW: View = { name: 'workbench' };
 
 export function homePathname(pathname: string): string {
   const match = /^(.*\/)?report\/?$/.exec(pathname);
@@ -91,7 +99,7 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.14.1';
+export const APP_VERSION = '0.16.0';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -116,7 +124,7 @@ export function shouldAutoStartOnboarding(
     !alreadyShown &&
     user.must_change_password === false &&
     user.onboarding_completed === false &&
-    view.name === 'home'
+    (view.name === 'home' || view.name === 'workbench')
   );
 }
 
@@ -190,6 +198,9 @@ export function activeNav(view: View): NavName | null {
   if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
   if (view.name === 'accounts') return 'accounts';
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
+  if (view.name === 'workbench' || (view.name === 'detail' && view.from === 'workbench')) {
+    return 'workbench';
+  }
   if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
   if (view.name === 'reminders' || view.name === 'reminder-settings') return null;
   if (view.name === 'detail' && view.from === 'reminders') return null;
@@ -199,6 +210,7 @@ export function activeNav(view: View): NavName | null {
 export function detailBackView(view: View): View {
   if (view.name === 'detail' && view.from === 'stats') return { name: 'stats' };
   if (view.name === 'detail' && view.from === 'gantt') return { name: 'gantt' };
+  if (view.name === 'detail' && view.from === 'workbench') return { name: 'workbench' };
   if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
   if (view.name === 'detail' && view.from === 'reminders') return { name: 'reminders' };
   return { name: 'list' };
@@ -206,7 +218,7 @@ export function detailBackView(view: View): View {
 
 export function detailView(
   projectId: number,
-  from?: 'gantt' | 'home' | 'stats' | 'reminders',
+  from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench',
   nodeNo?: number,
 ): View {
   const base: View =
@@ -214,15 +226,36 @@ export function detailView(
       ? { name: 'detail', projectId, from: 'stats' }
       : from === 'gantt'
         ? { name: 'detail', projectId, from: 'gantt' }
-        : from === 'home'
-          ? { name: 'detail', projectId, from: 'home' }
-          : from === 'reminders'
-            ? { name: 'detail', projectId, from: 'reminders' }
-            : { name: 'detail', projectId };
+        : from === 'workbench'
+          ? { name: 'detail', projectId, from: 'workbench' }
+          : from === 'home'
+            ? { name: 'detail', projectId, from: 'home' }
+            : from === 'reminders'
+              ? { name: 'detail', projectId, from: 'reminders' }
+              : { name: 'detail', projectId };
   return nodeNo != null ? { ...base, focusNodeNo: nodeNo } : base;
 }
 
 function NavIcon({ name }: { name: NavName }) {
+  if (name === 'workbench') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    );
+  }
   if (name === 'home') {
     return (
       <svg
@@ -660,6 +693,8 @@ export function ShellView({
   onReplayTour,
   onOpenReminders,
   onOpenReminderSettings,
+  onToggleFollow,
+  followedIds,
   initialToast = null,
   onInitialToastShown,
 }: {
@@ -678,7 +713,7 @@ export function ShellView({
   onCloseCreate: () => void;
   onOpenProject: (
     projectId: number,
-    from?: 'gantt' | 'home' | 'stats' | 'reminders',
+    from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench',
     nodeNo?: number,
   ) => void;
   onBack: () => void;
@@ -686,6 +721,8 @@ export function ShellView({
   onReplayTour?: () => void;
   onOpenReminders?: () => void;
   onOpenReminderSettings?: () => void;
+  onToggleFollow?: (projectId: number, followed: boolean) => Promise<void> | void;
+  followedIds?: ReadonlySet<number>;
   initialToast?: string | null;
   onInitialToastShown?: () => void;
 }) {
@@ -729,7 +766,6 @@ export function ShellView({
   const pwdFormRef = useRef<HTMLFormElement>(null);
   const pwdCloseRef = useRef<HTMLButtonElement>(null);
   const pwdPendingFocus = useRef(false);
-  const initialToastShown = useRef(false);
   const pwdValues = { current: pwdCurrent, next: pwdNext, confirm: pwdConfirm };
   const pwdErrors = passwordChangeFieldErrors(pwdValues);
   const pwdFieldError = (field: PasswordChangeField) =>
@@ -760,8 +796,7 @@ export function ShellView({
   }
 
   useEffect(() => {
-    if (initialToastShown.current || !initialToast) return;
-    initialToastShown.current = true;
+    if (!initialToast) return;
     showToast(initialToast);
     onInitialToastShown?.();
   }, [initialToast]);
@@ -797,6 +832,8 @@ export function ShellView({
     onChanged: bumpData,
     refreshKey: dataRefresh,
     canManage: admin,
+    followedIds,
+    onToggleFollow,
   };
 
   function openPwdDialog() {
@@ -952,6 +989,16 @@ export function ShellView({
           </div>
         </header>
         <main className="content">
+          {view.name === 'workbench' && (
+            <WorkbenchPage
+              user={user}
+              onOpenProject={(projectId, nodeNo) =>
+                onOpenProject(projectId, 'workbench', nodeNo)
+              }
+              onNavigate={onNavigate}
+              onToggleFollow={onToggleFollow}
+            />
+          )}
           {view.name === 'home' && (
             <HomePage
               onOpenProject={(projectId: number, nodeNo?: number) =>
@@ -982,6 +1029,8 @@ export function ShellView({
               accounts={accounts}
               accountsError={accountsError}
               onRetryAccounts={onRetryAccounts}
+              followed={followedIds?.has(view.projectId) ?? false}
+              onToggleFollow={onToggleFollow}
               backLabel={
                 view.from === 'stats'
                   ? '‹ 返回统计'
@@ -989,9 +1038,11 @@ export function ShellView({
                     ? '‹ 返回甘特图'
                     : view.from === 'home'
                       ? '‹ 返回首页'
-                      : view.from === 'reminders'
-                        ? '‹ 返回提醒中心'
-                        : undefined
+                      : view.from === 'workbench'
+                        ? '‹ 返回我的工作台'
+                        : view.from === 'reminders'
+                          ? '‹ 返回提醒中心'
+                          : undefined
               }
             />
           )}
@@ -1002,6 +1053,8 @@ export function ShellView({
               accounts={accounts}
               accountsError={accountsError}
               onRetryAccounts={onRetryAccounts}
+              followedIds={followedIds}
+              onToggleFollow={onToggleFollow}
             />
           )}
           {view.name === 'stats' && (
@@ -1137,6 +1190,8 @@ export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountsTick, setAccountsTick] = useState(0);
+  const [followedIds, setFollowedIds] = useState<ReadonlySet<number>>(new Set());
+  const followPendingRef = useRef<Map<number, Promise<void>>>(new Map());
   const [tourOpen, setTourOpen] = useState(false);
   const [tourReplay, setTourReplay] = useState(false);
   const tourAutoShown = useRef(false);
@@ -1175,6 +1230,26 @@ export default function App() {
       cancelled = true;
     };
   }, [screen, user, accountsTick]);
+
+  useEffect(() => {
+    if (screen !== 'shell' || !user) {
+      setFollowedIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    getWorkbenchFollows()
+      .then((result) => {
+        if (!cancelled) {
+          setFollowedIds(new Set(result.items.map((item) => item.project_id)));
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setShellToast(apiErrorMessage(err, '关注状态加载失败，请重试'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screen, user]);
 
   useEffect(() => {
     const pathname = window.location.pathname;
@@ -1259,9 +1334,37 @@ export default function App() {
       if (isAdmin(user)) setView(NAV_VIEWS.accounts);
       return;
     }
-    if (name === 'home' || name === 'list' || name === 'gantt' || name === 'stats') {
+    if (
+      name === 'workbench' ||
+      name === 'home' ||
+      name === 'list' ||
+      name === 'gantt' ||
+      name === 'stats'
+    ) {
       setView(NAV_VIEWS[name]);
     }
+  }
+
+  function handleToggleFollow(projectId: number, followed: boolean): Promise<void> {
+    const pending = followPendingRef.current;
+    const existing = pending.get(projectId);
+    if (existing) return existing;
+    const request = (followed ? followProject(projectId) : unfollowProject(projectId)).then(
+      (result) => {
+        setFollowedIds((prev) => {
+          const next = new Set(prev);
+          if (result.followed) next.add(result.project_id);
+          else next.delete(result.project_id);
+          return next;
+        });
+      },
+    );
+    pending.set(projectId, request);
+    const cleanup = () => {
+      if (pending.get(projectId) === request) pending.delete(projectId);
+    };
+    request.then(cleanup, cleanup);
+    return request;
   }
 
   function retryAccounts() {
@@ -1354,6 +1457,8 @@ export default function App() {
           onReplayTour={handleReplayTour}
           onOpenReminders={() => setView({ name: 'reminders' })}
           onOpenReminderSettings={() => setView({ name: 'reminder-settings' })}
+          onToggleFollow={handleToggleFollow}
+          followedIds={followedIds}
           initialToast={shellToast}
           onInitialToastShown={() => setShellToast(null)}
         />

@@ -10,6 +10,7 @@ import {
   submitNodeEdit,
 } from './ProjectDetailPage';
 import Toast from '../components/Toast';
+import StarIcon from '../components/StarIcon';
 import PeriodJump from '../components/PeriodJump';
 import type { PeriodJumpTarget } from '../components/PeriodJump';
 import { apiErrorMessage } from '../api/client';
@@ -376,6 +377,8 @@ export function GanttRows({
   onSelectNode,
   onToggleProject,
   onToggleGroup,
+  followedIds,
+  onToggleFollow,
 }: {
   projects: GanttProject[];
   open: Record<number, boolean>;
@@ -389,6 +392,8 @@ export function GanttRows({
   onSelectNode: (projectId: number, seq: number) => void;
   onToggleProject: (projectId: number) => void;
   onToggleGroup?: (key: string) => void;
+  followedIds?: ReadonlySet<number>;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const visible = visibleGanttProjects(projects, hideDone);
   if (visible.length === 0) {
@@ -449,6 +454,24 @@ export function GanttRows({
             >
               {p.name}
             </button>
+            {pSelected && onToggleFollow && (() => {
+              const followed = followedIds?.has(p.id) ?? false;
+              return (
+                <button
+                  type="button"
+                  className={`gantt-star${followed ? ' is-on' : ''}`}
+                  aria-pressed={followed}
+                  aria-label={followed ? '取消关注' : '关注'}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void Promise.resolve(onToggleFollow(p.id, !followed)).catch(() => {});
+                  }}
+                >
+                  <StarIcon filled={followed} size={12} />
+                  <span>{followed ? '已关注' : '关注'}</span>
+                </button>
+              );
+            })()}
             {p.lag > 0 && p.status !== '已完成' && (
               <span className="gt-lag">
                 <i />
@@ -862,6 +885,8 @@ export function GanttBoard({
   accounts = [],
   accountsError = null,
   onRetryAccounts,
+  followedIds,
+  onToggleFollow,
 }: {
   projects: GanttProject[];
   today: string;
@@ -871,6 +896,8 @@ export function GanttBoard({
   accounts?: Account[];
   accountsError?: string | null;
   onRetryAccounts?: () => void;
+  followedIds?: ReadonlySet<number>;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const member = user?.role === 'member';
   const canEditNode = (project: GanttProject, node: GanttNode) =>
@@ -890,11 +917,24 @@ export function GanttBoard({
   const editOpen = edit !== null;
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const followPendingRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  function handleToggleFollowClick(projectId: number, followed: boolean) {
+    if (!onToggleFollow || followPendingRef.current.has(projectId)) return;
+    followPendingRef.current.add(projectId);
+    void Promise.resolve(onToggleFollow(projectId, followed))
+      .catch((err: unknown) => {
+        setToast(apiErrorMessage(err, '操作失败'));
+        if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+      })
+      .finally(() => followPendingRef.current.delete(projectId));
+  }
   const scrollRef = useRef<HTMLDivElement>(null);
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
   const toggleGroup = (key: string) => dispatch({ type: 'group', key });
@@ -1160,6 +1200,8 @@ export function GanttBoard({
               onSelectNode={selectNode}
               onToggleProject={toggleProject}
               onToggleGroup={toggleGroup}
+              followedIds={followedIds}
+              onToggleFollow={onToggleFollow ? handleToggleFollowClick : undefined}
             />
           </div>
         </div>
@@ -1217,12 +1259,16 @@ export default function GanttPage({
   accounts = [],
   accountsError = null,
   onRetryAccounts,
+  followedIds,
+  onToggleFollow,
 }: {
   onOpenProject: (projectId: number) => void;
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
   onRetryAccounts?: () => void;
+  followedIds?: ReadonlySet<number>;
+  onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
   const [today] = useState(() => todayShanghai());
   const [projects, setProjects] = useState<GanttProject[]>([]);
@@ -1295,6 +1341,8 @@ export default function GanttPage({
           accounts={accounts}
           accountsError={accountsError}
           onRetryAccounts={onRetryAccounts}
+          followedIds={followedIds}
+          onToggleFollow={onToggleFollow}
         />
       )}
     </div>

@@ -229,7 +229,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.14.1');
+    expect(APP_VERSION).toBe('0.16.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -237,12 +237,15 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(5);
+    expect(html.match(/class="sb-item/g)?.length).toBe(6);
     expect(html).toContain('<span>账号管理</span>');
+    const workbenchIdx = html.indexOf('<span>我的工作台</span>');
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
     const ganttIdx = html.indexOf('<span>甘特图</span>');
     const statsIdx = html.indexOf('<span>统计</span>');
+    expect(workbenchIdx).toBeGreaterThan(-1);
+    expect(workbenchIdx).toBeLessThan(homeIdx);
     expect(homeIdx).toBeGreaterThan(-1);
     expect(homeIdx).toBeLessThan(listIdx);
     expect(listIdx).toBeLessThan(ganttIdx);
@@ -311,7 +314,7 @@ describe('App shell views', () => {
     expect(html).toMatch(
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>首页<\/span>/,
     );
-    expect(DEFAULT_VIEW).toEqual({ name: 'home' });
+    expect(DEFAULT_VIEW).toEqual({ name: 'workbench' });
   });
 
   it('home page onOpenProject and onViewAll wire back to the shell', () => {

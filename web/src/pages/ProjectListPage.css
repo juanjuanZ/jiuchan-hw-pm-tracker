@@ -80,3 +80,29 @@
   line-height: 1.2;
   color: var(--ink3);
 }
+
+.tbl-star {
+  vertical-align: middle;
+  margin-left: 4px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink3);
+  cursor: pointer;
+}
+
+.tbl-star:hover {
+  background: var(--line2, #f3f4f6);
+  color: var(--ink2, #6b7280);
+}
+
+.tbl-star.is-on {
+  color: var(--primary, #2563eb);
+}
