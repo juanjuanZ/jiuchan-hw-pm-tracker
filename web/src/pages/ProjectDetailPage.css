@@ -319,32 +319,34 @@
   margin-bottom: 0;
 }
 
-.ng-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.node-group .collapse-head {
   height: 34px;
-  padding: 0 8px;
   border-bottom: 1px solid var(--line2);
   background: #fafbfc;
 }
 
-.ng-name {
+.node-group .collapse-toggle {
+  height: 100%;
+  padding: 0 8px;
+}
+
+.node-group .collapse-title {
   font-size: 13px;
   font-weight: 650;
 }
 
-.ng-meta {
+.node-group .collapse-meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   color: var(--ink3);
   font-variant-numeric: tabular-nums;
 }
 
-.ng-count {
-  margin-left: auto;
-  font-size: 12px;
+.node-group .collapse-meta .ng-count {
   color: var(--ink2);
-  font-variant-numeric: tabular-nums;
 }
 
 .node-table-wrap {

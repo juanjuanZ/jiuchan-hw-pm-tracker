@@ -37,13 +37,16 @@
   grid-column: 1 / -1;
 }
 
-.stats-block-hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 6px;
+.stats-block.is-collapsed {
+  padding: 10px 16px;
+}
+
+.stats-block .collapse-toggle {
+  padding: 3px 0;
+}
+
+.stats-block .collapse-body {
+  margin-top: 6px;
 }
 
 .stats-block-title {

@@ -112,6 +112,24 @@ describe('OwnerPicker', () => {
     expect(ownerInput.props.disabled).toBe(false);
   });
 
+  it('allows manual owner text up to 64 chars without truncation', () => {
+    const name = '人'.repeat(64);
+    const { ownerInput, onChange, html } = picker({
+      value: { owner: name, owner_role: '产品经理', owner_account_id: null },
+    });
+    expect(ownerInput.props.maxLength).toBe(64);
+    expect(ownerInput.props.value).toBe(name);
+    expect(html).toContain(`value="${name}"`);
+    (ownerInput.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: name },
+    });
+    expect(onChange).toHaveBeenCalledWith({
+      owner: name,
+      owner_role: '产品经理',
+      owner_account_id: null,
+    });
+  });
+
   it('shows a missing selected account fallback and retryable accounts error', () => {
     const onRetryAccounts = vi.fn();
     const { html, accountSelect } = picker({
