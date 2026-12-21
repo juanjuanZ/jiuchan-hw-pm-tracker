@@ -107,7 +107,6 @@ export function GanttBar({
   selected = false,
   lagDays,
   progress,
-  statusLabel,
   gw,
 }: {
   placement: GtPlacement | null;
@@ -116,7 +115,6 @@ export function GanttBar({
   selected?: boolean;
   lagDays?: number;
   progress: number | null;
-  statusLabel?: string;
   gw?: number;
 }) {
   if (!placement) return null;
@@ -124,9 +122,9 @@ export function GanttBar({
     event.stopPropagation();
     onOpen?.();
   };
+  const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
   if (placement.kind === 'bar') {
     const isNode = cls.includes('gt-nbar');
-    const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
     const pctW = (text: string) => (text === '100%' ? 34 : text.length >= 3 ? 27 : 19);
     const startX = placement.contL ? 16 : 8;
     const innerW = Math.max(placement.width - 2, 0);
@@ -136,41 +134,19 @@ export function GanttBar({
       const isSoon = cls.includes('is-soon');
       const isRun = cls.includes('is-run');
       const isIdle = cls.includes('is-idle');
-      const pct = progress != null ? clampPct(progress) : null;
-      const pctTxt = pct != null ? `${pct}%` : '';
-      const pctTextW = pct != null ? pctW(pctTxt) : 0;
-      const pctInside = pct != null && pct > 0 && innerW >= startX + pctTextW + 6;
-      const label =
-        statusLabel ??
-        (isDone
-          ? '已完成'
-          : isLate
-            ? '已延期'
-            : isSoon
-              ? '快延期'
-              : isRun
-                ? '进行中'
-                : isIdle
-                  ? '未开始'
-                  : '');
+      const pct = isDone ? 100 : progress != null ? clampPct(progress) : 0;
+      const label = isLate
+        ? '已延期'
+        : isSoon
+          ? '快延期'
+          : isDone
+            ? '100%'
+            : isRun
+              ? pct > 0
+                ? `${pct}%`
+                : ''
+              : '';
       const labelLeft = gw !== undefined && placement.left + placement.width > gw - 84;
-      const pctHtml =
-        pct == null ? null : pctInside ? (
-          <span className="gt-pct" style={{ left: startX }}>
-            {pctTxt}
-          </span>
-        ) : (
-          <span
-            className={`gt-pct is-out${pct === 0 ? ' is-zero' : ''}`}
-            style={{ left: 'calc(100% + 8px)' }}
-          >
-            {pctTxt}
-          </span>
-        );
-      const labelStyle =
-        !labelLeft && pct != null && !pctInside
-          ? { left: `calc(100% + ${8 + pctTextW + 7}px)` }
-          : undefined;
       return (
         <button
           type="button"
@@ -179,15 +155,9 @@ export function GanttBar({
           style={{ left: placement.left, width: placement.width }}
           onClick={handleClick}
         >
-          {!isIdle && <i className="gt-fill" style={{ width: '100%' }} />}
-          {pctHtml}
+          {!isIdle && pct > 0 && <i className="gt-fill" style={{ width: `${pct}%` }} />}
           {label && (
-            <span
-              className={`gt-nlabel${labelLeft ? ' is-left' : ''}`}
-              style={labelStyle}
-            >
-              {label}
-            </span>
+            <span className={`gt-nlabel${labelLeft ? ' is-left' : ''}`}>{label}</span>
           )}
           {placement.contL && <span className="gt-cont gt-cont-l">◂</span>}
           {placement.contR && <span className="gt-cont gt-cont-r">▸</span>}
@@ -282,6 +252,20 @@ export function GanttBar({
       </button>
     );
   }
+  const mPct = progress != null ? clampPct(progress) : 0;
+  const markLabel =
+    cls.includes('is-late') || cls.includes('is-alert')
+      ? '已延期'
+      : cls.includes('is-soon')
+        ? '快延期'
+        : cls.includes('is-done')
+          ? '100%'
+          : cls.includes('is-run')
+            ? mPct > 0
+              ? `${mPct}%`
+              : ''
+            : '';
+  const markLeft = gw !== undefined && placement.left + 16 > gw - 84;
   return (
     <button
       type="button"
@@ -291,7 +275,9 @@ export function GanttBar({
       onClick={handleClick}
     >
       <span className="gt-dia" />
-      {(cls.includes('is-late') || cls.includes('is-alert')) && <i className="gt-lamp" />}
+      {markLabel && (
+        <span className={`gt-nlabel${markLeft ? ' is-left' : ''}`}>{markLabel}</span>
+      )}
     </button>
   );
 }
@@ -579,10 +565,7 @@ export function GanttRows({
               );
             })()}
             {p.lag > 0 && p.status !== '已完成' && (
-              <span className="gt-lag">
-                <i />
-                {p.lag}
-              </span>
+              <span className="gt-lag">{p.lag}</span>
             )}
           </span>
           {!leftHidden && (
@@ -654,17 +637,9 @@ export function GanttRows({
         const nProgress =
           n.status === '已完成'
             ? 100
-            : n.status === '不适用'
+            : n.status === '未开始' || n.status === '不适用'
               ? null
               : (n.nodeProgress ?? 0);
-        const nLabel =
-          n.status === '已完成'
-            ? '已完成'
-            : late
-              ? '已延期'
-              : soon
-                ? '快延期'
-                : n.status;
         const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V);
         const nDoneOut = n.status === '已完成' && !!n.plan && !nPlacement;
         const nSelected =
@@ -697,7 +672,6 @@ export function GanttRows({
                     {n.owner || '—'}
                   </span>
                   <span className={`gt-c gt-c-pe${late ? ' date-overdue' : soon ? ' date-soon' : ''}`}>
-                    {late && <i className="gt-late-dot" aria-hidden="true" />}
                     {n.plan ? n.plan : <span className="muted">—</span>}
                   </span>
                   <span className="gt-c gt-c-ae">
@@ -723,7 +697,6 @@ export function GanttRows({
                   cls={ncls}
                   selected={nSelected}
                   progress={nProgress}
-                  statusLabel={nLabel}
                   gw={V.gw}
                   onOpen={() => onSelectNode(p.id, n.seq)}
                 />
@@ -1286,18 +1259,6 @@ export function GanttBoard({
           </button>
         </div>
         <div id="gt-stats" className="gt-stats" aria-label="概况统计">
-          <span className="gt-stat">
-            未开始<b id="gs-idle">{stats.idle}</b>
-          </span>
-          <span className="gt-stat">
-            进行中<b id="gs-run">{stats.run}</b>
-          </span>
-          <span className="gt-stat">
-            已完成<b id="gs-done">{stats.done}</b>
-          </span>
-          <span className="gt-stat">
-            合计<b id="gs-total">{stats.total}</b>
-          </span>
           <span className="gt-stat">
             完成率<b id="gs-rate">{stats.rate}</b>
           </span>

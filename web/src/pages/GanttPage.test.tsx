@@ -339,30 +339,80 @@ describe('条与菱形规则', () => {
     expect(htmlR).toContain('▸');
   });
 
-  it('节点超期 is-late 红灯、状态类与进度填充', () => {
+  it('节点状态类、里程碑无红点改条外文字与暂停节点类', () => {
     expect(nodeBarClass(makeNode({ status: '已完成' }), true)).toBe('gt-nbar is-done');
     expect(nodeBarClass(makeNode({ status: '进行中' }), true)).toBe('gt-nbar is-late');
     expect(nodeBarClass(makeNode({ status: '进行中' }), false)).toBe('gt-nbar is-run');
     expect(nodeBarClass(makeNode({ status: '未开始' }), false)).toBe('gt-nbar is-idle');
+    expect(nodeBarClass({ status: '暂停中' }, false)).toBe('gt-nbar is-pause');
+    expect(nodeBarClass({ status: '暂停中' }, false, true)).toBe('gt-nbar is-soon');
+    expect(nodeBarClass({ status: '暂停中' }, true)).toBe('gt-nbar is-late');
 
     const lateMark = renderToStaticMarkup(
       <GanttBar
         placement={{ kind: 'mark', left: 10 }}
         cls={nodeBarClass(makeNode({ status: '未开始', plan: '2026-12-01' }), true)}
         progress={null}
+        gw={600}
       />,
     );
     expect(lateMark).toContain('gt-mark');
-    expect(lateMark).toContain('gt-lamp');
+    expect(lateMark).not.toContain('gt-lamp');
+    expect(lateMark).not.toContain('gt-pct');
+    expect(lateMark).toContain('<span class="gt-nlabel">已延期</span>');
 
     const normalMark = renderToStaticMarkup(
       <GanttBar
         placement={{ kind: 'mark', left: 10 }}
         cls={nodeBarClass(makeNode({ status: '未开始', plan: '2026-12-30' }), false)}
         progress={null}
+        gw={600}
       />,
     );
     expect(normalMark).not.toContain('gt-lamp');
+    expect(normalMark).not.toContain('gt-nlabel');
+
+    const doneMark = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'mark', left: 10 }}
+        cls="gt-mark gt-pbar is-done"
+        progress={100}
+        gw={600}
+      />,
+    );
+    expect(doneMark).not.toContain('gt-lamp');
+    expect(doneMark).toContain('<span class="gt-nlabel">100%</span>');
+
+    const runMark = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'mark', left: 10 }}
+        cls="gt-mark gt-nbar is-run"
+        progress={40}
+        gw={600}
+      />,
+    );
+    expect(runMark).toContain('<span class="gt-nlabel">40%</span>');
+
+    const nullRunMark = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'mark', left: 10 }}
+        cls="gt-mark gt-nbar is-run"
+        progress={null}
+        gw={600}
+      />,
+    );
+    expect(nullRunMark).not.toContain('gt-nlabel');
+    expect(nullRunMark).not.toContain('0%');
+
+    const soonMark = renderToStaticMarkup(
+      <GanttBar
+        placement={{ kind: 'mark', left: 520 }}
+        cls={nodeBarClass(makeNode({ status: '未开始' }), false, true)}
+        progress={null}
+        gw={600}
+      />,
+    );
+    expect(soonMark).toContain('<span class="gt-nlabel is-left">快延期</span>');
 
     expect(projectBarClass(makeProject({ status: '已完成' }))).toBe('gt-pbar is-done');
     expect(projectBarClass(makeProject({ status: '进行中' }))).toBe('gt-pbar is-run');
@@ -457,7 +507,9 @@ describe('条与菱形规则', () => {
         progress={null}
       />,
     );
-    expect(alertMark).toContain('gt-lamp');
+    expect(alertMark).not.toContain('gt-lamp');
+    expect(alertMark).not.toContain('gt-pct');
+    expect(alertMark).toContain('<span class="gt-nlabel">已延期</span>');
   });
 
   it('已延期/快延期判定：项目按未完成且计划完成日（含节点滞后），节点按未开始/进行中计划完成日', () => {
@@ -594,7 +646,7 @@ describe('静态渲染', () => {
     expect(ganttErrorMessage(new Error('boom'))).toBe('加载失败，请重试');
   });
 
-  it('有数据时渲染工具条、左表收起按钮、六项统计与项目行', () => {
+  it('有数据时渲染工具条、左表收起按钮、完成率/超期率两项统计与项目行', () => {
     const today = '2026-12-17';
     const projects = [
       makeProject({ id: 1, code: 'P-001', name: '项目A', status: '进行中', lag: 0 }),
@@ -649,16 +701,17 @@ describe('静态渲染', () => {
     expect(html).toContain('id="gt-ltoggle"');
     expect(html).toContain('aria-label="收起左表"');
     expect(html).toContain('aria-pressed="false"');
-    for (const id of ['gs-idle', 'gs-run', 'gs-done', 'gs-total', 'gs-rate', 'gs-late']) {
-      expect(html).toContain(`id="${id}"`);
+    for (const id of ['gs-idle', 'gs-run', 'gs-done', 'gs-total']) {
+      expect(html).not.toContain(`id="${id}"`);
     }
-    expect(html).toContain('id="gs-idle">1</b>');
-    expect(html).toContain('id="gs-run">2</b>');
-    expect(html).toContain('id="gs-done">1</b>');
-    expect(html).toContain('id="gs-total">4</b>');
     expect(html).toContain('id="gs-rate">25%</b>');
     expect(html).toContain('id="gs-late">50%</b>');
     expect(html).toContain('gt-stat is-red');
+    expect(html).toContain('<span class="gt-lag">2</span>');
+    expect(html).not.toMatch(/<span class="gt-lag"><i/);
+    expect(html).not.toContain('gt-late-dot');
+    expect(html).not.toContain('gt-lamp');
+    expect(html).not.toContain('gt-sw-overdue');
     expect(html).toContain('data-code="P-001"');
     expect(html).toContain('aria-label="展开 项目A 节点"');
     expect(html).toContain('aria-expanded="false"');
@@ -809,7 +862,7 @@ describe('隐藏已完成开关', () => {
     expect(count(rows, 'gt-jump')).toBeLessThan(count(full, 'gt-jump'));
   });
 
-  it('过滤逻辑与统计口径：六项统计仍按全量项目计算', () => {
+  it('过滤逻辑与统计口径：统计仍按全量项目计算', () => {
     const projects = hideFixture();
     expect(visibleGanttProjects(projects, false)).toHaveLength(3);
     expect(visibleGanttProjects(projects, true).map((p) => p.code)).toEqual(['P-001', 'P-003']);
@@ -994,7 +1047,7 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
     expect(rows).toContain('<span class="gt-c gt-c-pg num">50%</span>');
   });
 
-  it('节点条按状态实心满条，进度%始终以实际值文字显示（条内白字/窄条外置/0%灰字）', () => {
+  it('节点条填充长=进度、颜色=状态，进度%与警示字只在条外（无 gt-pct/无红点）', () => {
     const renderNodeRow = (n: GanttNode) =>
       renderToStaticMarkup(
         <GanttRows
@@ -1021,40 +1074,58 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
       makeNode({ seq: 4, status: '进行中', nodeProgress: 50, pstart: '2026-12-20', plan: '2026-12-30' }),
     );
     expect(half).toContain('gt-nbar is-run');
-    expect(half).toContain('class="gt-fill" style="width:100%"');
-    expect(half).toContain('<span class="gt-pct" style="left:8px">50%</span>');
-    expect(half).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>进行中<\/span>/);
+    expect(half).toContain('class="gt-fill" style="width:50%"');
+    expect(half).not.toContain('gt-pct');
+    expect(half).toContain('<span class="gt-nlabel is-left">50%</span>');
+    expect(half).not.toMatch(/<span class="gt-nlabel[^"]*">进行中<\/span>/);
+
+    const early = renderNodeRow(
+      makeNode({ seq: 4, status: '进行中', nodeProgress: 50, pstart: '2026-12-25', plan: '2026-12-26' }),
+    );
+    expect(early).toContain('class="gt-fill" style="width:50%"');
+    expect(early).toContain('<span class="gt-nlabel">50%</span>');
 
     const empty = renderNodeRow(
       makeNode({ seq: 4, status: '进行中', nodeProgress: null, pstart: '2026-12-20', plan: '2026-12-30' }),
     );
     expect(empty).toContain('gt-nbar is-run');
-    expect(empty).toContain('class="gt-fill" style="width:100%"');
-    expect(empty).toContain('class="gt-pct is-out is-zero"');
-    expect(empty).toContain('>0%</span>');
+    expect(empty).not.toContain('gt-fill');
+    expect(empty).not.toContain('gt-pct');
+    expect(empty).not.toContain('gt-nlabel');
+    expect(empty).not.toContain('>0%</span>');
 
     const zero = renderNodeRow(
       makeNode({ seq: 4, status: '进行中', nodeProgress: 0, pstart: '2026-12-20', plan: '2026-12-30' }),
     );
-    expect(zero).toContain('class="gt-fill" style="width:100%"');
-    expect(zero).toContain('class="gt-pct is-out is-zero"');
-    expect(zero).toContain('>0%</span>');
+    expect(zero).toContain('gt-nbar is-run');
+    expect(zero).not.toContain('gt-fill');
+    expect(zero).not.toContain('gt-pct');
+    expect(zero).not.toContain('gt-nlabel');
+    expect(zero).not.toMatch(/<span class="gt-nlabel[^"]*">0%<\/span>/);
 
     const done = renderNodeRow(
       makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '2026-12-20', plan: '2026-12-25' }),
     );
     expect(done).toContain('gt-nbar is-done');
     expect(done).toContain('class="gt-fill" style="width:100%"');
-    expect(done).toContain('<span class="gt-pct" style="left:8px">100%</span>');
-    expect(done).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>已完成<\/span>/);
+    expect(done).not.toContain('gt-pct');
+    expect(done).toMatch(/<span class="gt-nlabel[^"]*">100%<\/span>/);
+    expect(done).not.toMatch(/<span class="gt-nlabel[^"]*">已完成<\/span>/);
 
     const idle = renderNodeRow(
       makeNode({ seq: 4, status: '未开始', nodeProgress: null, pstart: '2026-12-20', plan: '2026-12-30' }),
     );
     expect(idle).toContain('gt-nbar is-idle');
     expect(idle).not.toContain('gt-fill');
-    expect(idle).toContain('gt-pct is-out is-zero');
-    expect(idle).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>未开始<\/span>/);
+    expect(idle).not.toContain('gt-pct');
+    expect(idle).not.toContain('gt-nlabel');
+
+    const idleWithPct = renderNodeRow(
+      makeNode({ seq: 4, status: '未开始', nodeProgress: 40, pstart: '2026-12-20', plan: '2026-12-30' }),
+    );
+    expect(idleWithPct).toContain('gt-nbar is-idle');
+    expect(idleWithPct).not.toContain('gt-fill');
+    expect(idleWithPct).not.toContain('gt-nlabel');
 
     const na = renderNodeRow(
       makeNode({ seq: 4, status: '不适用', nodeProgress: 50, pstart: '2026-12-20', plan: '2026-12-20' }),
@@ -1062,29 +1133,64 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
     expect(na).toContain('gt-nbar is-idle');
     expect(na).not.toContain('gt-fill');
     expect(na).not.toContain('gt-pct');
-    expect(na).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>不适用<\/span>/);
+    expect(na).not.toContain('gt-nlabel');
 
     const narrow = renderNodeRow(
       makeNode({ seq: 4, status: '进行中', nodeProgress: 50, pstart: '2026-12-30', plan: '2026-12-30' }),
     );
     expect(narrow).toContain('gt-nbar is-run');
-    expect(narrow).toContain('class="gt-fill" style="width:100%"');
-    expect(narrow).toContain('class="gt-pct is-out"');
-    expect(narrow).toContain('>50%</span>');
+    expect(narrow).toContain('class="gt-fill" style="width:50%"');
+    expect(narrow).not.toContain('gt-pct');
+    expect(narrow).toMatch(/<span class="gt-nlabel[^"]*">50%<\/span>/);
 
     const soon = renderNodeRow(
       makeNode({ seq: 4, status: '未开始', nodeProgress: null, pstart: '2026-12-15', plan: '2026-12-20' }),
     );
     expect(soon).toContain('gt-nbar is-soon');
-    expect(soon).toContain('class="gt-fill" style="width:100%"');
-    expect(soon).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>快延期<\/span>/);
+    expect(soon).not.toContain('gt-fill');
+    expect(soon).not.toContain('gt-pct');
+    expect(soon).toMatch(/<span class="gt-nlabel[^"]*">快延期<\/span>/);
 
     const late = renderNodeRow(
       makeNode({ seq: 4, status: '进行中', nodeProgress: 30, pstart: '2026-12-05', plan: '2026-12-10' }),
     );
     expect(late).toContain('gt-nbar is-late');
-    expect(late).toContain('class="gt-fill" style="width:100%"');
-    expect(late).toMatch(/<span class="gt-nlabel[^"]*"[^>]*>已延期<\/span>/);
+    expect(late).toContain('class="gt-fill" style="width:30%"');
+    expect(late).not.toContain('gt-pct');
+    expect(late).toMatch(/<span class="gt-nlabel[^"]*">已延期<\/span>/);
+    expect(late).toContain('date-overdue');
+    expect(late).not.toContain('gt-late-dot');
+    expect(late).not.toContain('gt-lamp');
+
+    const lateIdle = renderNodeRow(
+      makeNode({ seq: 4, status: '未开始', nodeProgress: 40, pstart: '2026-12-05', plan: '2026-12-10' }),
+    );
+    expect(lateIdle).toContain('gt-nbar is-late');
+    expect(lateIdle).not.toContain('gt-fill');
+    expect(lateIdle).not.toContain('gt-pct');
+    expect(lateIdle).toMatch(/<span class="gt-nlabel[^"]*">已延期<\/span>/);
+
+    const pauseBar = renderToStaticMarkup(
+      <GanttBar
+        placement={gtPlacement('2026-12-05', '2026-12-10', '2026-12-10', V)}
+        cls="gt-nbar is-pause"
+        progress={40}
+      />,
+    );
+    expect(pauseBar).toContain('gt-nbar is-pause');
+    expect(pauseBar).toContain('class="gt-fill" style="width:40%"');
+    expect(pauseBar).not.toContain('gt-pct');
+    expect(pauseBar).not.toContain('gt-nlabel');
+
+    const pauseNull = renderToStaticMarkup(
+      <GanttBar
+        placement={gtPlacement('2026-12-05', '2026-12-10', '2026-12-10', V)}
+        cls="gt-nbar is-pause"
+        progress={null}
+      />,
+    );
+    expect(pauseNull).not.toContain('gt-fill');
+    expect(pauseNull).not.toContain('gt-nlabel');
 
     const doneOut = renderNodeRow(
       makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '2026-10-01', plan: '2026-10-10' }),
@@ -1119,7 +1225,7 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
     expect(fillOf(10, Number.NaN)).toBeNull();
   });
 
-  it('99% 节点条为状态色满条，条上进度文字与左表同为 99%（工期 10/50/100 天）', () => {
+  it('99% 节点条按真实进度 99% 填充，条外进度文字与左表同为 99%（工期 10/50/100 天）', () => {
     const wideV = gtView('month', '2026-12-01', '2027-06-30');
     [10, 50, 100].forEach((days) => {
       const html = renderToStaticMarkup(
@@ -1136,8 +1242,8 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
                   seq: 4,
                   status: '进行中',
                   nodeProgress: 99,
-                  pstart: '2026-12-05',
-                  plan: addDays('2026-12-05', days - 1),
+                  pstart: '2026-12-20',
+                  plan: addDays('2026-12-20', days - 1),
                 }),
               ],
             }),
@@ -1152,9 +1258,10 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
         />,
       );
       expect(html).toContain('<span class="gt-c gt-c-pg num">99%</span>');
-      expect(html).toContain('<span class="gt-pct" style="left:8px">99%</span>');
-      expect(html).toContain('class="gt-fill" style="width:100%"');
-      expect(html).not.toMatch(/class="gt-fill" style="width:(?!100%)\d+%"/);
+      expect(html).not.toContain('gt-pct');
+      expect(html).toContain('class="gt-fill" style="width:99%"');
+      expect(html).toMatch(/class="gt-nlabel[^"]*">99%<\/span>/);
+      expect(html).not.toContain('class="gt-fill" style="width:100%"');
     });
   });
 
@@ -2007,9 +2114,12 @@ describe('甘特分组标题收起/展开（G13）', () => {
     };
     const full = renderBoard({});
     const closed = renderBoard({ '1:evt': true, '2:dvt': true });
-    for (const id of ['gs-idle', 'gs-run', 'gs-done', 'gs-total', 'gs-rate', 'gs-late']) {
+    for (const id of ['gs-rate', 'gs-late']) {
       const rx = new RegExp(`id="${id}">([^<]*)<`);
       expect(closed.match(rx)?.[1]).toBe(full.match(rx)?.[1]);
+    }
+    for (const id of ['gs-idle', 'gs-run', 'gs-done', 'gs-total']) {
+      expect(closed).not.toContain(`id="${id}"`);
     }
     expect(closed).toContain('<span class="gt-c gt-c-pg num">50%</span>');
     expect(closed).toContain('<span class="gt-c gt-c-pg num">80%</span>');
