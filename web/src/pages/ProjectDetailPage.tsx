@@ -501,6 +501,7 @@ export type NodeEditForm = {
   owner_role: string;
   owner_account_id: number | null;
   node_progress: string;
+  progress_before_done?: string;
   plan_start_date: string;
   plan_date: string;
   actual_date: string;
@@ -528,8 +529,19 @@ export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
 }
 
 export function applyNodeStatus(form: NodeEditForm, status: NodeStatus): NodeEditForm {
-  if (status === '已完成') return { ...form, status, node_progress: '100' };
+  if (status === '已完成') {
+    return {
+      ...form,
+      status,
+      progress_before_done:
+        form.status === '已完成' ? form.progress_before_done : form.node_progress,
+      node_progress: '100',
+    };
+  }
   if (status === '不适用') return { ...form, status, node_progress: '' };
+  if (form.status === '已完成' && form.progress_before_done !== undefined) {
+    return { ...form, status, node_progress: form.progress_before_done };
+  }
   return { ...form, status };
 }
 
@@ -832,7 +844,16 @@ export function NodeEditDialog({
             #{node.node_no} {node.name} · {node.phase} · {form.owner_role || '产品经理'}
           </p>
           <FormFields>
-            <Field label="状态" htmlFor="n-edit-status" optional>
+            <Field
+              label="状态"
+              htmlFor="n-edit-status"
+              optional
+              hint={
+                form.status === '已完成'
+                  ? '改为『已完成』会将节点进度设为 100%；若改回其他状态，进度不会自动恢复原值，请重新填写'
+                  : undefined
+              }
+            >
               <select
                 id="n-edit-status"
                 value={form.status}

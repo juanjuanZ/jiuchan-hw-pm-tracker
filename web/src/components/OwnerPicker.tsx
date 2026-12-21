@@ -14,8 +14,13 @@ export function activeOwnerOptions(accounts: Account[]): Account[] {
   return accounts.filter((account) => account.is_active);
 }
 
-export function ownerOptionLabel(account: Account): string {
-  return `${account.display_name} · ${account.job_role}`;
+export function ownerOptionLabel(account: Account, options: Account[] = []): string {
+  const duplicated = options.some(
+    (a) => a.id !== account.id && a.display_name === account.display_name,
+  );
+  return duplicated
+    ? `${account.display_name}（${account.username}）`
+    : account.display_name;
 }
 
 export function applyOwnerAccountChange(
@@ -94,13 +99,12 @@ export default function OwnerPicker({
             <option value="">请选择账号，或选「手填其他人员」</option>
             {options.map((account) => (
               <option key={account.id} value={String(account.id)}>
-                {ownerOptionLabel(account)}
+                {ownerOptionLabel(account, options)}
               </option>
             ))}
             {selectedMissing && (
               <option value={String(selectedId)}>
                 {value.owner || '未知账号'}
-                {value.owner_role ? ` · ${value.owner_role}` : ''}
               </option>
             )}
             <option value="manual">手填其他人员</option>
