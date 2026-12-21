@@ -9,6 +9,8 @@
 ## v0.16.1 — 2026-12-21
 
 - 日期：2026-12-21
+- Commit：`428ad7e407fda50c4d639deb1108f5e77ced31c9`
+- PR：#58
 - 上线地址：<https://juanai.com.cn/tracker/>
 
 ### 变更
