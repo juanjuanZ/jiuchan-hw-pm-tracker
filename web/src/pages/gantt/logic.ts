@@ -216,7 +216,7 @@ export function projectBarClass(
 }
 
 export function nodeBarClass(
-  n: Pick<GanttNode, 'status'>,
+  n: { status: NodeStatus | '暂停中' },
   late: boolean,
   soon = false,
 ): string {
@@ -227,9 +227,11 @@ export function nodeBarClass(
         ? 'is-late'
         : soon
           ? 'is-soon'
-          : n.status === '进行中'
-            ? 'is-run'
-            : 'is-idle';
+          : n.status === '暂停中'
+            ? 'is-pause'
+            : n.status === '进行中'
+              ? 'is-run'
+              : 'is-idle';
   return `gt-nbar ${state}`;
 }
 
