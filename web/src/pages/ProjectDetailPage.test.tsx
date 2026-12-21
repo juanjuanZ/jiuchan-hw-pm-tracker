@@ -569,12 +569,32 @@ describe('node edit form and patch', () => {
     expect(nodeProgressInputValue(na)).toBe('—');
 
     const back = applyNodeStatus(done, '进行中');
-    expect(back.node_progress).toBe('100');
-    expect(nodeProgressInputValue(back)).toBe('100');
+    expect(back.node_progress).toBe('40');
+    expect(nodeProgressInputValue(back)).toBe('40');
+
+    const backIdle = applyNodeStatus(done, '未开始');
+    expect(backIdle.node_progress).toBe('40');
+    expect(nodeProgressInputValue(backIdle)).toBe('40');
+
+    const doneAgain = applyNodeStatus(done, '已完成');
+    expect(doneAgain.node_progress).toBe('100');
+    expect(doneAgain.progress_before_done).toBe('40');
 
     const fromNa = applyNodeStatus(na, '未开始');
     expect(fromNa.node_progress).toBe('');
     expect(nodeProgressInputValue(fromNa)).toBe('');
+  });
+
+  it('restores original input after leaving 已完成 and still submits 100 for 已完成', () => {
+    const idle: NodeEditForm = { ...baseForm, status: '未开始', node_progress: '' };
+    const idleDone = applyNodeStatus(idle, '已完成');
+    expect(buildNodePatch(idleDone).patch?.node_progress).toBe(100);
+    expect(applyNodeStatus(idleDone, '进行中').node_progress).toBe('');
+
+    const done = applyNodeStatus(baseForm, '已完成');
+    const back = applyNodeStatus(done, '进行中');
+    expect(back.node_progress).toBe('40');
+    expect(buildNodePatch({ ...back, status: '已完成' }).patch?.node_progress).toBe(100);
   });
 
   it('builds the seven-field patch with normalization and null clearing', () => {
@@ -934,6 +954,9 @@ describe('NodeEditDialog', () => {
     });
     expect(done).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="100"/);
     expect(done).not.toContain('计划完成日格式');
+    expect(done).toContain(
+      '<p class="field-hint">改为『已完成』会将节点进度设为 100%；若改回其他状态，进度不会自动恢复原值，请重新填写</p>',
+    );
 
     const na = dialogHtml({
       form: {
@@ -948,10 +971,49 @@ describe('NodeEditDialog', () => {
       },
     });
     expect(na).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="—"/);
+    expect(na).not.toContain('改为『已完成』');
 
     const active = dialogHtml();
     expect(active).toContain('value="40"');
     expect(active).not.toMatch(/id="n-edit-progress"[^>]*disabled=""/);
+    expect(active).not.toContain('改为『已完成』');
+
+    const backToActive = dialogHtml({
+      form: applyNodeStatus(
+        {
+          status: '进行中',
+          owner_name: '张三',
+          owner_role: '产品经理',
+          owner_account_id: null,
+          node_progress: '40',
+          plan_start_date: '',
+          plan_date: '',
+          actual_date: '',
+        },
+        '已完成',
+      ),
+    });
+    expect(backToActive).toContain('改为『已完成』');
+    expect(
+      dialogHtml({
+        form: applyNodeStatus(
+          applyNodeStatus(
+            {
+              status: '进行中',
+              owner_name: '张三',
+              owner_role: '产品经理',
+              owner_account_id: null,
+              node_progress: '40',
+              plan_start_date: '',
+              plan_date: '',
+              actual_date: '',
+            },
+            '已完成',
+          ),
+          '进行中',
+        ),
+      }),
+    ).not.toContain('改为『已完成』');
   });
 
   it('applies status linkage when the select changes', () => {
@@ -968,7 +1030,14 @@ describe('NodeEditDialog', () => {
     expect(applyNodeStatus(form, '已完成')).toEqual({
       ...form,
       status: '已完成',
+      progress_before_done: '40',
       node_progress: '100',
+    });
+    expect(applyNodeStatus(applyNodeStatus(form, '已完成'), '进行中')).toEqual({
+      ...form,
+      status: '进行中',
+      progress_before_done: '40',
+      node_progress: '40',
     });
     expect(applyNodeStatus(form, '不适用')).toEqual({
       ...form,
@@ -1434,7 +1503,8 @@ describe('member node editing UI', () => {
       ],
     });
     expect(html).toContain('n-edit-owner-account');
-    expect(html).toContain('爱丽丝 · 产品经理');
+    expect(html).toContain('<option value="2">爱丽丝</option>');
+    expect(html).not.toContain('爱丽丝 · 产品经理');
     expect(html).toContain('手填其他人员');
   });
 

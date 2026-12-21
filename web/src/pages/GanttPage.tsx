@@ -30,9 +30,11 @@ import {
   ganttFocusHit,
   ganttJump,
   ganttScrollLeft,
+  ganttTodayScrollLeft,
   ganttSelectionVisible,
   gtDate,
   gtDow,
+  gtNodeDueSoon,
   gtNodeOverdue,
   gtPlacement,
   ganttUiReducer,
@@ -104,12 +106,18 @@ export function GanttBar({
   onOpen,
   selected = false,
   lagDays,
+  progress,
+  statusLabel,
+  gw,
 }: {
   placement: GtPlacement | null;
   cls: string;
   onOpen?: () => void;
   selected?: boolean;
   lagDays?: number;
+  progress: number | null;
+  statusLabel?: string;
+  gw?: number;
 }) {
   if (!placement) return null;
   const handleClick = (event: { stopPropagation: () => void }) => {
@@ -117,52 +125,144 @@ export function GanttBar({
     onOpen?.();
   };
   if (placement.kind === 'bar') {
-    const pct =
-      placement.fillPct != null
-        ? Math.max(0, Math.min(100, Math.round(placement.fillPct)))
-        : null;
-    const fillPx = pct != null ? Math.round((placement.width * pct) / 100) : 0;
-    const startX = placement.contL ? 16 : 4;
-    const pctW = 22;
-    let fillLabels: ReactNode = null;
-    let trackLabel: ReactNode = null;
-    if (cls.includes('is-alert')) {
-      const days = lagDays || 1;
-      const lagTxt = `超期 ${days} 天`;
-      const lagW = 38 + String(days).length * 6;
-      if (pct != null && fillPx >= startX + lagW + 6) {
-        fillLabels = (
-          <>
-            <span className="gt-lagt" style={{ left: startX }}>
-              {lagTxt}
+    const isNode = cls.includes('gt-nbar');
+    const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+    const pctW = (text: string) => (text === '100%' ? 34 : text.length >= 3 ? 27 : 19);
+    const startX = placement.contL ? 16 : 8;
+    const innerW = Math.max(placement.width - 2, 0);
+    if (isNode) {
+      const isDone = cls.includes('is-done');
+      const isLate = cls.includes('is-late');
+      const isSoon = cls.includes('is-soon');
+      const isRun = cls.includes('is-run');
+      const isIdle = cls.includes('is-idle');
+      const pct = progress != null ? clampPct(progress) : null;
+      const pctTxt = pct != null ? `${pct}%` : '';
+      const pctTextW = pct != null ? pctW(pctTxt) : 0;
+      const pctInside = pct != null && pct > 0 && innerW >= startX + pctTextW + 6;
+      const label =
+        statusLabel ??
+        (isDone
+          ? '已完成'
+          : isLate
+            ? '已延期'
+            : isSoon
+              ? '快延期'
+              : isRun
+                ? '进行中'
+                : isIdle
+                  ? '未开始'
+                  : '');
+      const labelLeft = gw !== undefined && placement.left + placement.width > gw - 84;
+      const pctHtml =
+        pct == null ? null : pctInside ? (
+          <span className="gt-pct" style={{ left: startX }}>
+            {pctTxt}
+          </span>
+        ) : (
+          <span
+            className={`gt-pct is-out${pct === 0 ? ' is-zero' : ''}`}
+            style={{ left: 'calc(100% + 8px)' }}
+          >
+            {pctTxt}
+          </span>
+        );
+      const labelStyle =
+        !labelLeft && pct != null && !pctInside
+          ? { left: `calc(100% + ${8 + pctTextW + 7}px)` }
+          : undefined;
+      return (
+        <button
+          type="button"
+          className={`gt-bar gt-jump ${cls}${selected ? ' is-sel' : ''}`}
+          aria-pressed={selected || undefined}
+          style={{ left: placement.left, width: placement.width }}
+          onClick={handleClick}
+        >
+          {!isIdle && <i className="gt-fill" style={{ width: '100%' }} />}
+          {pctHtml}
+          {label && (
+            <span
+              className={`gt-nlabel${labelLeft ? ' is-left' : ''}`}
+              style={labelStyle}
+            >
+              {label}
             </span>
-            {fillPx >= startX + lagW + 6 + pctW && (
-              <span className="gt-pct" style={{ left: startX + lagW + 6 }}>
-                {pct}%
-              </span>
-            )}
-          </>
+          )}
+          {placement.contL && <span className="gt-cont gt-cont-l">◂</span>}
+          {placement.contR && <span className="gt-cont gt-cont-r">▸</span>}
+        </button>
+      );
+    }
+    let fillPct =
+      placement.fillPct != null ? clampPct(placement.fillPct) : null;
+    let pct = progress != null ? clampPct(progress) : null;
+    if (cls.includes('is-done')) {
+      pct = 100;
+      if (fillPct == null) fillPct = 100;
+    }
+    const fillPx = fillPct != null ? Math.round((innerW * fillPct) / 100) : 0;
+    const pctTxt = pct != null ? `${pct}%` : '';
+    const pctTextW = pct != null ? pctW(pctTxt) : 0;
+    const pctInside = pct != null && pct > 0 && fillPx >= startX + pctTextW + 6;
+    let pctOut = false;
+    let pctHtml: ReactNode = null;
+    if (pct != null) {
+      if (pctInside) {
+        pctHtml = (
+          <span className="gt-pct" style={{ left: startX }}>
+            {pctTxt}
+          </span>
         );
       } else {
-        if (pct != null && fillPx >= startX + pctW + 2) {
-          fillLabels = (
-            <span className="gt-pct" style={{ left: startX }}>
-              {pct}%
-            </span>
-          );
-        }
-        trackLabel = (
-          <span className="gt-lagt on-track" style={{ left: fillPx + 8 }}>
-            {lagTxt}
+        pctOut = true;
+        pctHtml = (
+          <span
+            className={`gt-pct is-out${pct === 0 ? ' is-zero' : ''}`}
+            style={{ left: 'calc(100% + 8px)' }}
+          >
+            {pctTxt}
           </span>
         );
       }
-    } else if (pct != null && pct > 0 && fillPx >= startX + pctW + 2) {
-      fillLabels = (
-        <span className="gt-pct" style={{ left: startX }}>
-          {pct}%
-        </span>
-      );
+    }
+    const isAlert = cls.includes('is-alert');
+    const isSoon = cls.includes('is-soon');
+    const tagTxt = isAlert ? '已延期' : isSoon ? '快延期' : '';
+    const tagCls = isSoon ? ' soon' : '';
+    const tagW = 36;
+    let tagHtml: ReactNode = null;
+    if (tagTxt) {
+      if (innerW - fillPx >= tagW + 12) {
+        tagHtml = (
+          <span className={`gt-lagt on-track${tagCls}`} style={{ left: fillPx + 8 }}>
+            {tagTxt}
+          </span>
+        );
+      } else if (
+        pctInside &&
+        pct != null &&
+        fillPx >= startX + pctTextW + 6 + tagW + 8
+      ) {
+        tagHtml = (
+          <span className="gt-lagt in-fill" style={{ right: 8 }}>
+            {tagTxt}
+          </span>
+        );
+      } else {
+        tagHtml = (
+          <span
+            className={`gt-lagt is-out${tagCls}`}
+            style={{
+              left: pctOut
+                ? `calc(100% + ${8 + pctTextW + 7}px)`
+                : 'calc(100% + 8px)',
+            }}
+          >
+            {tagTxt}
+          </span>
+        );
+      }
     }
     return (
       <button
@@ -172,11 +272,11 @@ export function GanttBar({
         style={{ left: placement.left, width: placement.width }}
         onClick={handleClick}
       >
-        {pct != null && pct > 0 && (
-          <i className="gt-fill" style={{ width: `${pct}%` }} />
+        {fillPct != null && fillPct > 0 && (
+          <i className="gt-fill" style={{ width: `${fillPct}%` }} />
         )}
-        {fillLabels}
-        {trackLabel}
+        {pctHtml}
+        {tagHtml}
         {placement.contL && <span className="gt-cont gt-cont-l">◂</span>}
         {placement.contR && <span className="gt-cont gt-cont-r">▸</span>}
       </button>
@@ -410,15 +510,21 @@ export function GanttRows({
   visible.forEach((p, pi) => {
     const isOpen = !!open[p.id];
     const pSelected = selection?.kind === 'project' && selection.id === p.id;
-    const pcls = projectBarClass(p);
-    const pAlert = p.lag > 0 && p.status !== '已完成' ? ' is-alert' : '';
+    const pcls = projectBarClass(p, today);
+    const pAlert = pcls.includes('is-alert')
+      ? ' is-alert'
+      : pcls.includes('is-soon')
+        ? ' is-soon'
+        : '';
+    const pDone = p.status === '已完成';
     const pPlacement = gtPlacement(
       p.planStart,
       p.planEnd,
       p.planEnd,
       V,
-      isRunStatus(p.status) ? (p.progressPct ?? 0) : null,
+      pDone ? 100 : isRunStatus(p.status) ? (p.progressPct ?? 0) : null,
     );
+    const pDoneOut = pDone && !!p.planEnd && !pPlacement;
     rows.push(
       <div
         key={`p-${p.id}`}
@@ -495,13 +601,21 @@ export function GanttRows({
           )}
         </div>
         <div className="gt-r">
-          <GanttBar
-            placement={pPlacement}
-            cls={pcls}
-            selected={pSelected}
-            lagDays={p.lag}
-            onOpen={() => onSelectProject(p.id)}
-          />
+          {pDoneOut ? (
+            <span className="gt-doneout" data-code={p.code}>
+              已完成 100%
+            </span>
+          ) : (
+            <GanttBar
+              placement={pPlacement}
+              cls={pcls}
+              selected={pSelected}
+              lagDays={p.lag}
+              progress={pDone ? 100 : isRunStatus(p.status) ? p.progressPct : null}
+              gw={V.gw}
+              onOpen={() => onSelectProject(p.id)}
+            />
+          )}
         </div>
       </div>,
     );
@@ -535,10 +649,24 @@ export function GanttRows({
       if (closed) return;
       nodes.forEach((n) => {
         const late = gtNodeOverdue(n, today);
-        const ncls = nodeBarClass(n, late);
-        const nFill =
-          n.status === '进行中' && n.nodeProgress != null ? n.nodeProgress : null;
-        const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V, nFill);
+        const soon = !late && gtNodeDueSoon(n, today);
+        const ncls = nodeBarClass(n, late, soon);
+        const nProgress =
+          n.status === '已完成'
+            ? 100
+            : n.status === '不适用'
+              ? null
+              : (n.nodeProgress ?? 0);
+        const nLabel =
+          n.status === '已完成'
+            ? '已完成'
+            : late
+              ? '已延期'
+              : soon
+                ? '快延期'
+                : n.status;
+        const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V);
+        const nDoneOut = n.status === '已完成' && !!n.plan && !nPlacement;
         const nSelected =
           selection?.kind === 'node' &&
           selection.projectId === p.id &&
@@ -568,7 +696,7 @@ export function GanttRows({
                   <span className={`gt-c gt-c-owner${n.owner ? '' : ' muted'}`}>
                     {n.owner || '—'}
                   </span>
-                  <span className={`gt-c gt-c-pe${late ? ' date-overdue' : ''}`}>
+                  <span className={`gt-c gt-c-pe${late ? ' date-overdue' : soon ? ' date-soon' : ''}`}>
                     {late && <i className="gt-late-dot" aria-hidden="true" />}
                     {n.plan ? n.plan : <span className="muted">—</span>}
                   </span>
@@ -585,12 +713,21 @@ export function GanttRows({
               )}
             </div>
             <div className="gt-r">
-              <GanttBar
-                placement={nPlacement}
-                cls={ncls}
-                selected={nSelected}
-                onOpen={() => onSelectNode(p.id, n.seq)}
-              />
+              {nDoneOut ? (
+                <span className="gt-doneout" data-code={p.code}>
+                  已完成
+                </span>
+              ) : (
+                <GanttBar
+                  placement={nPlacement}
+                  cls={ncls}
+                  selected={nSelected}
+                  progress={nProgress}
+                  statusLabel={nLabel}
+                  gw={V.gw}
+                  onOpen={() => onSelectNode(p.id, n.seq)}
+                />
+              )}
             </div>
           </div>,
         );
@@ -714,24 +851,24 @@ export function GanttQuickPanel({
         <div className="gt-panel-bd">
           <ul className="gt-legend">
             <li>
-              <i className="gt-sw gt-sw-idle" aria-hidden="true" />
-              未开始
+              <i className="gt-lg-d is-late" aria-hidden="true" />
+              已延期
             </li>
             <li>
-              <i className="gt-sw gt-sw-run" aria-hidden="true" />
+              <i className="gt-lg-d is-soon" aria-hidden="true" />
+              快延期
+            </li>
+            <li>
+              <i className="gt-lg-d is-run" aria-hidden="true" />
               进行中
             </li>
             <li>
-              <i className="gt-sw gt-sw-done" aria-hidden="true" />
+              <i className="gt-lg-d is-done" aria-hidden="true" />
               已完成
             </li>
             <li>
-              <i className="gt-sw gt-sw-overdue" aria-hidden="true" />
-              超期
-            </li>
-            <li>
-              <i className="gt-sw gt-sw-today" aria-hidden="true" />
-              今天线
+              <i className="gt-lg-d is-idle" aria-hidden="true" />
+              未开始
             </li>
           </ul>
           <p className="gt-panel-hint">点左侧项目行或节点行查看速览</p>
@@ -1012,6 +1149,24 @@ export function GanttBoard({
     el.scrollLeft = ganttScrollLeft(focus, V, el.scrollWidth, el.clientWidth);
   }, [focus, V.start, V.scale, V.px, leftHidden]);
 
+  const todayShown = today >= V.clipStart && today <= V.clipEnd;
+  const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
+  const todayScrollDone = useRef(false);
+
+  useEffect(() => {
+    if (todayScrollDone.current || !todayShown) return;
+    const el = scrollRef.current;
+    if (!el || !el.clientWidth) return;
+    const target = ganttTodayScrollLeft(
+      todayLeft,
+      leftOff,
+      el.scrollWidth,
+      el.clientWidth,
+    );
+    if (target > 0) el.scrollLeft = target;
+    todayScrollDone.current = true;
+  }, [todayShown, todayLeft, leftOff, scrollWidth]);
+
   const jumpTo = (target: PeriodJumpTarget) => {
     const next = ganttJump(target);
     pendingScroll.current = true;
@@ -1019,8 +1174,6 @@ export function GanttBoard({
     setFocus(next.focus);
   };
 
-  const todayShown = today >= V.clipStart && today <= V.clipEnd;
-  const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
   const prevLabel =
     scale === 'quarter' ? '前一个季度' : scale === 'year' ? '前一年' : '前一个月';
   const nextLabel =

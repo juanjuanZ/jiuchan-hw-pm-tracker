@@ -174,7 +174,22 @@ export function gtNodeOverdue(
   return (n.status === '未开始' || n.status === '进行中') && !!n.plan && n.plan < today;
 }
 
-export function projectBarClass(p: Pick<GanttProject, 'status' | 'lag'>): string {
+export function gtNodeDueSoon(
+  n: Pick<GanttNode, 'status' | 'plan'>,
+  today: string,
+): boolean {
+  return (
+    (n.status === '未开始' || n.status === '进行中') &&
+    !!n.plan &&
+    n.plan >= today &&
+    n.plan <= addDays(today, DUE_SOON_DAYS)
+  );
+}
+
+export function projectBarClass(
+  p: Pick<GanttProject, 'status' | 'lag'> & Partial<Pick<GanttProject, 'planEnd'>>,
+  today?: string,
+): string {
   const state =
     p.status === '已完成'
       ? 'is-done'
@@ -185,12 +200,36 @@ export function projectBarClass(p: Pick<GanttProject, 'status' | 'lag'>): string
           : isRunStatus(p.status)
             ? 'is-run'
             : 'is-idle';
-  return `gt-pbar ${state}${p.lag > 0 && p.status !== '已完成' ? ' is-alert' : ''}`;
+  const unfinished = p.status !== '已完成' && p.status !== '停止';
+  const overdue =
+    today === undefined
+      ? p.lag > 0 && p.status !== '已完成'
+      : unfinished && (p.lag > 0 || (!!p.planEnd && p.planEnd < today));
+  const soon =
+    today !== undefined &&
+    unfinished &&
+    !overdue &&
+    !!p.planEnd &&
+    p.planEnd >= today &&
+    p.planEnd <= addDays(today, DUE_SOON_DAYS);
+  return `gt-pbar ${state}${overdue ? ' is-alert' : soon ? ' is-soon' : ''}`;
 }
 
-export function nodeBarClass(n: Pick<GanttNode, 'status'>, late: boolean): string {
+export function nodeBarClass(
+  n: Pick<GanttNode, 'status'>,
+  late: boolean,
+  soon = false,
+): string {
   const state =
-    n.status === '已完成' ? 'is-done' : late ? 'is-late' : n.status === '进行中' ? 'is-run' : 'is-idle';
+    n.status === '已完成'
+      ? 'is-done'
+      : late
+        ? 'is-late'
+        : soon
+          ? 'is-soon'
+          : n.status === '进行中'
+            ? 'is-run'
+            : 'is-idle';
   return `gt-nbar ${state}`;
 }
 
@@ -288,7 +327,7 @@ export function initGanttUi(
 ): GanttUiState {
   return {
     scale: 'month',
-    anchor: null,
+    anchor: `${today.slice(0, 7)}-01`,
     open: {},
     closedGroups: {},
     leftHidden: false,
@@ -601,10 +640,15 @@ export function gtPlacement(
     const ce = e > V.clipEnd ? V.clipEnd : e;
     if (fillPct != null && fillPct > 0) {
       const totalD = dayNum(e) - dayNum(s) + 1;
-      const fillEnd = addDays(s, Math.max(0, Math.round((totalD * fillPct) / 100) - 1));
+      const fillDays = Math.max(0, Math.round((totalD * fillPct) / 100) - 1);
+      const fillEnd = addDays(
+        s,
+        fillPct >= 100 ? fillDays : Math.max(0, Math.min(totalD - 2, fillDays)),
+      );
       if (fillEnd >= cs) {
         const fw = (Math.min(dayNum(fillEnd), dayNum(ce)) - dayNum(cs) + 1) * V.px - 2;
         fillWidthPct = Math.round(Math.max(0, Math.min(1, fw / r.width)) * 100);
+        if (fillPct < 100) fillWidthPct = Math.min(fillWidthPct, 99);
       }
     }
     return { kind: 'bar', ...r, fillPct: fillWidthPct };
@@ -724,4 +768,18 @@ export function ganttScrollLeft(
   const x = (dayNum(focus.day) - dayNum(V.start)) * V.px;
   const max = Math.max(0, scrollWidth - clientWidth);
   return Math.max(0, Math.min(max, Math.round(x <= 0 ? 0 : x - 16)));
+}
+
+export function ganttTodayScrollLeft(
+  todayLeft: number,
+  leftOff: number,
+  scrollWidth: number,
+  clientWidth: number,
+): number {
+  if (!clientWidth || todayLeft <= 0) return 0;
+  const margin = Math.min(96, Math.max(16, Math.floor(clientWidth / 4)));
+  const rightLimit = clientWidth - margin;
+  if (todayLeft >= leftOff && todayLeft <= rightLimit) return 0;
+  const max = Math.max(0, scrollWidth - clientWidth);
+  return Math.max(0, Math.min(max, Math.round(todayLeft - rightLimit)));
 }
