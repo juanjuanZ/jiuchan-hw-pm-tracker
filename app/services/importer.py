@@ -104,6 +104,13 @@ def normalize_text(value: Any) -> str:
     return str(value).strip()
 
 
+def normalize_owner(value: Any) -> str:
+    text = normalize_text(value)
+    if text in {"", "/", "-", "—", "无"} or text.upper() in {"N/A", "NA"}:
+        return ""
+    return text
+
+
 def normalize_header(value: Any) -> str:
     return re.sub(r"\s+", "", normalize_text(value))
 
@@ -247,7 +254,7 @@ def _parse_node(
     field_name = f"节点#{index}"
     owner_col = ROLE_OWNER_COLUMNS.get(NODE_TEMPLATE[index - 1].role)
     owner_name = (
-        normalize_text(_cell_value(ws, merged, row, owner_col))
+        normalize_owner(_cell_value(ws, merged, row, owner_col))
         if owner_col is not None
         else ""
     )
@@ -391,7 +398,7 @@ def parse_import(
         status_cell = ws.cell(row, 6)
         signature = fill_signature(status_cell)
         status = _project_status(status_text, signature)
-        owner = normalize_text(_cell_value(ws, merged, row, 7)) or "—"
+        owner = normalize_owner(_cell_value(ws, merged, row, 7)) or "—"
 
         if not project_no:
             row_errors.append(

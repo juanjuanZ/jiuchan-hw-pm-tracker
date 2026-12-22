@@ -90,6 +90,7 @@ def test_home_overview_aggregates_kpis_calendar_week_and_projects(
         "focus_overdue": 1,
         "completion_rate": 44,
         "done_projects": 1,
+        "total_projects": 5,
     }
 
     calendar = body["calendar"]
@@ -187,6 +188,7 @@ def test_home_overview_empty_denominator_and_null_next_node(
     body = ready_client.get("/api/home/overview").json()
 
     assert body["kpis"]["completion_rate"] is None
+    assert body["kpis"]["total_projects"] == 1
     assert body["calendar"] == {}
     assert body["week_due"] == []
     assert body["projects"] == [
@@ -252,3 +254,44 @@ def test_home_overview_completion_rate_half_up_boundary(
     body = ready_client.get("/api/home/overview").json()
     # 1/8 = 12.5%，half-up 应为 13（Python round 会得 12）。
     assert body["kpis"]["completion_rate"] == 13
+
+
+def test_home_overview_progress_uses_node_progress_and_matches_list(
+    ready_client, seed_project, fixed_today
+):
+    seed_project(
+        project_no="P-040",
+        status="进行中",
+        node_status="不适用",
+        nodes={
+            1: {"status": "进行中", "node_progress": 99},
+            2: {"status": "进行中", "node_progress": 30},
+        },
+    )
+
+    body = ready_client.get("/api/home/overview").json()
+    row = ready_client.get("/api/projects").json()["items"][0]
+    # 仅立项 2 节点适用：(99+30)/2 = 64.5 → 65，首页与列表同源同数。
+    assert body["projects"][0]["progress_pct"] == 65
+    assert row["progress_pct"] == 65
+    assert body["kpis"]["completion_rate"] == 65
+
+
+def test_home_overview_node_average_differs_from_project_progress(
+    ready_client, seed_project, fixed_today
+):
+    seed_project(
+        project_no="P-041",
+        status="进行中",
+        nodes={
+            1: {"status": "进行中", "node_progress": 99},
+            2: {"status": "进行中", "node_progress": 30},
+        },
+    )
+
+    body = ready_client.get("/api/home/overview").json()
+    # 项目进度：立项 43×10% = 4.3 → 4；节点平均进度：(99+30)/28 = 4.607 → 5
+    assert body["projects"][0]["progress_pct"] == 4
+    assert body["kpis"]["completion_rate"] == 5
+    assert body["kpis"]["done_projects"] == 0
+    assert body["kpis"]["total_projects"] == 1

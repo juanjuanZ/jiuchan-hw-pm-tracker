@@ -1056,6 +1056,73 @@ def test_import_prefills_owner_name_and_role_for_all_nodes(settings, ready_clien
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", ""),
+        ("/", ""),
+        ("-", ""),
+        ("—", ""),
+        ("N/A", ""),
+        ("NA", ""),
+        ("n/a", ""),
+        ("无", ""),
+        (" / ", ""),
+        ("张三", "张三"),
+        ("  张三  ", "张三"),
+        ("王工", "王工"),
+    ],
+)
+def test_normalize_owner_placeholders_and_names(value, expected):
+    assert importer.normalize_owner(value) == expected
+
+
+def test_import_normalizes_owner_placeholders_to_empty(settings, ready_client):
+    placeholders = ["", "/", "-", "—", "N/A", "NA", "n/a", "无", " / "]
+    rows = [
+        {
+            "project_no": f"DEMO-OWN-P{i}",
+            "name": f"占位项目{i}",
+            "model": "M-100",
+            "owner": value,
+            "status_text": "进行中",
+            "role_names": {8: value},
+        }
+        for i, value in enumerate(placeholders)
+    ]
+    rows.append(
+        {
+            "project_no": "DEMO-OWN-NAME",
+            "name": "真名项目",
+            "model": "M-100",
+            "owner": " 张三 ",
+            "status_text": "进行中",
+            "role_names": {8: "张三", 9: "  张三  ", 10: "王工"},
+        }
+    )
+    resp = _upload(ready_client, build_workbook(rows))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == len(rows)
+
+    by_project = {p["project_no"]: p for p in _snapshot(settings)["projects"]}
+    for i in range(len(placeholders)):
+        project = by_project[f"DEMO-OWN-P{i}"]
+        assert project["owner"] == "—"
+        assert all(node["owner_name"] == "" for node in project["nodes"])
+        by_no = {node["node_no"]: node for node in project["nodes"]}
+        assert by_no[1]["owner_name"] == ""
+        assert by_no[7]["owner_name"] == ""
+
+    named = by_project["DEMO-OWN-NAME"]
+    assert named["owner"] == "张三"
+    by_no = {node["node_no"]: node for node in named["nodes"]}
+    assert by_no[1]["owner_name"] == "张三"
+    assert by_no[7]["owner_name"] == "张三"
+    assert by_no[11]["owner_name"] == "张三"
+    assert by_no[15]["owner_name"] == "王工"
+    assert all(node["owner_name"] != "/" for node in named["nodes"])
+
+
 def test_reimport_overwrites_mapped_owner_names_and_keeps_other_roles(
     settings, ready_client
 ):

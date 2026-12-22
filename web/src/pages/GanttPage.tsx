@@ -43,7 +43,6 @@ import {
   gtView,
   initialGanttUi,
   loadGanttUi,
-  isRunStatus,
   nextUnfinishedNode,
   nodeBarClass,
   nodeIdentity,
@@ -164,16 +163,11 @@ export function GanttBar({
         </button>
       );
     }
-    let fillPct =
-      placement.fillPct != null ? clampPct(placement.fillPct) : null;
     let pct = progress != null ? clampPct(progress) : null;
-    if (cls.includes('is-done')) {
-      pct = 100;
-      if (fillPct == null) fillPct = 100;
-    }
-    const fillPx = fillPct != null ? Math.round((innerW * fillPct) / 100) : 0;
-    const pctTxt = pct != null ? `${pct}%` : '';
-    const pctTextW = pct != null ? pctW(pctTxt) : 0;
+    if (cls.includes('is-done')) pct = 100;
+    const fillPx = pct != null ? Math.round((innerW * pct) / 100) : 0;
+    const pctTxt = pct != null ? `${pct}%` : '—';
+    const pctTextW = pctW(pctTxt);
     const pctInside = pct != null && pct > 0 && fillPx >= startX + pctTextW + 6;
     let pctOut = false;
     let pctHtml: ReactNode = null;
@@ -195,6 +189,13 @@ export function GanttBar({
           </span>
         );
       }
+    } else {
+      pctOut = true;
+      pctHtml = (
+        <span className="gt-pct is-out" style={{ left: 'calc(100% + 8px)' }}>
+          {pctTxt}
+        </span>
+      );
     }
     const isAlert = cls.includes('is-alert');
     const isSoon = cls.includes('is-soon');
@@ -242,8 +243,8 @@ export function GanttBar({
         style={{ left: placement.left, width: placement.width }}
         onClick={handleClick}
       >
-        {fillPct != null && fillPct > 0 && (
-          <i className="gt-fill" style={{ width: `${fillPct}%` }} />
+        {pct != null && pct > 0 && (
+          <i className="gt-fill" style={{ width: `${pct}%` }} />
         )}
         {pctHtml}
         {tagHtml}
@@ -252,7 +253,8 @@ export function GanttBar({
       </button>
     );
   }
-  const mPct = progress != null ? clampPct(progress) : 0;
+  const isProject = cls.includes('gt-pbar');
+  const mPct = progress != null ? clampPct(progress) : null;
   const markLabel =
     cls.includes('is-late') || cls.includes('is-alert')
       ? '已延期'
@@ -260,11 +262,15 @@ export function GanttBar({
         ? '快延期'
         : cls.includes('is-done')
           ? '100%'
-          : cls.includes('is-run')
-            ? mPct > 0
+          : isProject
+            ? mPct != null
               ? `${mPct}%`
-              : ''
-            : '';
+              : '—'
+            : cls.includes('is-run')
+              ? mPct != null && mPct > 0
+                ? `${mPct}%`
+                : ''
+              : '';
   const markLeft = gw !== undefined && placement.left + 16 > gw - 84;
   return (
     <button
@@ -503,13 +509,7 @@ export function GanttRows({
         ? ' is-soon'
         : '';
     const pDone = p.status === '已完成';
-    const pPlacement = gtPlacement(
-      p.planStart,
-      p.planEnd,
-      p.planEnd,
-      V,
-      pDone ? 100 : isRunStatus(p.status) ? (p.progressPct ?? 0) : null,
-    );
+    const pPlacement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
     const pDoneOut = pDone && !!p.planEnd && !pPlacement;
     rows.push(
       <div
@@ -594,7 +594,7 @@ export function GanttRows({
               cls={pcls}
               selected={pSelected}
               lagDays={p.lag}
-              progress={pDone ? 100 : isRunStatus(p.status) ? p.progressPct : null}
+              progress={pDone ? 100 : p.progressPct}
               gw={V.gw}
               onOpen={() => onSelectProject(p.id)}
             />

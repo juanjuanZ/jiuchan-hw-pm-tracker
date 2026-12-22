@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import date, timedelta
 
 import pytest
@@ -454,11 +456,12 @@ def test_patch_node_updates_derived_project_metrics(ready_client, seed_project):
         ready_client,
         project_id,
         4,
-        {"status": "进行中", "plan_date": YESTERDAY.isoformat()},
+        {"status": "进行中", "node_progress": 50, "plan_date": YESTERDAY.isoformat()},
     )
     assert resp.status_code == 200, resp.text
 
     after = ready_client.get(f"/api/projects/{project_id}").json()["project"]
+    # 立项 100%×10% + EVT 50/17×50% = 11.47 → 11
     assert after["progress_pct"] == 11
     assert after["current_stage"] == "EVT"
     assert after["lagging_nodes"] == 1
@@ -468,10 +471,52 @@ def test_patch_node_updates_derived_project_metrics(ready_client, seed_project):
     resp = _patch_node(ready_client, project_id, 4, {"status": "已完成"})
     assert resp.status_code == 200, resp.text
     final = ready_client.get(f"/api/projects/{project_id}").json()["project"]
-    assert final["progress_pct"] == 14
+    # 立项 100%×10% + EVT 100/17×50% = 12.94 → 13
+    assert final["progress_pct"] == 13
     assert final["current_stage"] == "EVT"
     assert final["lagging_nodes"] == 0
     assert final["is_lagging"] is False
+
+
+def test_progress_pct_phase_weighted_and_follows_edits(
+    ready_client, seed_project
+):
+    project_id = seed_project(
+        project_no="NUD-F2",
+        model="M-1",
+        status="进行中",
+        nodes={
+            1: {"status": "进行中", "node_progress": 99},
+            2: {"status": "进行中", "node_progress": 30},
+        },
+    )
+    # 立项 (99+30+0)/3 = 43；10%×43 = 4.3 → 4
+    detail = ready_client.get(f"/api/projects/{project_id}").json()
+    assert detail["project"]["progress_pct"] == 4
+    row = next(
+        item
+        for item in ready_client.get("/api/projects").json()["items"]
+        if item["id"] == project_id
+    )
+    assert row["progress_pct"] == 4
+
+    resp = _patch_node(ready_client, project_id, 1, {"node_progress": 100})
+    assert resp.status_code == 200, resp.text
+    resp = _patch_node(ready_client, project_id, 2, {"node_progress": 100})
+    assert resp.status_code == 200, resp.text
+    # 立项 (100+100+0)/3 = 66.67；10%×66.67 = 6.67 → 7
+    assert (
+        ready_client.get(f"/api/projects/{project_id}").json()["project"]["progress_pct"]
+        == 7
+    )
+
+    for node_no in (1, 2):
+        resp = _patch_node(ready_client, project_id, node_no, {"node_progress": None})
+        assert resp.status_code == 200, resp.text
+    assert (
+        ready_client.get(f"/api/projects/{project_id}").json()["project"]["progress_pct"]
+        == 0
+    )
 
 
 def test_patch_node_requires_login(app, seed_project):
@@ -480,3 +525,57 @@ def test_patch_node_requires_login(app, seed_project):
     resp = _patch_node(anon, project_id, 7, {"status": "已完成"})
     assert resp.status_code == 401
     assert resp.json() == {"detail": "not_authenticated"}
+
+
+def test_progress_pct_same_across_all_surfaces(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="NUD-H1",
+        model="M-1",
+        status="进行中",
+        nodes={
+            4: {"status": "进行中", "node_progress": 99},
+            5: {"status": "进行中", "node_progress": 30},
+        },
+    )
+    expected = 4  # EVT (99+30)/17×50% = 3.794 → 4
+    list_row = next(
+        item
+        for item in ready_client.get("/api/projects").json()["items"]
+        if item["id"] == project_id
+    )
+    detail = ready_client.get(f"/api/projects/{project_id}").json()["project"]
+    home = next(
+        item
+        for item in ready_client.get("/api/home/overview").json()["projects"]
+        if item["project_id"] == project_id
+    )
+    summary = next(
+        item
+        for item in ready_client.get("/api/report/summary").json()["items"]
+        if item["id"] == project_id
+    )
+    csv_resp = ready_client.get("/api/report/export?format=csv")
+    assert csv_resp.status_code == 200
+    rows = list(
+        csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"), newline=""))
+    )
+    header = rows[0]
+    exported_pct = int(rows[1][header.index("进度%")])
+
+    follow = ready_client.put(f"/api/workbench/follows/{project_id}")
+    assert follow.status_code == 200, follow.text
+    workbench = next(
+        row
+        for row in ready_client.get("/api/workbench").json()["followed_projects"]
+        if row["id"] == project_id
+    )
+    assert {
+        "list": list_row["progress_pct"],
+        "detail": detail["progress_pct"],
+        "home": home["progress_pct"],
+        "summary": summary["progress_pct"],
+        "export": exported_pct,
+        "workbench": workbench["progress_pct"],
+    } == dict.fromkeys(
+        ("list", "detail", "home", "summary", "export", "workbench"), expected
+    )

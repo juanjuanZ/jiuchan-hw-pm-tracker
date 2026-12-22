@@ -1,9 +1,10 @@
 """自动口径纯函数：全部读时从 28 节点计算，today 由调用方注入。"""
 
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
-from app.nodes import NODE_TEMPLATE
+from app.nodes import NODE_STATUS_DONE, NODE_STATUS_NA, NODE_TEMPLATE
 
 try:
     SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
@@ -17,6 +18,7 @@ PHASE_NODES = {
     for phase in PHASES
 }
 ALL_NODE_NOS = tuple(node.node_no for node in NODE_TEMPLATE)
+PHASE_WEIGHTS = {"立项": 10, "EVT": 50, "DVT": 40}
 
 
 def today_shanghai() -> date:
@@ -24,7 +26,7 @@ def today_shanghai() -> date:
 
 
 def is_pending(status: str) -> bool:
-    return status not in ("已完成", "不适用")
+    return status not in (NODE_STATUS_DONE, NODE_STATUS_NA)
 
 
 def is_running(status: str) -> bool:
@@ -47,14 +49,47 @@ def current_stage(nodes) -> str:
     return "全部阶段完成"
 
 
-def progress_pct(nodes) -> int | None:
-    statuses = _status_map(nodes)
-    completed = sum(1 for status in statuses.values() if status == "已完成")
-    applicable = sum(1 for status in statuses.values() if status != "不适用")
-    if applicable == 0:
+def node_progress_pct(node) -> int | None:
+    """单节点进度：不适用→None；已完成=100；其余取 node_progress，空按 0。"""
+    if node.status == NODE_STATUS_NA:
         return None
-    # 四舍五入（half-up）：floor(completed*100/applicable + 0.5)
-    return (completed * 200 + applicable) // (2 * applicable)
+    if node.status == NODE_STATUS_DONE:
+        return 100
+    return node.node_progress or 0
+
+
+def average_pct(pcts) -> int | None:
+    """适用节点进度平均（首页节点平均进度），half-up 四舍五入；无适用节点→None。"""
+    values = [pct for pct in pcts if pct is not None]
+    if not values:
+        return None
+    count = len(values)
+    # 四舍五入（half-up）：floor(sum/count + 0.5)
+    return (2 * sum(values) + count) // (2 * count)
+
+
+def progress_pct(nodes) -> int | None:
+    """项目进度：阶段加权（立项 10% / EVT 50% / DVT 40%），空阶段权重归一，half-up。"""
+    by_no = {node.node_no: node for node in nodes if node.node_no in ALL_NODE_NOS}
+    weighted = Fraction(0)
+    total_weight = 0
+    for phase in PHASES:
+        values = []
+        for node_no in PHASE_NODES[phase]:
+            node = by_no.get(node_no)
+            pct = node_progress_pct(node) if node is not None else 0
+            if pct is not None:
+                values.append(max(0, min(100, pct)))
+        if not values:
+            continue
+        weight = PHASE_WEIGHTS[phase]
+        weighted += Fraction(weight * sum(values), len(values))
+        total_weight += weight
+    if total_weight == 0:
+        return None
+    score = weighted / total_weight
+    rounded = (2 * score.numerator + score.denominator) // (2 * score.denominator)
+    return max(0, min(100, rounded))
 
 
 def lagging_nodes(nodes, today: date) -> int:
@@ -71,8 +106,8 @@ def phase_progress(nodes) -> dict[str, dict[str, int]]:
     for phase in PHASES:
         phase_statuses = [statuses[node_no] for node_no in PHASE_NODES[phase]]
         result[phase] = {
-            "completed": sum(1 for status in phase_statuses if status == "已完成"),
-            "applicable": sum(1 for status in phase_statuses if status != "不适用"),
+            "completed": sum(1 for status in phase_statuses if status == NODE_STATUS_DONE),
+            "applicable": sum(1 for status in phase_statuses if status != NODE_STATUS_NA),
         }
     return result
 

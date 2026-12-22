@@ -232,6 +232,7 @@ export type HomeKpis = {
   focus_overdue: number;
   completion_rate: number | null;
   done_projects: number;
+  total_projects: number;
 };
 
 export type HomeCalendarItem = {

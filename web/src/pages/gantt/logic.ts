@@ -606,7 +606,6 @@ export type GtPlacement =
       width: number;
       contL: boolean;
       contR: boolean;
-      fillPct: number | null;
     }
   | { kind: 'mark'; left: number };
 
@@ -632,28 +631,11 @@ export function gtPlacement(
   e: string,
   markDate: string,
   V: GanttView,
-  fillPct: number | null = null,
 ): GtPlacement | null {
   if (s && e) {
     const r = gtRange(s, e, V);
     if (!r) return null;
-    let fillWidthPct: number | null = null;
-    const cs = s < V.clipStart ? V.clipStart : s;
-    const ce = e > V.clipEnd ? V.clipEnd : e;
-    if (fillPct != null && fillPct > 0) {
-      const totalD = dayNum(e) - dayNum(s) + 1;
-      const fillDays = Math.max(0, Math.round((totalD * fillPct) / 100) - 1);
-      const fillEnd = addDays(
-        s,
-        fillPct >= 100 ? fillDays : Math.max(0, Math.min(totalD - 2, fillDays)),
-      );
-      if (fillEnd >= cs) {
-        const fw = (Math.min(dayNum(fillEnd), dayNum(ce)) - dayNum(cs) + 1) * V.px - 2;
-        fillWidthPct = Math.round(Math.max(0, Math.min(1, fw / r.width)) * 100);
-        if (fillPct < 100) fillWidthPct = Math.min(fillWidthPct, 99);
-      }
-    }
-    return { kind: 'bar', ...r, fillPct: fillWidthPct };
+    return { kind: 'bar', ...r };
   }
   if (markDate && markDate >= V.clipStart && markDate <= V.clipEnd) {
     const mx = (dayNum(markDate) - dayNum(V.start)) * V.px + V.px / 2;
