@@ -3363,35 +3363,35 @@ describe('切月滚动重置与左表三日期列/收起保留进度%（A4/B/C�
   });
 });
 
-describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
+describe('甘特选中项目定位到最早日期前 3 个日历日', () => {
   afterEach(clearGanttUi);
 
-  it('ganttProjectAnchor 取项目级与全部节点日期最早值并回退一个月到 1 日', () => {
+  it('ganttProjectAnchor 取项目级与全部节点日期最早值并前移 3 个日历日', () => {
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '2026-10-05', planEnd: '2026-11-01', nodes: [] }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-10-02');
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '', planEnd: '2026-07-09', nodes: [] }),
       ),
-    ).toBe('2026-06-01');
+    ).toBe('2026-07-06');
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ pstart: '2026-10-12' })] }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-10-09');
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ plan: '2026-10-12' })] }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-10-09');
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ actual: '2026-10-12' })] }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-10-09');
     expect(
       ganttProjectAnchor(
         makeProject({
@@ -3404,7 +3404,7 @@ describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
           ],
         }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-10-28');
     expect(
       ganttProjectAnchor(
         makeProject({
@@ -3413,18 +3413,33 @@ describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
           nodes: [{ ...makeNode({ seq: 1 }), status: '已完成', pstart: '2026-10-02' }],
         }),
       ),
-    ).toBe('2026-09-01');
+    ).toBe('2026-09-29');
+    expect(ganttProjectAnchor(makeProject({ planStart: '2026-10-29', planEnd: '', nodes: [] }))).toBe(
+      '2026-10-26',
+    );
+    expect(ganttProjectAnchor(makeProject({ planStart: '2026-09-24', planEnd: '', nodes: [] }))).toBe(
+      '2026-09-21',
+    );
   });
 
-  it('ganttProjectAnchor 跨年回退到上一年 12 月，非法与空日期忽略，全部无效返回 null', () => {
+  it('ganttProjectAnchor 跨月/跨年前移 3 天，非法与空日期忽略，全部无效返回 null', () => {
+    expect(
+      ganttProjectAnchor(makeProject({ planStart: '2026-10-02', planEnd: '', nodes: [] })),
+    ).toBe('2026-09-29');
+    expect(
+      ganttProjectAnchor(makeProject({ planStart: '2026-03-02', planEnd: '', nodes: [] })),
+    ).toBe('2026-02-27');
+    expect(
+      ganttProjectAnchor(makeProject({ planStart: '2026-01-01', planEnd: '', nodes: [] })),
+    ).toBe('2025-12-29');
     expect(
       ganttProjectAnchor(makeProject({ planStart: '2026-01-15', planEnd: '', nodes: [] })),
-    ).toBe('2025-12-01');
+    ).toBe('2026-01-12');
     expect(
       ganttProjectAnchor(
         makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ pstart: '2025-12-31' })] }),
       ),
-    ).toBe('2025-11-01');
+    ).toBe('2025-12-28');
     expect(
       ganttProjectAnchor(
         makeProject({
@@ -3439,27 +3454,28 @@ describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
     expect(ganttProjectAnchor(makeProject({ planStart: '', planEnd: '', nodes: [] }))).toBeNull();
   });
 
-  it('reducer：选中项目写入锚点；取消选中/无日期/选节点/恢复快照不改锚点', () => {
+  it('reducer：选中项目写入非月初锚点；取消选中/无日期/选节点/恢复快照不改锚点', () => {
     let st = initGanttUi('2026-12-18', true);
-    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-09-01' });
+    expect(st.anchor).toBe('2026-12-01');
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-10-26' });
     expect(st.selection).toEqual({ kind: 'project', id: 1 });
-    expect(st.anchor).toBe('2026-09-01');
+    expect(st.anchor).toBe('2026-10-26');
 
-    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-09-01' });
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-10-26' });
     expect(st.selection).toBeNull();
-    expect(st.anchor).toBe('2026-09-01');
+    expect(st.anchor).toBe('2026-10-26');
 
     st = ganttUiReducer(st, { type: 'selectProject', id: 2, anchor: null });
     expect(st.selection).toEqual({ kind: 'project', id: 2 });
-    expect(st.anchor).toBe('2026-09-01');
+    expect(st.anchor).toBe('2026-10-26');
 
-    st = ganttUiReducer(st, { type: 'selectProject', id: 3, anchor: '2026-08-01' });
+    st = ganttUiReducer(st, { type: 'selectProject', id: 3, anchor: '2026-09-21' });
     expect(st.selection).toEqual({ kind: 'project', id: 3 });
-    expect(st.anchor).toBe('2026-08-01');
+    expect(st.anchor).toBe('2026-09-21');
 
     st = ganttUiReducer(st, { type: 'selectNode', projectId: 3, seq: 1 });
     expect(st.selection).toEqual({ kind: 'node', projectId: 3, seq: 1 });
-    expect(st.anchor).toBe('2026-08-01');
+    expect(st.anchor).toBe('2026-09-21');
 
     const restored = initialGanttUi('2026-12-18', {
       ...st,
@@ -3474,11 +3490,12 @@ describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
     for (const scale of ['month', 'quarter'] as const) {
       const state = ganttUiReducer(
         { ...initGanttUi('2026-12-18', true), scale },
-        { type: 'selectProject', id: 1, anchor: '2026-09-01' },
+        { type: 'selectProject', id: 1, anchor: '2026-10-26' },
       );
-      const V = gtView(state.scale, state.anchor!, '2026-10-20');
-      expect(V.first).toBe('2026-09-01');
-      expect(V.start).toBe('2026-09-01');
+      const V = gtView(state.scale, state.anchor!, '2026-12-01');
+      expect(V.first).toBe('2026-10-26');
+      expect(V.start).toBe('2026-10-26');
+      expect(V.label).toBe(scale === 'month' ? '2026 年 10 月' : '2026 年 Q4');
       expect(ganttScrollLeft(null, V, 4000, 800)).toBe(0);
     }
 
@@ -3498,6 +3515,32 @@ describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
     );
     expect(html).toContain('2026 年 12 月');
     expect(html).toContain('aria-selected="true"');
+  });
+
+  it('非月初锚点渲染：首月标题为 10 月、日列从 26 日起、项目条起点在 3 天偏移处不被裁切', () => {
+    saveGanttUi({ ...initGanttUi('2026-12-18', true), anchor: '2026-10-26' });
+    const html = renderToStaticMarkup(
+      <GanttBoard
+        projects={[
+          makeProject({ id: 1, planStart: '2026-10-29', planEnd: '2026-11-20', nodes: [] }),
+        ]}
+        today="2026-12-18"
+        onOpenProject={() => undefined}
+      />,
+    );
+    expect(html).toContain('2026 年 10 月');
+    expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day"><b>26<\/b>/);
+    expect(html).toMatch(/<b>31<\/b><span>六<\/span>/);
+    const V = gtView('month', '2026-10-26', '2026-11-20');
+    const placement = gtPlacement('2026-10-29', '2026-11-20', '2026-11-20', V);
+    expect(placement).toEqual({
+      kind: 'bar',
+      left: Math.round(3 * V.px) + 1,
+      width: expect.any(Number),
+      contL: false,
+      contR: false,
+    });
+    expect(html).toContain(`style="left:${Math.round(3 * V.px) + 1}px;`);
   });
 });
 

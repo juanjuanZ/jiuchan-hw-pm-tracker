@@ -298,7 +298,7 @@ export function ganttProjectAnchor(project: GanttProject): string | null {
     take(n.actual);
   });
   if (!first) return null;
-  return `${addMonths(first, -1).slice(0, 7)}-01`;
+  return addDays(first, -3);
 }
 
 export type GanttSelection =
