@@ -242,6 +242,7 @@ export type HomeCalendarItem = {
   node_no: number;
   node_name: string;
   node_owner: string;
+  node_owner_role?: string;
   status: NodeStatus;
   overdue_days: number;
 };
@@ -259,6 +260,7 @@ export type HomeWeekDueItem = {
   node_no: number;
   node_name: string;
   node_owner: string;
+  node_owner_role: string;
   plan_date: string;
   status: NodeStatus;
   overdue_days: number;
@@ -279,6 +281,7 @@ export type HomeProjectProgress = {
   risk: boolean;
   progress_pct: number | null;
   owner: string;
+  owner_role: string;
   next_node: HomeNextNode | null;
 };
 

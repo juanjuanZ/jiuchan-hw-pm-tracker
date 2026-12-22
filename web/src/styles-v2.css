@@ -1,7 +1,7 @@
 /* v2.0 override start */
 /* ===== v2.0 token 覆盖：轻立体 + 圆润 + 轻磁吸（只改圆角/阴影/边色/hover/active/过渡与焦点环，不动布局/字号/间距/数据） ===== */
 :root{
-  --line:#eceef1;--line2:#f2f4f6;--ink2:#5c6470;--ink3:#8a929e;
+  --line:#eceef1;--line2:#f2f4f6;--ink2:#5c6470;--ink3:#636b78;
   --r-card:12px;--r-card-sm:10px;--r-pop:14px;--r-pop-sm:12px;--r-ctl:8px;--r-tag:6px;--r-pill:999px;
   --line-hover:#dbe0e7;--line-active:#cfd6de;
   --shadow-amb:0 1px 2px rgba(31,35,41,.04),0 4px 10px -2px rgba(31,35,41,.06);

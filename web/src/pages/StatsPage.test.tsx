@@ -38,8 +38,11 @@ import {
   isDueSoon,
   metricNodes,
   nextDueText,
+  nodeRole,
   overdueDays,
+  ownerLabel,
   ownerOptions,
+  projectRole,
   projectOptions,
   rangeBounds,
   recentPeriods,
@@ -373,6 +376,39 @@ describe('S1 filters, ranges and options', () => {
     expect(roleOptions(data)).toContain('产品经理');
     expect(roleOptions(data)).toContain('软件PM');
     expect(roleOptions(data)).toHaveLength(10);
+  });
+});
+
+describe('stats read-only blank role labels', () => {
+  it('uses raw owner_role so blank role renders 姓名 · — without changing edit defaults', () => {
+    expect(nodeRole({ owner_role: '' })).toBe('');
+    expect(nodeRole({ owner_role: '  结构 ' })).toBe('结构');
+    expect(projectRole({ owner_role: ' ' })).toBe('');
+    expect(ownerLabel('张三', '')).toBe('张三 · —');
+    expect(ownerLabel('张三', '结构')).toBe('张三 · 结构');
+
+    const source = makeStatsProjects()[0];
+    const blankRole = {
+      row: { ...source.row, owner: '王工', owner_role: '' },
+      nodes: source.nodes.map((n) => ({ ...n, owner_role: '' })),
+    };
+    const data = [blankRole];
+    const details = collectNodeDetails(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
+    expect(details.find((d) => d.nodeName === '需求评审')?.owner).toBe('王工 · —');
+    expect(details.find((d) => d.nodeName === '需求评审')?.ownerRole).toBe('');
+    expect(projectTable([blankRole.row]).rows[0][5]).toBe('王工 · —');
+    expect(
+      computeLaggingProjects(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)[0]?.owner,
+    ).toBe('王工 · —');
+    expect(roleOptions(data)).not.toContain('');
+
+    const drillHtml = renderToStaticMarkup(
+      <DrillDialog
+        drill={{ kind: 'projects', title: '项目明细', rows: [blankRole.row] }}
+        onClose={() => {}}
+      />,
+    );
+    expect(drillHtml).toContain('<td>王工 · —</td>');
   });
 });
 

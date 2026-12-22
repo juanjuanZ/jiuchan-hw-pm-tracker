@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { OWNER_ROLES } from '../api/types';
 import type { Account } from '../api/types';
 import Field from './Field';
@@ -9,6 +9,12 @@ export type OwnerFields = {
   owner_role: string;
   owner_account_id: number | null;
 };
+
+export type OwnerOption =
+  | { kind: 'account'; account: Account; label: string }
+  | { kind: 'manual'; name: string; label: string };
+
+export const DEFAULT_OWNER_ROLE = '产品经理';
 
 export function activeOwnerOptions(accounts: Account[]): Account[] {
   return accounts.filter((account) => account.is_active);
@@ -23,29 +29,85 @@ export function ownerOptionLabel(account: Account, options: Account[] = []): str
     : account.display_name;
 }
 
-export function applyOwnerAccountChange(
-  value: OwnerFields,
-  raw: string,
-  options: Account[],
-): OwnerFields {
-  if (raw === '') {
-    return { ...value, owner: '', owner_account_id: null };
+export function normalizeOwnerSearch(raw: string): string {
+  return raw.normalize('NFKC').trim().toLowerCase();
+}
+
+export function ownerOptionsFor(accounts: Account[], query: string): OwnerOption[] {
+  const active = activeOwnerOptions(accounts);
+  const q = normalizeOwnerSearch(query);
+  const matched = q
+    ? active.filter((account) =>
+        [account.display_name, account.username, account.job_role].some((field) =>
+          normalizeOwnerSearch(field).includes(q),
+        ),
+      )
+    : active;
+  const options: OwnerOption[] = matched.map((account) => ({
+    kind: 'account',
+    account,
+    label: ownerOptionLabel(account, active),
+  }));
+  const manualName = query.trim();
+  if (options.length === 0 && manualName) {
+    options.unshift({
+      kind: 'manual',
+      name: manualName,
+      label: `使用『${manualName}』作为负责人（手填，不关联账号）`,
+    });
   }
-  if (raw === 'manual') {
+  return options;
+}
+
+export function ownerInputLabel(value: OwnerFields, accounts: Account[]): string {
+  if (value.owner_account_id !== null) {
+    const active = activeOwnerOptions(accounts);
+    const account = active.find((a) => a.id === value.owner_account_id);
+    if (account) return ownerOptionLabel(account, active);
+    return value.owner || '未知账号';
+  }
+  return value.owner;
+}
+
+export function selectOwnerOption(
+  value: OwnerFields,
+  option: OwnerOption,
+  defaultRole: string = DEFAULT_OWNER_ROLE,
+): OwnerFields {
+  if (option.kind === 'account') {
     return {
-      ...value,
-      owner: value.owner_account_id === null ? value.owner : '',
-      owner_account_id: null,
+      owner: option.account.display_name,
+      owner_role: option.account.job_role,
+      owner_account_id: option.account.id,
     };
   }
-  const id = Number(raw);
-  const account = options.find((a) => a.id === id);
-  if (!account) return value;
   return {
-    owner_account_id: account.id,
-    owner: account.display_name,
-    owner_role: account.job_role,
+    owner: option.name.trim(),
+    owner_role: value.owner_role || defaultRole || DEFAULT_OWNER_ROLE,
+    owner_account_id: null,
   };
+}
+
+export function clearOwner(defaultRole: string = DEFAULT_OWNER_ROLE): OwnerFields {
+  return {
+    owner: '',
+    owner_role: defaultRole || DEFAULT_OWNER_ROLE,
+    owner_account_id: null,
+  };
+}
+
+export function moveOwnerActiveIndex(current: number, delta: number, count: number): number {
+  if (count <= 0) return -1;
+  if (current < 0 || current >= count) return delta > 0 ? 0 : count - 1;
+  return (current + delta + count) % count;
+}
+
+export function scrollOwnerOptionIntoView(accountId: string, active: number): void {
+  if (active < 0 || typeof document === 'undefined') return;
+  const option = document.getElementById(`${accountId}-opt-${active}`);
+  if (option && typeof option.scrollIntoView === 'function') {
+    option.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 export default function OwnerPicker({
@@ -58,6 +120,7 @@ export default function OwnerPicker({
   onRetryAccounts,
   disabled = false,
   ownerLabel = '项目负责人',
+  defaultRole = DEFAULT_OWNER_ROLE,
   onChange,
 }: {
   accountId: string;
@@ -69,59 +132,159 @@ export default function OwnerPicker({
   onRetryAccounts?: () => void;
   disabled?: boolean;
   ownerLabel?: string;
+  defaultRole?: string;
   onChange: (next: OwnerFields) => void;
 }) {
-  const options = activeOwnerOptions(accounts);
-  const selectedId = value.owner_account_id;
-  const selectedAccount = selectedId === null ? undefined : options.find((a) => a.id === selectedId);
-  const selectedMissing = selectedId !== null && !selectedAccount;
-  const [manualMode, setManualMode] = useState(selectedId === null && value.owner.trim() !== '');
-  const showManual = selectedId === null && (manualMode || value.owner.trim() !== '');
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listboxId = `${accountId}-listbox`;
+  const selectedLabel = ownerInputLabel(value, accounts);
+  const listOptions = open ? ownerOptionsFor(accounts, query ?? '') : [];
+  const active =
+    listOptions.length > 0 ? Math.min(activeIndex, listOptions.length - 1) : -1;
+  const hasValue = value.owner.trim() !== '' || value.owner_account_id !== null;
   const roleOptions: string[] = OWNER_ROLES.includes(value.owner_role as (typeof OWNER_ROLES)[number])
     ? [...OWNER_ROLES]
     : [value.owner_role, ...OWNER_ROLES];
 
-  function handleAccountChange(raw: string) {
-    setManualMode(raw === 'manual');
-    onChange(applyOwnerAccountChange(value, raw, options));
+  useEffect(() => {
+    if (!open) return;
+    scrollOwnerOptionIntoView(accountId, active);
+  }, [open, active, accountId]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onOutsidePointerDown(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        setQuery(null);
+      }
+    }
+    document.addEventListener('mousedown', onOutsidePointerDown);
+    return () => document.removeEventListener('mousedown', onOutsidePointerDown);
+  }, [open]);
+
+  function closeList() {
+    setOpen(false);
+    setQuery(null);
+    setActiveIndex(0);
+  }
+
+  function openList() {
+    if (disabled) return;
+    setOpen(true);
+    setActiveIndex(0);
+  }
+
+  function choose(option: OwnerOption) {
+    onChange(selectOwnerOption(value, option, defaultRole));
+    closeList();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        openList();
+        return;
+      }
+      const next = moveOwnerActiveIndex(
+        active,
+        event.key === 'ArrowDown' ? 1 : -1,
+        listOptions.length,
+      );
+      if (next >= 0) setActiveIndex(next);
+      return;
+    }
+    if (event.key === 'Enter') {
+      if (open && active >= 0 && listOptions[active]) {
+        event.preventDefault();
+        choose(listOptions[active]);
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (open) {
+        event.preventDefault();
+        closeList();
+      }
+      return;
+    }
+    if (event.key === 'Tab') closeList();
   }
 
   return (
     <>
       <Field label={ownerLabel} htmlFor={accountId} optional>
-        <div className="owner-control">
-          <select
-            id={accountId}
-            value={selectedId === null ? (showManual ? 'manual' : '') : String(selectedId)}
-            disabled={disabled}
-            onChange={(event) => handleAccountChange(event.target.value)}
-          >
-            <option value="">请选择账号，或选「手填其他人员」</option>
-            {options.map((account) => (
-              <option key={account.id} value={String(account.id)}>
-                {ownerOptionLabel(account, options)}
-              </option>
-            ))}
-            {selectedMissing && (
-              <option value={String(selectedId)}>
-                {value.owner || '未知账号'}
-              </option>
-            )}
-            <option value="manual">手填其他人员</option>
-          </select>
-          {showManual && (
+        <div className="owner-control" ref={rootRef}>
+          <div className="owner-input-wrap">
             <input
-              id={ownerId}
-              className="manual-owner"
+              id={accountId}
               type="text"
+              role="combobox"
+              aria-expanded={open}
+              aria-controls={listboxId}
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-activedescendant={
+                open && active >= 0 ? `${accountId}-opt-${active}` : undefined
+              }
+              autoComplete="off"
               maxLength={64}
-              placeholder="填写人名"
-              aria-label="手填负责人姓名"
-              value={value.owner}
+              placeholder="搜索账号或直接输入姓名"
+              value={open && query !== null ? query : selectedLabel}
               disabled={disabled}
-              onChange={(event) => onChange({ ...value, owner: event.target.value })}
-              onBlur={(event) => onChange({ ...value, owner: event.target.value.trim() })}
+              onFocus={openList}
+              onChange={(event) => {
+                setOpen(true);
+                setQuery(event.target.value);
+                setActiveIndex(0);
+              }}
+              onKeyDown={handleKeyDown}
+              onBlur={closeList}
             />
+            {hasValue && (
+              <button
+                type="button"
+                className="owner-clear"
+                aria-label="清空负责人"
+                disabled={disabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  onChange(clearOwner(defaultRole));
+                  closeList();
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <input id={ownerId} type="hidden" value={value.owner} readOnly />
+          {open && (
+            <ul
+              id={listboxId}
+              className="owner-listbox"
+              role="listbox"
+              aria-label={`${ownerLabel}候选`}
+            >
+              {listOptions.map((option, index) => (
+                <li
+                  key={option.kind === 'account' ? `a-${option.account.id}` : 'manual'}
+                  id={`${accountId}-opt-${index}`}
+                  role="option"
+                  aria-selected={index === active}
+                  className={`owner-option${index === active ? ' is-active' : ''}${
+                    option.kind === 'manual' ? ' is-manual' : ''
+                  }`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(option)}
+                >
+                  {option.label}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </Field>

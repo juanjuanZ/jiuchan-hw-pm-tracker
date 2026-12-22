@@ -599,6 +599,18 @@ describe('Heatmap day view', () => {
     expect(html).toContain('data-seq="3"');
     expect(html).toContain('class="nbadge nd-run"');
     expect(html).toContain('负责人 李四 · 测试');
+    const blankRole = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          selectedDay: '2026-12-18',
+          day: dayData({
+            due_items: [{ ...dueItem, owner_name: '李四', owner_role: '' }],
+          }),
+        }),
+      ),
+    );
+    expect(blankRole).toContain('负责人 李四 · —');
     expect(html).toContain('aria-label="当天方块 64px：2026-12-18 Fri，即将延期（7天内到期）、今天，工作量 浅蓝（1–2 个到期）"');
     const els = collect(HeatmapView(p));
     const row = els.find((el) => el.props?.className === 'drow');

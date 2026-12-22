@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, getHeatmapDay } from '../../api/client';
 import { todayShanghai } from '../../components/DateField';
+import { formatOwnerDisplay } from '../../ownerDisplay';
 import type {
   HeatmapDay,
   HeatmapDayBackfillItem,
@@ -584,11 +585,7 @@ function DayRow({
 }) {
   const status = row.status ?? (kind === 'back' ? '已完成' : null);
   const badge = NODE_CLASS[status ?? ''] ?? 'nd-na';
-  const owner = row.owner_name
-    ? row.owner_role
-      ? `${row.owner_name} · ${row.owner_role}`
-      : row.owner_name
-    : '—';
+  const owner = formatOwnerDisplay(row.owner_name, row.owner_role);
   const late = row.overdue > 0 ? <span className="dr-late">逾期 {row.overdue} 天</span> : null;
   const meta =
     kind === 'back' ? (

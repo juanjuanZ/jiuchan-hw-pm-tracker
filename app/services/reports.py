@@ -80,6 +80,15 @@ def export_rows(
     return [row for row, _, _ in entries]
 
 
+def _owner_cell(row: dict[str, Any]) -> str | None:
+    owner = row["owner"]
+    name = (owner or "").strip()
+    if not name or name == "—":
+        return owner
+    role = (row.get("owner_role") or "").strip() or "—"
+    return f"{name} · {role}"
+
+
 def _export_cells(row: dict[str, Any]) -> list[Any]:
     risk_note = row["risk_note"]
     return [
@@ -88,7 +97,7 @@ def _export_cells(row: dict[str, Any]) -> list[Any]:
         row["model"] if row["model"] and row["model"].strip() else "—",
         "终止" if row["status"] == "停止" else row["status"],
         "结项" if row["current_stage"] == "全部阶段完成" else row["current_stage"],
-        row["owner"],
+        _owner_cell(row),
         row["plan_finish_date"] if row["plan_finish_date"] is not None else "—",
         row["actual_finish_date"] if row["actual_finish_date"] is not None else "—",
         row["progress_pct"] if row["progress_pct"] is not None else "—",

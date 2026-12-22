@@ -270,12 +270,17 @@ describe('cell helpers', () => {
     expect(soon).toContain('class="lag-zero">0<');
   });
 
-  it('keeps owner body as name and moves 姓名 · 岗位 into title', () => {
+  it('shows owner as 姓名 · 岗位 and blank role as dash', () => {
     const html = renderToStaticMarkup(
       <ProjectRowView row={makeRow({ owner: '张三', owner_role: '结构' })} />,
     );
-    expect(html).toContain('<td title="张三 · 结构">张三</td>');
-    expect(html).not.toContain('>张三 · 结构<');
+    expect(html).toContain('<td title="张三 · 结构">张三 · 结构</td>');
+    expect(html).not.toContain('<td title="张三 · 结构">张三</td>');
+
+    const blankRole = renderToStaticMarkup(
+      <ProjectRowView row={makeRow({ owner: '张三', owner_role: '' })} />,
+    );
+    expect(blankRole).toContain('<td title="张三 · —">张三 · —</td>');
 
     const empty = renderToStaticMarkup(
       <ProjectRowView row={makeRow({ owner: '', owner_role: '结构' })} />,

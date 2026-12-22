@@ -1158,6 +1158,24 @@ describe('NodeTable', () => {
     expect(html).toContain('>编辑</button>');
     expect(html).toContain('class="node-table-wrap"');
     expect(html).toContain('node-row is-clickable');
+    expect(html).toContain('<td class="n-owner-cell">张三 · 产品经理</td>');
+  });
+
+  it('shows blank node owner role as dash in the owner column', () => {
+    const html = renderToStaticMarkup(
+      <NodeTable
+        {...tableProps({
+          groups: groupNodesByPhase([node(4, 'EVT', '张三')]),
+        })}
+      />,
+    );
+    expect(html).toContain('n-owner-cell');
+    const blank = node(4, 'EVT', '张三');
+    blank.owner_role = '';
+    const htmlBlank = renderToStaticMarkup(
+      <NodeTable {...tableProps({ groups: groupNodesByPhase([blank]) })} />,
+    );
+    expect(htmlBlank).toContain('<td class="n-owner-cell">张三 · —</td>');
   });
 
   it('opens the edit dialog on row click or 编辑 click without bubbling', () => {
@@ -1503,9 +1521,11 @@ describe('member node editing UI', () => {
       ],
     });
     expect(html).toContain('n-edit-owner-account');
-    expect(html).toContain('<option value="2">爱丽丝</option>');
-    expect(html).not.toContain('爱丽丝 · 产品经理');
-    expect(html).toContain('手填其他人员');
+    expect(html).toMatch(/id="n-edit-owner-account"[^>]*role="combobox"/);
+    expect(html).toContain('value="张三"');
+    expect(html).not.toContain('张三 · 产品经理');
+    expect(html).not.toContain('手填其他人员');
+    expect(html).toContain('aria-label="清空负责人"');
   });
 
   it('NodeTable disables edit for nodes not owned by the member', () => {

@@ -1,3 +1,76 @@
-.owner-control .manual-owner {
-  margin-top: 6px;
+.owner-control {
+  position: relative;
+  min-width: 0;
+}
+
+.owner-input-wrap {
+  position: relative;
+}
+
+.owner-input-wrap input[role='combobox'] {
+  padding-right: 32px;
+}
+
+.owner-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--r-tag, 6px);
+  background: transparent;
+  color: var(--ink3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+}
+
+.owner-clear:hover:not(:disabled) {
+  background: var(--line2);
+  color: var(--ink2);
+}
+
+.owner-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.owner-listbox {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow: auto;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop-sm, 12px);
+  box-shadow: var(--shadow-pop);
+}
+
+.owner-option {
+  padding: 7px 10px;
+  border-radius: var(--r-tag, 6px);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.owner-option.is-active,
+.owner-option:hover {
+  background: var(--brand-soft);
+  color: var(--brand2);
+}
+
+.owner-option.is-manual {
+  color: var(--ink2);
 }

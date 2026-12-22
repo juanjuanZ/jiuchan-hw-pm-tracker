@@ -1,5 +1,6 @@
 import type { AdvanceDays, ReminderItem } from '../api/types';
 import { formatLogTime } from './ProjectDetailPage';
+import { formatOwnerDisplay } from '../ownerDisplay';
 
 export const REMINDER_PAGE_SIZE = 50;
 export const UNREAD_POLL_MS = 60_000;
@@ -53,10 +54,7 @@ export function reminderStageText(item: Pick<ReminderItem, 'phase' | 'owner_role
 export function reminderOwnerText(
   item: Pick<ReminderItem, 'owner_name' | 'owner_role'>,
 ): string {
-  const name = item.owner_name.trim();
-  if (!name) return '未指派';
-  const role = item.owner_role.trim();
-  return role ? `${name} · ${role}` : name;
+  return formatOwnerDisplay(item.owner_name, item.owner_role, '未指派');
 }
 
 export function formatReminderTime(raw: string | null | undefined): string {

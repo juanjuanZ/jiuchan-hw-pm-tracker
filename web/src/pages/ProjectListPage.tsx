@@ -11,6 +11,7 @@ import type {
 } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import Toast, { TOAST_MS } from '../components/Toast';
+import { formatOwnerDisplay } from '../ownerDisplay';
 import StarIcon from '../components/StarIcon';
 import './ProjectListPage.css';
 
@@ -358,14 +359,8 @@ export function ProjectRowView({
           {stageLabel(displayValue(row.current_stage))}
         </span>
       </td>
-      <td
-        title={
-          row.owner && row.owner.trim() !== '' && row.owner !== '—'
-            ? titleOf(`${row.owner} · ${row.owner_role || '产品经理'}`)
-            : titleOf(row.owner)
-        }
-      >
-        {displayValue(row.owner)}
+      <td title={titleOf(formatOwnerDisplay(row.owner, row.owner_role))}>
+        {formatOwnerDisplay(row.owner, row.owner_role)}
       </td>
       <td title={titleOf(row.plan_finish_date)}>
         <DateCell value={row.plan_finish_date} flag={planFlag} />
