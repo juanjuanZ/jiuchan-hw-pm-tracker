@@ -106,7 +106,7 @@ def test_list_row_fields_and_metrics(ready_client, seed_project):
     assert row["risk_note"] == "等待物料"
     assert row["next_follow_up"] == "2026-12-20"
     assert row["current_stage"] == "EVT"
-    assert row["progress_pct"] == 7
+    assert row["progress_pct"] == 10
     assert row["lagging_nodes"] == 1
     assert row["phase_progress"] == {
         "立项": {"completed": 2, "applicable": 2},
@@ -1056,3 +1056,44 @@ def test_patch_node_progress_stopped_rejected_completed_allowed(
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["node_progress"] == 50
+
+
+def test_progress_pct_independent_of_project_status(ready_client, seed_project):
+    done_id = seed_project(
+        project_no="STA-1",
+        model="M-1",
+        status="已完成",
+        nodes={
+            1: {"status": "已完成"},
+            2: {"status": "已完成"},
+            3: {"status": "已完成"},
+            4: {"status": "进行中", "node_progress": 50},
+        },
+    )
+    stopped_id = seed_project(
+        project_no="STA-2",
+        model="M-1",
+        status="停止",
+        nodes={
+            1: {"status": "已完成"},
+            2: {"status": "已完成"},
+            3: {"status": "已完成"},
+        },
+    )
+    open_id = seed_project(
+        project_no="STA-3", model="M-1", status="进行中", node_status="已完成"
+    )
+
+    done = ready_client.get(f"/api/projects/{done_id}").json()["project"]
+    assert done["status"] == "已完成"
+    # 立项 100%、EVT 50/17、DVT 0 → (10×100+50×50/17)/100 = 11.47 → 11 < 100
+    assert done["progress_pct"] == 11
+
+    stopped = ready_client.get(f"/api/projects/{stopped_id}").json()["project"]
+    assert stopped["status"] == "停止"
+    # 立项 100%、EVT/DVT 0 → 10
+    assert stopped["progress_pct"] == 10
+
+    open_project = ready_client.get(f"/api/projects/{open_id}").json()["project"]
+    assert open_project["progress_pct"] == 100
+    assert open_project["status"] == "进行中"

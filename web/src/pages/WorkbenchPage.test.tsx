@@ -617,6 +617,11 @@ describe('WorkbenchPage view', () => {
     );
     expect(card).toContain('aria-pressed="true"');
     expect(card).toContain('置顶');
+    const noProgress = renderToStaticMarkup(
+      <ProjectCardView project={{ ...followed[0], progress_pct: null }} today={TODAY} />,
+    );
+    expect(noProgress).toContain('<span class="pct">—</span>');
+    expect(noProgress).toContain('width:0%');
   });
 
   it('has no customization, sort or card-library entries', () => {

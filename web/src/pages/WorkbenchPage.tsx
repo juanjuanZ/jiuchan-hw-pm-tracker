@@ -650,7 +650,7 @@ export function ProjectCardView({
   onUnfollow = noop,
 }: ProjectCardViewProps) {
   const due = dueHint(project, today);
-  const progress = project.progress_pct ?? 0;
+  const progress = project.progress_pct;
   return (
     <article
       className={`proj-card${hidden ? ' is-hidden' : ''}`}
@@ -722,9 +722,9 @@ export function ProjectCardView({
       </div>
       <div className="pc-progress">
         <div className="bar">
-          <i style={{ width: `${progress}%` }} />
+          <i style={{ width: `${progress ?? 0}%` }} />
         </div>
-        <span className="pct">{progress}%</span>
+        <span className="pct">{progress === null ? '—' : `${progress}%`}</span>
       </div>
       <div className={['pc-due', due.cls].filter(Boolean).join(' ')}>{due.text}</div>
     </article>

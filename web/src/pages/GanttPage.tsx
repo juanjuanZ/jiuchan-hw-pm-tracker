@@ -43,7 +43,6 @@ import {
   gtView,
   initialGanttUi,
   loadGanttUi,
-  isRunStatus,
   nextUnfinishedNode,
   nodeBarClass,
   nodeIdentity,
@@ -172,8 +171,8 @@ export function GanttBar({
       if (fillPct == null) fillPct = 100;
     }
     const fillPx = fillPct != null ? Math.round((innerW * fillPct) / 100) : 0;
-    const pctTxt = pct != null ? `${pct}%` : '';
-    const pctTextW = pct != null ? pctW(pctTxt) : 0;
+    const pctTxt = pct != null ? `${pct}%` : '—';
+    const pctTextW = pctW(pctTxt);
     const pctInside = pct != null && pct > 0 && fillPx >= startX + pctTextW + 6;
     let pctOut = false;
     let pctHtml: ReactNode = null;
@@ -195,6 +194,13 @@ export function GanttBar({
           </span>
         );
       }
+    } else {
+      pctOut = true;
+      pctHtml = (
+        <span className="gt-pct is-out" style={{ left: 'calc(100% + 8px)' }}>
+          {pctTxt}
+        </span>
+      );
     }
     const isAlert = cls.includes('is-alert');
     const isSoon = cls.includes('is-soon');
@@ -252,7 +258,8 @@ export function GanttBar({
       </button>
     );
   }
-  const mPct = progress != null ? clampPct(progress) : 0;
+  const isProject = cls.includes('gt-pbar');
+  const mPct = progress != null ? clampPct(progress) : null;
   const markLabel =
     cls.includes('is-late') || cls.includes('is-alert')
       ? '已延期'
@@ -260,11 +267,15 @@ export function GanttBar({
         ? '快延期'
         : cls.includes('is-done')
           ? '100%'
-          : cls.includes('is-run')
-            ? mPct > 0
+          : isProject
+            ? mPct != null
               ? `${mPct}%`
-              : ''
-            : '';
+              : '—'
+            : cls.includes('is-run')
+              ? mPct != null && mPct > 0
+                ? `${mPct}%`
+                : ''
+              : '';
   const markLeft = gw !== undefined && placement.left + 16 > gw - 84;
   return (
     <button
@@ -508,7 +519,7 @@ export function GanttRows({
       p.planEnd,
       p.planEnd,
       V,
-      pDone ? 100 : isRunStatus(p.status) ? (p.progressPct ?? 0) : null,
+      pDone ? 100 : p.progressPct,
     );
     const pDoneOut = pDone && !!p.planEnd && !pPlacement;
     rows.push(
@@ -594,7 +605,7 @@ export function GanttRows({
               cls={pcls}
               selected={pSelected}
               lagDays={p.lag}
-              progress={pDone ? 100 : isRunStatus(p.status) ? p.progressPct : null}
+              progress={pDone ? 100 : p.progressPct}
               gw={V.gw}
               onOpen={() => onSelectProject(p.id)}
             />

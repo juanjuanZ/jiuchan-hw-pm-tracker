@@ -126,12 +126,15 @@ export function HomeKpis({
         </div>
       </div>
       <div className="kpi">
-        <div className="kpi-k">整体完成率</div>
+        <div className="kpi-k">
+          节点平均进度
+          <span className="kpi-s">按节点进度%平均</span>
+        </div>
         <div className="kpi-v" id="kpi-rate">
           {k ? homeKpiRate(k.completion_rate) : '—'}
         </div>
         <div className="kpi-s" id="kpi-rate-s">
-          {k ? `已完成项目 ${k.done_projects}／在跑 ${k.running_projects}` : ''}
+          {k ? `项目完成 ${k.done_projects}/${k.total_projects}` : ''}
         </div>
       </div>
     </div>

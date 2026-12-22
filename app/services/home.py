@@ -43,8 +43,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
     running = [p for p in projects if metrics.is_running(p.status)]
 
     done_projects = sum(1 for p in projects if p.status == "已完成")
-    done_nodes = 0
-    applicable_nodes = 0
+    node_pcts: list[int | None] = []
     lagging_projects = 0
     focus_overdue = 0
     overdue_nodes = 0
@@ -61,10 +60,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
         open_dated: list[ProjectNode] = []
 
         for node in nodes:
-            if node.status == "已完成":
-                done_nodes += 1
-            if node.status != "不适用":
-                applicable_nodes += 1
+            node_pcts.append(metrics.node_progress_pct(node))
             if _is_overdue(node, today):
                 has_over = True
                 overdue_nodes += 1
@@ -144,12 +140,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
         )
     )
 
-    # 与 metrics.progress_pct 同一 half-up 口径。
-    completion_rate = (
-        (done_nodes * 200 + applicable_nodes) // (2 * applicable_nodes)
-        if applicable_nodes
-        else None
-    )
+    completion_rate = metrics.average_pct(node_pcts)
     focus_projects = sum(1 for item in project_items if item["risk"])
     overdue_history, history_complete_since = overdue_service.overview_history(db, today)
 
@@ -165,6 +156,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
             "focus_overdue": focus_overdue,
             "completion_rate": completion_rate,
             "done_projects": done_projects,
+            "total_projects": len(projects),
         },
         "calendar": calendar,
         "week_due": week_due,

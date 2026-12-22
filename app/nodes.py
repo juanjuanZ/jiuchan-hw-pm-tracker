@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 PROJECT_STATUSES = ("进行中", "后续工作", "暂停中", "已完成", "停止")
 NODE_STATUSES = ("未开始", "进行中", "已完成", "不适用")
+NODE_STATUS_DONE = "已完成"
+NODE_STATUS_NA = "不适用"
 NODE_COUNT = 28
 NODE_ROLES: tuple[str, ...] = (
     "产品经理",

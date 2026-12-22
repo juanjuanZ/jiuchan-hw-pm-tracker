@@ -121,6 +121,7 @@ const fullKpis: HomeKpisData = {
   focus_overdue: 2,
   completion_rate: 67,
   done_projects: 3,
+  total_projects: 7,
 };
 
 describe('home helpers', () => {
@@ -158,8 +159,12 @@ describe('HomeKpis', () => {
     expect(html).toContain('另有已逾期 <span class="k-danger">2</span> 个');
     expect(html).toContain('id="kpi-focus">3<');
     expect(html).toContain('其中滞后 1・有超期 2');
+    expect(html).toContain('节点平均进度');
+    expect(html).toContain('按节点进度%平均');
     expect(html).toContain('id="kpi-rate">67%<');
-    expect(html).toContain('已完成项目 3／在跑 5');
+    expect(html).toContain('项目完成 3/7');
+    expect(html).not.toContain('整体完成率');
+    expect(html).not.toContain('已完成项目');
 
     const zero = renderToStaticMarkup(
       createElement(HomeKpis, {
