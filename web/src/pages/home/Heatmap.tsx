@@ -29,7 +29,7 @@ export type CellState = {
   i: boolean;
   s: boolean;
   d: boolean;
-  histCount?: number;
+  histCount?: number | null;
 };
 
 export type OverdueHistory = Record<
@@ -118,13 +118,13 @@ export function cellState(
   return { c, t, i, s, d };
 }
 
-export function stateText(v: CellState, historyCount = v.histCount ?? 0): string {
+export function stateText(v: CellState, historyCount = v.histCount): string {
   const arr: string[] = [];
   if (v.i) {
     arr.push(
-      historyCount > 0
+      typeof historyCount === 'number' && historyCount > 0
         ? `已延期（冰冻，历史保留）· ${historyCount} 条逾期记录`
-        : '已延期（冰冻，历史保留）',
+        : '已延期（冰冻，历史保留）· 有逾期历史（历史保留）',
     );
   }
   if (v.s) arr.push('即将延期（7天内到期）');
@@ -135,7 +135,7 @@ export function stateText(v: CellState, historyCount = v.histCount ?? 0): string
 export function cellLabel(
   iso: string,
   v: CellState,
-  historyCount = v.histCount ?? 0,
+  historyCount = v.histCount,
 ): string {
   const parts = [iso, v.c ? `${v.c} 个到期节点` : '无到期节点'];
   const st = stateText(v, historyCount);
@@ -230,7 +230,7 @@ export function dayTitle(iso: string): string {
 export function bigTileLabel(
   iso: string,
   v: CellState,
-  historyCount = v.histCount ?? 0,
+  historyCount = v.histCount,
 ): string {
   const st = stateText(v, historyCount);
   return `当天方块 64px：${iso} ${WD[dowOf(iso)]}${st ? `，${st}` : ''}，工作量 ${TIERS[v.t]}（${TIERDESC[v.t]}）`;
@@ -797,15 +797,13 @@ export function HeatmapView({
         ? '在跑 0 个项目'
         : `在跑 ${runningProjects} 个项目 · 节点计划完成日`;
   const dayHistoryCount = day ? day.overdue_items.length + day.backfilled_items.length : 0;
-  const historyCountFor = (iso: string) => {
-    if (day && iso === selectedDay) return dayHistoryCount;
+  const historyCountFor = (iso: string): number | null => {
+    if (day?.mode === 'history' && iso === selectedDay) return dayHistoryCount;
     const known = historyCounts[iso];
     if (known != null) return known;
     const hist = overdueHistory[iso];
     if (hist?.count != null) return hist.count;
-    // shortcut: overview lacks per-day history counts; non-loaded days fall back to source flags/calendar until overview returns counts
-    const sourceCount = (hist?.snapshot ? 1 : 0) + (hist?.backfilled ? 1 : 0);
-    return sourceCount > 0 ? sourceCount : (calendar[iso]?.overdue ?? 0);
+    return null;
   };
   const stateFor = (iso: string) => {
     const st = cellState(iso, calendar, overdueHistory, T, empty);
@@ -814,8 +812,9 @@ export function HeatmapView({
         ? { ...st, i: true, s: false, histCount: dayHistoryCount }
         : { ...st, i: false };
     }
+    if (!st.i) return st;
     const n = historyCountFor(iso);
-    return st.i && n > 0 ? { ...st, histCount: n } : st;
+    return n != null && n > 0 ? { ...st, histCount: n } : { ...st, histCount: null };
   };
 
   let grid: ReactNode;

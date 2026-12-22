@@ -17,6 +17,7 @@ import Heatmap, {
   rangeLabel,
   reduceHeatmapUi,
   shiftAnchor,
+  stateText,
   tierOf,
   viewHint,
   yearInfo,
@@ -800,6 +801,7 @@ describe('Heatmap day view', () => {
       '当天方块 64px：2026-12-15 Tue，已延期（冰冻，历史保留）· 3 条逾期记录，工作量 浅灰（无到期）';
     expect(dayHtml).toContain(`aria-label="${dayLabel}"`);
     expect(dayHtml).toContain(`title="${dayLabel}"`);
+    expect(dayHtml).toContain('已延期（冰冻，历史保留）· 3 条逾期记录');
     const overviewOnly = renderToStaticMarkup(
       createElement(
         HeatmapView,
@@ -810,10 +812,98 @@ describe('Heatmap day view', () => {
         }),
       ),
     );
-    const fallback =
-      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 1 条逾期记录，工作量 浅灰（无到期）';
-    expect(overviewOnly).toContain(`aria-label="${fallback}"`);
-    expect(overviewOnly).toContain(`title="${fallback}"`);
+    const unknown =
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 有逾期历史（历史保留），工作量 浅灰（无到期）';
+    expect(overviewOnly).toContain(`aria-label="${unknown}"`);
+    expect(overviewOnly).toContain(`title="${unknown}"`);
+    expect(overviewOnly).not.toMatch(/\d+ 条逾期记录/);
+    expect(overviewOnly).not.toContain('条逾期记录');
+  });
+
+  it('omits history counts until a day is loaded and shows exact counts for loaded days', () => {
+    const noNumber =
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 有逾期历史（历史保留），工作量 浅灰（无到期）';
+    const calOverdue = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          calendar: { '2026-12-10': { count: 0, overdue: 4, items: [] } },
+        }),
+      ),
+    );
+    expect(calOverdue).toContain(`aria-label="${noNumber}"`);
+    expect(calOverdue).not.toMatch(/\d+ 条逾期记录/);
+
+    const selectedLoading = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          selectedDay: '2026-12-10',
+          overdueHistory: { '2026-12-10': { snapshot: true, backfilled: true } },
+        }),
+      ),
+    );
+    expect(selectedLoading).toContain(`aria-label="${noNumber}"`);
+    expect(selectedLoading).not.toMatch(/\d+ 条逾期记录/);
+
+    const cached = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          overdueHistory: { '2026-12-10': { snapshot: true, backfilled: false } },
+          historyCounts: { '2026-12-10': 4 },
+        }),
+      ),
+    );
+    expect(cached).toContain(
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 4 条逾期记录，工作量 浅灰（无到期）',
+    );
+
+    const loadedFour = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          selectedDay: '2026-12-10',
+          overdueHistory: { '2026-12-10': { snapshot: true, backfilled: false } },
+          day: dayData({
+            date: '2026-12-10',
+            mode: 'history',
+            snapshot_state: 'ok',
+            overdue_items: [
+              overdueItem,
+              { ...overdueItem, project_id: 14 },
+              { ...overdueItem, project_id: 15 },
+            ],
+            backfilled_items: [{ ...backItem, project_id: 16 }],
+          }),
+        }),
+      ),
+    );
+    expect(loadedFour).toContain(
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 4 条逾期记录，工作量 浅灰（无到期）',
+    );
+    expect(loadedFour).toContain('class="chip br">已延期（冰冻，历史保留）· 4 条逾期记录');
+  });
+
+  it('formats unknown history counts without digits', () => {
+    const frozen = { c: 0, t: 0 as const, i: true, s: false, d: false };
+    expect(stateText(frozen)).toBe('已延期（冰冻，历史保留）· 有逾期历史（历史保留）');
+    expect(stateText(frozen, null)).toBe('已延期（冰冻，历史保留）· 有逾期历史（历史保留）');
+    expect(stateText(frozen, 0)).toBe('已延期（冰冻，历史保留）· 有逾期历史（历史保留）');
+    expect(stateText(frozen, 2)).toBe('已延期（冰冻，历史保留）· 2 条逾期记录');
+    expect(cellLabel('2026-12-10', frozen)).toBe(
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 有逾期历史（历史保留），工作量 浅灰（无到期）',
+    );
+    expect(bigTileLabel('2026-12-10', frozen)).not.toMatch(/\d+ 条逾期记录/);
+    expect(cellLabel('2026-12-10', { ...frozen, histCount: 4 })).toContain('· 4 条逾期记录');
   });
 
   it('renders the full live overdue list for today with nullable fields dashed', () => {
