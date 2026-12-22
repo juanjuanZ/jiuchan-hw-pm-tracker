@@ -99,6 +99,7 @@ class ProjectNode(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     node_progress: Mapped[int | None] = mapped_column(Integer, nullable=True)
     owner_account_id: Mapped[int | None] = mapped_column(

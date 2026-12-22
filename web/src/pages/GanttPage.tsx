@@ -41,11 +41,13 @@ import {
   gtNodeDueSoon,
   gtNodeOverdue,
   gtPlacement,
+  gtRange,
   ganttUiReducer,
   ganttViewForWidth,
   gtStats,
   gtView,
   initialGanttUi,
+  isIsoDate,
   loadGanttUi,
   nextUnfinishedNode,
   nodeBarClass,
@@ -289,6 +291,109 @@ export function GanttBar({
         <span className={`gt-nlabel${markLeft ? ' is-left' : ''}`}>{markLabel}</span>
       )}
     </button>
+  );
+}
+
+export function GanttDoneNode({
+  node,
+  code,
+  V,
+  selected = false,
+  onOpen,
+}: {
+  node: GanttNode;
+  code: string;
+  V: GanttView;
+  selected?: boolean;
+  onOpen?: () => void;
+}) {
+  const as = node.actualStart;
+  const ad = node.actual;
+  const actR =
+    as && ad && isIsoDate(as) && isIsoDate(ad) && as <= ad ? gtRange(as, ad, V) : null;
+  const planR = node.pstart && node.plan ? gtRange(node.pstart, node.plan, V) : null;
+  const dayX =
+    ad && !as && isIsoDate(ad) && ad >= V.clipStart && ad <= V.clipEnd
+      ? (dayNum(ad) - dayNum(V.start)) * V.px + V.px / 2
+      : null;
+  if (!actR && dayX === null && !planR) {
+    const fallback = gtPlacement(node.pstart, node.plan, node.plan, V);
+    if (fallback) {
+      return (
+        <GanttBar
+          placement={fallback}
+          cls="gt-nbar is-done"
+          selected={selected}
+          progress={100}
+          gw={V.gw}
+          onOpen={onOpen}
+        />
+      );
+    }
+    return (
+      <span className="gt-doneout" data-code={code}>
+        已完成
+      </span>
+    );
+  }
+  const rightEdge = Math.max(
+    actR ? actR.left + actR.width : 0,
+    planR ? planR.left + planR.width : 0,
+    dayX !== null ? dayX + 8 : 0,
+  );
+  const labLeft = rightEdge > V.gw - 84;
+  const lab = (
+    <span className={`gt-nlabel gt-done-lab${labLeft ? ' is-left' : ''}`}>100%</span>
+  );
+  const handleClick = (event: { stopPropagation: () => void }) => {
+    event.stopPropagation();
+    onOpen?.();
+  };
+  const solo = !actR && dayX === null;
+  return (
+    <>
+      {planR && (
+        <button
+          type="button"
+          className={`gt-bar gt-jump gt-planbar${solo ? ' is-solo' : ''}${selected ? ' is-sel' : ''}`}
+          aria-pressed={selected || undefined}
+          data-code={code}
+          style={{ left: planR.left, width: planR.width }}
+          aria-label={`计划条 ${node.pstart} 至 ${node.plan}`}
+          onClick={handleClick}
+        >
+          {solo && lab}
+        </button>
+      )}
+      {actR ? (
+        <button
+          type="button"
+          className={`gt-bar gt-jump gt-actbar${selected ? ' is-sel' : ''}`}
+          aria-pressed={selected || undefined}
+          data-code={code}
+          data-act="1"
+          style={{ left: actR.left, width: actR.width }}
+          aria-label={`实际条 ${as} 至 ${ad}`}
+          onClick={handleClick}
+        >
+          {lab}
+        </button>
+      ) : dayX !== null ? (
+        <button
+          type="button"
+          className={`gt-actmark gt-jump${selected ? ' is-sel' : ''}`}
+          aria-pressed={selected || undefined}
+          data-code={code}
+          data-actday={ad}
+          style={{ left: dayX - 8 }}
+          aria-label={`单日完成标记 ${ad}`}
+          onClick={handleClick}
+        >
+          <i />
+          {lab}
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -650,7 +755,6 @@ export function GanttRows({
               ? null
               : (n.nodeProgress ?? 0);
         const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V);
-        const nDoneOut = n.status === '已完成' && !nPlacement;
         const nodeOwner = ownerDisplay(n.owner, n.ownerRole);
         const nSelected =
           selection?.kind === 'node' &&
@@ -705,10 +809,14 @@ export function GanttRows({
               )}
             </div>
             <div className="gt-r">
-              {nDoneOut ? (
-                <span className="gt-doneout" data-code={p.code}>
-                  已完成
-                </span>
+              {n.status === '已完成' ? (
+                <GanttDoneNode
+                  node={n}
+                  code={p.code}
+                  V={V}
+                  selected={nSelected}
+                  onOpen={() => onSelectNode(p.id, n.seq)}
+                />
               ) : (
                 <GanttBar
                   placement={nPlacement}
@@ -761,6 +869,7 @@ function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
     status: node.status,
     plan_start_date: node.pstart || null,
     plan_date: node.plan || null,
+    actual_start_date: node.actualStart || null,
     actual_date: node.actual || null,
     node_progress: node.nodeProgress,
   };
@@ -870,6 +979,10 @@ export function GanttQuickPanel({
             <div>
               <dt>计划完成日</dt>
               <dd>{node.plan || '—'}</dd>
+            </div>
+            <div>
+              <dt>实际开始日</dt>
+              <dd>{node.actualStart || '—'}</dd>
             </div>
             <div>
               <dt>实际完成日</dt>
@@ -1355,6 +1468,24 @@ export function GanttBoard({
           <li>
             <i className="gt-lg-d is-idle" aria-hidden="true" />
             未开始
+          </li>
+          <li>
+            <i className="gt-lg-d is-act" aria-hidden="true" />
+            实际条
+          </li>
+          <li>
+            <i className="gt-lg-d is-plan" aria-hidden="true" />
+            计划条
+          </li>
+          <li>
+            <i className="gt-lg-d is-actmark" aria-hidden="true" />
+            单日完成标记
+          </li>
+          <li>
+            <i className="gt-lg-d is-doneout" aria-hidden="true">
+              已完成
+            </i>
+            左缘已完成标签
           </li>
         </ul>
       </div>

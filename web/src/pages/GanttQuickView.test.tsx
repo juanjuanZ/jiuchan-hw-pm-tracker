@@ -69,6 +69,7 @@ function projectNode(overrides: Partial<ProjectNode> = {}): ProjectNode {
     status: '进行中',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-22',
+    actual_start_date: null,
     actual_date: null,
     node_progress: 35,
     ...overrides,
@@ -91,6 +92,7 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       status: '进行中' as const,
       plan: '2026-12-22',
       actual: '',
+      actualStart: '',
       pstart: '2026-12-01',
       nodeProgress: 35,
     };
@@ -102,6 +104,7 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       node_progress: '35',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-22',
+      actual_start_date: '',
       actual_date: '',
     });
   });
@@ -118,11 +121,13 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
         status: '进行中',
         plan: '2026-12-22',
         actual: '',
+        actualStart: '',
         pstart: '2026-12-01',
         nodeProgress: 35,
       }),
       status: '已完成' as const,
       node_progress: '100',
+      actual_start_date: '',
       actual_date: '2026-12-18',
     };
     const updatedRow = projectRow({ progress_pct: 60, lagging_nodes: 0, current_stage: 'DVT' });
@@ -146,12 +151,14 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       node_progress: 100,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-22',
+      actual_start_date: null,
       actual_date: '2026-12-18',
     });
     expect(mockedGetProject).toHaveBeenCalledWith(1);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const before = toGanttProject(projectRow(), [projectNode()]);
+    expect(toGanttProject(projectRow(), [projectNode({ actual_start_date: '2026-12-03' })]).nodes[0].actualStart).toBe('2026-12-03');
     const projects = applySavedGanttProject([before], result.project);
     expect(projects[0].lag).toBe(0);
     expect(projects[0].progressPct).toBe(60);
@@ -182,7 +189,8 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
     expect(rowsHtml).toContain('2026-12-18');
     expect(rowsHtml).toContain('已完成');
     expect(rowsHtml).toContain('gt-nrow is-sel');
-    expect(rowsHtml).toContain('gt-nbar is-done is-sel');
+    expect(rowsHtml).toContain('gt-planbar is-sel');
+    expect(rowsHtml).toContain('gt-actmark gt-jump is-sel');
 
     const panelTree = GanttQuickPanel({
       projects,
@@ -217,7 +225,7 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
     const dds = els
       .filter((e) => (e as { type?: unknown }).type === 'dd')
       .map((e) => textOf(e));
-    expect(dds).toEqual(['已完成', '赵工 · 测试工程师', '100%', '2026-12-01', '2026-12-22', '2026-12-18']);
+    expect(dds).toEqual(['已完成', '赵工 · 测试工程师', '100%', '2026-12-01', '2026-12-22', '—', '2026-12-18']);
     const panelHtml = renderToStaticMarkup(panelTree);
     expect(panelHtml).toContain('示例项目');
   });
@@ -267,6 +275,7 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       node_progress: '35',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-22',
+      actual_start_date: '',
       actual_date: '',
     });
     expect(result).toEqual({

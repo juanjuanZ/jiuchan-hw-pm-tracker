@@ -63,6 +63,7 @@ function node(overrides: Partial<ProjectNode> = {}): ProjectNode {
     status: '进行中',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
+    actual_start_date: null,
     actual_date: null,
     node_progress: 40,
     ...overrides,
@@ -192,6 +193,36 @@ describe('node inline helpers', () => {
       ),
     ).toBe(true);
   });
+
+  it('portals inline DateBox panel to document.body', () => {
+    const g = globalThis as unknown as { document?: { body: { nodeType: number } } };
+    const prev = g.document;
+    const body = { nodeType: 1 };
+    g.document = { body };
+    const hasPortal = (node: TestElement) => {
+      const raw = node.props.children as unknown;
+      const list = (Array.isArray(raw) ? raw : [raw]) as { containerInfo?: unknown }[];
+      return list.some((child) => child?.containerInfo === body);
+    };
+    try {
+      const inline = createHookHarness(DateBox, {
+        id: 'd-inline',
+        value: '2026-12-01',
+        inline: true,
+        onCommit: vi.fn(),
+      });
+      expect(hasPortal(inline.tree())).toBe(true);
+      const normal = createHookHarness(DateBox, {
+        id: 'd-normal',
+        value: '2026-12-01',
+        onCommit: vi.fn(),
+      });
+      expect(hasPortal(normal.tree())).toBe(false);
+    } finally {
+      if (prev === undefined) delete g.document;
+      else g.document = prev;
+    }
+  });
 });
 
 describe('ProjectNodeTable layout and permissions', () => {
@@ -210,7 +241,7 @@ describe('ProjectNodeTable layout and permissions', () => {
         onEdit={onEdit}
       />,
     );
-    const headers = ['序号', '节点名称', '节点负责人', '状态', '节点进度%', '计划开始日', '计划完成日', '实际完成日', '操作'];
+    const headers = ['序号', '节点名称', '节点负责人', '状态', '节点进度%', '计划开始日', '计划完成日', '实际开始日期', '实际完成日', '操作'];
     let last = -1;
     for (const label of headers) {
       const index = html.indexOf(`>${label}</div>`);
@@ -247,7 +278,7 @@ describe('ProjectNodeTable layout and permissions', () => {
     expect(ownHtml).not.toContain('node-edit-btn');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-owner"');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-role"');
-    for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualEnd']) {
+    for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualStart', 'actualEnd']) {
       expect(ownHtml).toContain(`class="nv edit" id="nf-p7-n1-${field}"`);
     }
 

@@ -139,6 +139,7 @@ export type ProjectNode = {
   status: NodeStatus;
   plan_start_date: string | null;
   plan_date: string | null;
+  actual_start_date: string | null;
   actual_date: string | null;
   node_progress?: number | null;
 };
@@ -198,6 +199,7 @@ export type NodePatch = {
   node_progress?: number | null;
   plan_start_date?: string | null;
   plan_date?: string | null;
+  actual_start_date?: string | null;
   actual_date?: string | null;
 };
 

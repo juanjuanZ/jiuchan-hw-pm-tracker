@@ -50,6 +50,7 @@ def test_operation_logs_merge_order_mapping_and_detail_status_logs_kept(
                 ("岗位", "owner_role"),
                 ("节点进度%", "node_progress"),
                 ("计划开始日", "plan_start_date"),
+                ("实际开始日", "actual_start_date"),
                 ("实际完成日", "actual_date"),
             )
             for idx in [0]
@@ -79,12 +80,12 @@ def test_operation_logs_merge_order_mapping_and_detail_status_logs_kept(
     resp = ready_client.get(f"/api/projects/{project_id}/operation-logs")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total"] == 9
+    assert body["total"] == 10
     assert body["limit"] == 50
     assert body["offset"] == 0
     assert body["has_more"] is False
     items = body["items"]
-    assert len(items) == 9
+    assert len(items) == 10
 
     assert items[0] == {
         "id": f"node-{first_id}",
@@ -125,7 +126,7 @@ def test_operation_logs_merge_order_mapping_and_detail_status_logs_kept(
     node_items = [item for item in items if item["kind"] == "node_field"]
     assert {item["field"]: item["field_key"] for item in node_items} == mapping
     assert all(item["source"] == "导入" for item in node_items[1:])
-    assert len(node_log_ids) == 6
+    assert len(node_log_ids) == 7
 
     detail = ready_client.get(f"/api/projects/{project_id}")
     assert detail.status_code == 200

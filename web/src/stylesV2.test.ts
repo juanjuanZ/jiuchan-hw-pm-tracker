@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const css = readFileSync(new URL('./styles-v2.css', import.meta.url), 'utf8');
 const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const detailCss = readFileSync(new URL('./pages/ProjectDetailPage.css', import.meta.url), 'utf8');
+const ganttCss = readFileSync(new URL('./pages/GanttPage.css', import.meta.url), 'utf8');
 const ownerCss = readFileSync(new URL('./components/OwnerPicker.css', import.meta.url), 'utf8');
 const workbenchCss = readFileSync(new URL('./pages/WorkbenchPage.css', import.meta.url), 'utf8');
 
@@ -33,11 +34,23 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('lays out the v0.17.3 detail grid, node row and popovers with token values', () => {
     expect(detailCss).toMatch(/\.fld-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:4px 14px/);
-    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 52px');
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 102px 52px');
     expect(detailCss).toMatch(/\.modal-edit\{width:720px\}/);
     expect(detailCss).toMatch(/\.df-panel\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
     expect(detailCss).toContain('@media (max-width:1180px)');
     expect(ownerCss).toMatch(/\.op-list\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
+  });
+
+  it('scopes narrow node table scrolling and fixed date popup width to real ancestors', () => {
+    expect(detailCss).not.toContain('.detail-section');
+    expect(detailCss).toMatch(/@media \(max-width:1220px\)\{\s*\.project-detail \.panel\{overflow-x:auto;overflow-y:hidden\}\s*\.project-detail \.nrow\{min-width:1090px\}/);
+    expect(detailCss).toMatch(/\.df-panel\.is-fixed\{[^}]*width:300px;min-width:0/);
+  });
+
+  it('keeps done milestone dot neutral gray while label stays green', () => {
+    expect(ganttCss).toMatch(/\.gt-mark \.gt-dia\{[^}]*background:#6b7280/);
+    expect(ganttCss).not.toMatch(/\.gt-mark\.is-done \.gt-dia\s*\{/);
+    expect(ganttCss).toContain('.gt-mark.is-done .gt-nlabel{color:#237804}');
   });
 
   it('uses registered tokens for v0.17.3 popover hover, select active and colors', () => {

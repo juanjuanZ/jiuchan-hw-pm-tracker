@@ -34,6 +34,7 @@ def _node_by_no(client, project_id, node_no):
         ({"plan_start_date": "2026-12-01"}, {"plan_start_date": "2026-12-01"}),
         ({"plan_date": "2026-12-20"}, {"plan_date": "2026-12-20"}),
         ({"actual_date": "2026-12-18"}, {"actual_date": "2026-12-18"}),
+        ({"actual_start_date": "2026-12-01"}, {"actual_start_date": "2026-12-01"}),
     ],
 )
 def test_patch_node_each_field_updates(ready_client, seed_project, body, expected):
@@ -53,6 +54,7 @@ def test_patch_node_each_field_updates(ready_client, seed_project, body, expecte
         ({"plan_start_date": None}, "plan_start_date", None),
         ({"plan_date": None}, "plan_date", None),
         ({"actual_date": None}, "actual_date", None),
+        ({"actual_start_date": None}, "actual_start_date", None),
         ({"node_progress": None}, "node_progress", None),
     ],
 )
@@ -69,6 +71,7 @@ def test_patch_node_clears_field(
                 "node_progress": 50,
                 "plan_start_date": date(2026, 12, 1),
                 "plan_date": date(2026, 12, 10),
+                "actual_start_date": date(2026, 12, 1),
                 "actual_date": date(2026, 12, 9),
             }
         },
@@ -85,6 +88,7 @@ def test_patch_node_clears_field(
         "node_progress",
         "plan_start_date",
         "plan_date",
+        "actual_start_date",
         "actual_date",
     ):
         if key != field:
@@ -103,6 +107,7 @@ def test_patch_node_multiple_fields(ready_client, seed_project):
         "node_progress": 80,
         "plan_start_date": "2026-12-02",
         "plan_date": "2026-12-05",
+        "actual_start_date": "2026-12-03",
         "actual_date": "2026-12-06",
     }
     resp = _patch_node(ready_client, project_id, 7, body)
@@ -113,6 +118,7 @@ def test_patch_node_multiple_fields(ready_client, seed_project):
         "node_progress": 80,
         "plan_start_date": "2026-12-02",
         "plan_date": "2026-12-05",
+        "actual_start_date": "2026-12-03",
         "actual_date": "2026-12-06",
     }
     for key, value in expected.items():
@@ -140,6 +146,9 @@ def test_patch_node_multiple_fields(ready_client, seed_project):
         {"actual_date": "2026-13-01"},
         {"actual_date": "abc"},
         {"actual_date": ""},
+        {"actual_start_date": "2026-13-01"},
+        {"actual_start_date": "abc"},
+        {"actual_start_date": ""},
         {},
     ],
 )
@@ -579,3 +588,173 @@ def test_progress_pct_same_across_all_surfaces(ready_client, seed_project):
     } == dict.fromkeys(
         ("list", "detail", "home", "summary", "export", "workbench"), expected
     )
+
+
+def test_patch_node_actual_start_status_transitions(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="NUD-AS1",
+        model="M-1",
+        nodes={
+            7: {"status": "未开始"},
+            8: {"status": "未开始"},
+            9: {
+                "status": "已完成",
+                "actual_start_date": date(2026, 12, 1),
+                "actual_date": date(2026, 12, 3),
+            },
+            10: {"status": "进行中", "actual_start_date": date(2026, 12, 2)},
+            11: {"status": "进行中", "actual_start_date": date(2026, 12, 2)},
+        },
+    )
+    # 直达已完成不自动补实际开始日
+    resp = _patch_node(ready_client, project_id, 7, {"status": "已完成"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] is None
+
+    # 切换进行中自动填今天
+    resp = _patch_node(ready_client, project_id, 8, {"status": "进行中"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == TODAY.isoformat()
+
+    # 已完成→进行中保留已有实际开始日
+    resp = _patch_node(ready_client, project_id, 9, {"status": "进行中"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == "2026-12-01"
+    assert resp.json()["actual_date"] == "2026-12-03"
+
+    # 同请求明确给值时不覆盖
+    resp = _patch_node(
+        ready_client,
+        project_id,
+        10,
+        {"status": "进行中"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == "2026-12-02"
+
+    # 切到未开始/不适用清空并留痕
+    resp = _patch_node(ready_client, project_id, 11, {"status": "不适用"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] is None
+    logs = ready_client.get(
+        f"/api/projects/{project_id}/operation-logs"
+    ).json()["items"]
+    assert any(
+        item["field"] == "实际开始日"
+        and item["field_key"] == "actual_start_date"
+        and item["old_value"] == "2026-12-02"
+        and item["new_value"] is None
+        for item in logs
+    )
+
+    # 未开始节点手动填写实际开始日不被清空
+    resp = _patch_node(
+        ready_client, project_id, 7, {"actual_start_date": "2026-12-05"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == "2026-12-05"
+
+
+def test_patch_node_actual_start_auto_fill_capped_by_actual_date(
+    ready_client, seed_project
+):
+    project_id = seed_project(
+        project_no="NUD-AS4",
+        model="M-1",
+        nodes={
+            7: {"status": "已完成", "actual_date": date(2026, 12, 10)},
+            8: {"status": "已完成", "actual_date": TODAY},
+            9: {"status": "未开始", "actual_date": date(2026, 12, 20)},
+            10: {
+                "status": "已完成",
+                "actual_start_date": date(2026, 12, 1),
+                "actual_date": date(2026, 12, 3),
+            },
+            11: {
+                "status": "已完成",
+                "actual_start_date": date(2026, 12, 10),
+                "actual_date": date(2026, 12, 10),
+            },
+        },
+    )
+    # 已完成旧节点实际完成日早于今天：切回进行中填实际完成日而非今天
+    resp = _patch_node(ready_client, project_id, 7, {"status": "进行中"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "进行中"
+    assert resp.json()["actual_start_date"] == "2026-12-10"
+    assert resp.json()["actual_date"] == "2026-12-10"
+    logs = ready_client.get(
+        f"/api/projects/{project_id}/operation-logs"
+    ).json()["items"]
+    assert any(
+        item["field"] == "实际开始日"
+        and item["field_key"] == "actual_start_date"
+        and item["old_value"] is None
+        and item["new_value"] == "2026-12-10"
+        for item in logs
+    )
+
+    # 实际完成日等于今天或晚于今天：填今天
+    for node_no in (8, 9):
+        resp = _patch_node(ready_client, project_id, node_no, {"status": "进行中"})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["actual_start_date"] == TODAY.isoformat()
+
+    # 已有实际开始日不覆盖
+    resp = _patch_node(ready_client, project_id, 10, {"status": "进行中"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == "2026-12-01"
+
+    # 用户手填实际完成日早于实际开始日仍拒绝
+    resp = _patch_node(ready_client, project_id, 11, {"actual_date": "2026-12-09"})
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == {"detail": "实际完成日不能早于实际开始日"}
+
+
+def test_patch_node_actual_start_explicit_in_transition(ready_client, seed_project):
+    project_id = seed_project(project_no="NUD-AS2", model="M-1")
+    resp = _patch_node(
+        ready_client,
+        project_id,
+        7,
+        {"status": "进行中", "actual_start_date": "2026-12-02"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_start_date"] == "2026-12-02"
+
+
+def test_patch_node_actual_dates_order_rejected(ready_client, seed_project):
+    project_id = seed_project(
+        project_no="NUD-AS3",
+        model="M-1",
+        nodes={
+            7: {"actual_start_date": date(2026, 12, 10)},
+            8: {"actual_date": date(2026, 12, 5)},
+            9: {"actual_start_date": date(2026, 12, 5)},
+        },
+    )
+    resp = _patch_node(ready_client, project_id, 7, {"actual_date": "2026-12-09"})
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == {"detail": "实际完成日不能早于实际开始日"}
+
+    resp = _patch_node(
+        ready_client, project_id, 8, {"actual_start_date": "2026-12-06"}
+    )
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == {"detail": "实际完成日不能早于实际开始日"}
+
+    resp = _patch_node(
+        ready_client,
+        project_id,
+        7,
+        {"actual_start_date": "2026-12-11", "actual_date": "2026-12-10"},
+    )
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == {"detail": "实际完成日不能早于实际开始日"}
+    assert _node_by_no(ready_client, project_id, 7)["actual_start_date"] == "2026-12-10"
+
+    resp = _patch_node(
+        ready_client, project_id, 9, {"actual_date": "2026-12-05"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["actual_date"] == "2026-12-05"

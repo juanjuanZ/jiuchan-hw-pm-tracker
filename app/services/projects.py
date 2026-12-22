@@ -154,6 +154,7 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "status": node.status,
         "plan_start_date": _iso_date(node.plan_start_date),
         "plan_date": _iso_date(node.plan_date),
+        "actual_start_date": _iso_date(node.actual_start_date),
         "actual_date": _iso_date(node.actual_date),
         "node_progress": node.node_progress,
     }
@@ -230,6 +231,7 @@ def update_node(
             "node_progress",
             "plan_start_date",
             "plan_date",
+            "actual_start_date",
             "actual_date",
         }
         if set(changes) - allowed:
@@ -255,6 +257,7 @@ def update_node(
         "node_progress": final_changes.get("node_progress", node.node_progress),
         "plan_start_date": final_changes.get("plan_start_date", node.plan_start_date),
         "plan_date": final_changes.get("plan_date", node.plan_date),
+        "actual_start_date": final_changes.get("actual_start_date", node.actual_start_date),
         "actual_date": final_changes.get("actual_date", node.actual_date),
     }
     if (
@@ -263,6 +266,21 @@ def update_node(
         and final["plan_date"] < final["plan_start_date"]
     ):
         raise HTTPException(status_code=422, detail="计划完成日不能早于计划开始日")
+    if final["status"] != node.status:
+        if final["status"] == "进行中":
+            if final["actual_start_date"] is None:
+                auto_date = today or today_shanghai()
+                if final["actual_date"] is not None and final["actual_date"] < auto_date:
+                    auto_date = final["actual_date"]
+                final["actual_start_date"] = auto_date
+        elif final["status"] in ("未开始", "不适用"):
+            final["actual_start_date"] = None
+    if (
+        final["actual_start_date"] is not None
+        and final["actual_date"] is not None
+        and final["actual_date"] < final["actual_start_date"]
+    ):
+        raise HTTPException(status_code=422, detail="实际完成日不能早于实际开始日")
     if final["status"] == "已完成":
         final["node_progress"] = 100
     elif final["status"] == "不适用":

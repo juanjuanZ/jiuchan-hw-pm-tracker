@@ -347,6 +347,7 @@ export type NodeDetail = {
   ownerRole: string;
   owner: string;
   planDate: string;
+  actualStartDate: string;
   actualDate: string;
   overdueDays: number;
   dueSoon: boolean;
@@ -380,6 +381,7 @@ export function collectNodeDetails(
         ownerRole: role,
         owner: ownerLabel(node.owner_name, role),
         planDate: dateKey(node.plan_date),
+        actualStartDate: dateKey(node.actual_start_date),
         actualDate: dateKey(node.actual_date),
         overdueDays: overdueDays(node, today),
         dueSoon: isDueSoon(node, today),

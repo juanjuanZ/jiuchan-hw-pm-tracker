@@ -43,6 +43,7 @@ const NODE_FIELD_LABELS = {
   progress: '节点进度%',
   planStart: '计划开始日',
   planEnd: '计划完成日',
+  actualStart: '实际开始日期',
   actualEnd: '实际完成日',
 } as const;
 
@@ -921,6 +922,7 @@ export default function ProjectNodeTable({
                 <div>节点进度%</div>
                 <div>计划开始日</div>
                 <div>计划完成日</div>
+                <div>实际开始日期</div>
                 <div>实际完成日</div>
                 <div style={{ textAlign: 'right' }}>操作</div>
               </div>

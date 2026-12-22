@@ -14,11 +14,12 @@ NODE_CHANGE_FIELDS: tuple[tuple[str, str], ...] = (
     ("node_progress", "节点进度%"),
     ("plan_start_date", "计划开始日"),
     ("plan_date", "计划完成日"),
+    ("actual_start_date", "实际开始日"),
     ("actual_date", "实际完成日"),
 )
 FIELD_LABELS = dict(NODE_CHANGE_FIELDS)
 FIELD_KEYS = {label: key for key, label in NODE_CHANGE_FIELDS}
-_DATE_FIELDS = {"plan_start_date", "plan_date", "actual_date"}
+_DATE_FIELDS = {"plan_start_date", "plan_date", "actual_start_date", "actual_date"}
 
 
 def normalize_value(key: str, value: Any) -> str | None:

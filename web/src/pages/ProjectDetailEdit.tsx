@@ -331,7 +331,8 @@ export default function ProjectDetailHeader({
     if (typeof document === 'undefined') return;
     const onDoc = (event: MouseEvent) => {
       const fld = document.querySelector(`.fld[data-field="${inline}"]`);
-      if (fld && !fld.contains(event.target as Node)) closeInline(true);
+      const inPanel = (event.target as Element | null)?.closest?.('.df-panel');
+      if (fld && !fld.contains(event.target as Node) && !inPanel) closeInline(true);
     };
     document.addEventListener('mousedown', onDoc, true);
     return () => document.removeEventListener('mousedown', onDoc, true);

@@ -148,6 +148,7 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
     status: '未开始',
     plan_start_date: null,
     plan_date: null,
+    actual_start_date: null,
     actual_date: null,
   };
 }
@@ -534,6 +535,7 @@ describe('node edit form and patch', () => {
     node_progress: '40',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
+    actual_start_date: '',
     actual_date: '',
   };
 
@@ -544,6 +546,7 @@ describe('node edit form and patch', () => {
       node_progress: 40,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: null,
       actual_date: '2026-12-12',
     });
     expect(full).toEqual({
@@ -554,6 +557,7 @@ describe('node edit form and patch', () => {
       node_progress: '40',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: '',
       actual_date: '2026-12-12',
     });
     expect(
@@ -612,6 +616,7 @@ describe('node edit form and patch', () => {
         node_progress: 40,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: null,
         actual_date: null,
       },
     });
@@ -625,6 +630,7 @@ describe('node edit form and patch', () => {
         node_progress: '15',
         plan_start_date: '',
         plan_date: '',
+        actual_start_date: '',
         actual_date: '2026-12-12',
       }),
     ).toEqual({
@@ -636,6 +642,7 @@ describe('node edit form and patch', () => {
         node_progress: 100,
         plan_start_date: null,
         plan_date: null,
+        actual_start_date: null,
         actual_date: '2026-12-12',
       },
     });
@@ -655,6 +662,7 @@ describe('node edit form and patch', () => {
         node_progress: null,
         plan_start_date: null,
         plan_date: '2026-12-10',
+        actual_start_date: null,
         actual_date: null,
       },
     });
@@ -667,6 +675,7 @@ describe('node edit form and patch', () => {
         node_progress: null,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: null,
         actual_date: null,
       },
     });
@@ -682,6 +691,17 @@ describe('node edit form and patch', () => {
     expect(buildNodePatch({ ...baseForm, actual_date: '2026-13-01' })).toEqual({
       error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-13-01」）',
     });
+    expect(buildNodePatch({ ...baseForm, actual_start_date: '2026/12/03' })).toEqual({
+      error: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/03」）',
+    });
+    expect(
+      buildNodePatch({ ...baseForm, actual_start_date: '2026-12-12', actual_date: '2026-12-10' }),
+    ).toEqual({
+      error: '实际开始日不能晚于实际完成日：请改到 2026-12-10 或之前（当前输入 2026-12-12）',
+    });
+    expect(
+      buildNodePatch({ ...baseForm, actual_start_date: '2026-12-02', actual_date: '2026-12-02' }),
+    ).toHaveProperty('patch');
     expect(
       buildNodePatch({ ...baseForm, plan_start_date: '2026-12-10', plan_date: '2026-12-09' }),
     ).toEqual({
@@ -731,6 +751,7 @@ describe('node edit form and patch', () => {
       node_progress: 0,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: null,
       actual_date: null,
     });
     expect(buildNodePatch({ ...baseForm, node_progress: '100' })).toHaveProperty('patch', {
@@ -741,6 +762,7 @@ describe('node edit form and patch', () => {
       node_progress: 100,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: null,
       actual_date: null,
     });
   });
@@ -789,6 +811,7 @@ describe('submitNodeEdit', () => {
     node_progress: '40',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
+    actual_start_date: '',
     actual_date: '',
   };
 
@@ -825,6 +848,7 @@ describe('submitNodeEdit', () => {
       node_progress: 40,
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: null,
       actual_date: null,
     });
     expect(mockedGetProject).toHaveBeenCalledWith(7);
@@ -880,6 +904,7 @@ function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: '',
         actual_date: '',
       }}
       error={null}
@@ -906,6 +931,7 @@ function dialogRoleOptions(
       node_progress: '40',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: '',
       actual_date: '',
     },
     error: null,
@@ -932,6 +958,7 @@ describe('NodeEditDialog', () => {
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: '',
         actual_date: '2026-12-12',
       },
     });
@@ -947,13 +974,14 @@ describe('NodeEditDialog', () => {
       ['n-edit-progress', '节点进度%'],
       ['n-edit-plan-start', NODE_PLAN_LABEL],
       ['n-edit-plan', '计划完成日'],
+      ['n-edit-actual-start', '实际开始日期'],
       ['n-edit-actual', '实际完成日'],
     ]) {
       expect(html).toContain(
         `<label class="field-label" for="${id}">${label}<span class="opt">选填</span></label>`,
       );
     }
-    expect(html.match(/<label class="field-label"/g)?.length).toBe(7);
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(8);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');
@@ -993,6 +1021,7 @@ describe('NodeEditDialog', () => {
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: '',
         actual_date: '',
       },
     });
@@ -1010,6 +1039,7 @@ describe('NodeEditDialog', () => {
         node_progress: '40',
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: '',
         actual_date: '',
       },
     });
@@ -1023,7 +1053,7 @@ describe('NodeEditDialog', () => {
       '生产总监', '生产经理', '品质主管', '仓库主管',
     ];
     expect(OWNER_ROLES).toEqual(expected);
-    expect(dialogRoleOptions({ form: { status: '进行中', owner_name: '张三', owner_role: '结构', owner_account_id: null, node_progress: '40', plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_date: '' } }).map((o) => o.value)).toEqual(expected);
+    expect(dialogRoleOptions({ form: { status: '进行中', owner_name: '张三', owner_role: '结构', owner_account_id: null, node_progress: '40', plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_start_date: '', actual_date: '' } }).map((o) => o.value)).toEqual(expected);
   });
 
   it('links progress input UI to status', () => {
@@ -1036,6 +1066,7 @@ describe('NodeEditDialog', () => {
         node_progress: '40',
         plan_start_date: '',
         plan_date: '',
+        actual_start_date: '',
         actual_date: '',
       },
     });
@@ -1054,6 +1085,7 @@ describe('NodeEditDialog', () => {
         node_progress: '',
         plan_start_date: '',
         plan_date: '',
+        actual_start_date: '',
         actual_date: '',
       },
     });
@@ -1075,6 +1107,7 @@ describe('NodeEditDialog', () => {
           node_progress: '40',
           plan_start_date: '',
           plan_date: '',
+          actual_start_date: '',
           actual_date: '',
         },
         '已完成',
@@ -1093,6 +1126,7 @@ describe('NodeEditDialog', () => {
               node_progress: '40',
               plan_start_date: '',
               plan_date: '',
+              actual_start_date: '',
               actual_date: '',
             },
             '已完成',
@@ -1112,6 +1146,7 @@ describe('NodeEditDialog', () => {
       node_progress: '40',
       plan_start_date: '',
       plan_date: '',
+      actual_start_date: '',
       actual_date: '',
     };
     expect(applyNodeStatus(form, '已完成')).toEqual({
@@ -1186,6 +1221,7 @@ describe('NodeEditDialog', () => {
       node_progress: '150',
       plan_start_date: '2026-12-20',
       plan_date: '2026-12-18',
+      actual_start_date: '',
       actual_date: '2026/12/01',
     };
     expect(nodeFormFieldErrors(invalid)).toEqual({
@@ -1199,6 +1235,7 @@ describe('NodeEditDialog', () => {
       node_progress: '40',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: '',
       actual_date: '2026-11-30',
     };
     expect(nodeFormFieldErrors(actualBeforeStart)).toEqual({
@@ -1207,7 +1244,7 @@ describe('NodeEditDialog', () => {
     });
     expect(buildNodePatch(actualBeforeStart)).toEqual({
       error: nodeDatePairError(
-        { plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_date: '2026-11-30' },
+        { plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_start_date: '', actual_date: '2026-11-30' },
         'actualEnd',
         '2026-11-30',
       ),
@@ -1220,6 +1257,7 @@ describe('NodeEditDialog', () => {
         ...actualBeforeStart,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: '',
         actual_date: '',
         node_progress: '1.5',
       }),
@@ -1232,6 +1270,7 @@ describe('NodeEditDialog', () => {
       ...invalid,
       node_progress: '40',
       plan_date: '2026-12-20',
+      actual_start_date: '',
       actual_date: '',
     };
     expect(nodeFormFieldErrors(valid)).toEqual({});
@@ -1273,11 +1312,11 @@ function tableRows(
 }
 
 describe('NodeTable', () => {
-  it('renders nine read-only columns and only 编辑 operation buttons', () => {
+  it('renders ten read-only columns and only 编辑 operation buttons', () => {
     const html = renderToStaticMarkup(<NodeTable {...tableProps()} />);
     expect(NODE_PLAN_LABEL).toBe('计划开始日');
-    expect(html.match(/<th>/g)?.length).toBe(9);
-    const headers = ['序号', '节点名称', '节点负责人', '节点进度%', '状态', NODE_PLAN_LABEL, '计划完成日', '实际完成日', '操作'];
+    expect(html.match(/<th>/g)?.length).toBe(10);
+    const headers = ['序号', '节点名称', '节点负责人', '节点进度%', '状态', NODE_PLAN_LABEL, '计划完成日', '实际开始日期', '实际完成日', '操作'];
     const positions = headers.map((label) => html.indexOf(`<th>${label}</th>`));
     expect(positions.every((index) => index > -1)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -1318,7 +1357,7 @@ describe('NodeTable', () => {
 
     onEdit.mockClear();
     const cells = row.props.children as TreeEl[];
-    const button = cells[8].props.children as TreeEl;
+    const button = cells[9].props.children as TreeEl;
     const stopPropagation = vi.fn();
     button.props.onClick({ stopPropagation });
     expect(stopPropagation).toHaveBeenCalledTimes(1);
@@ -1337,7 +1376,7 @@ describe('NodeTable', () => {
     expect(row.props.className).toBe('node-row');
     expect(row.props.onClick).toBeUndefined();
     const cells = row.props.children as TreeEl[];
-    const button = cells[8].props.children as TreeEl;
+    const button = cells[9].props.children as TreeEl;
     expect(button.props.disabled).toBe(true);
     expect(button.props.onClick).toBeUndefined();
     expect(onEdit).not.toHaveBeenCalled();
@@ -1493,7 +1532,7 @@ describe('auto-strip phase filter', () => {
     expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 部门经理</p>');
 
     const cells = rows[4].props.children as TreeEl[];
-    const editBtn = cells[8].props.children as TreeEl;
+    const editBtn = cells[9].props.children as TreeEl;
     editBtn.props.onClick({ stopPropagation: vi.fn() });
     expect(onEdit).toHaveBeenLastCalledWith(realNode(8));
     const html8 = dialogHtml({ node: onEdit.mock.calls[1][0] });
@@ -1569,6 +1608,7 @@ describe('owner account payloads', () => {
       node_progress: '55',
       plan_start_date: '2026-12-01',
       plan_date: '2026-12-10',
+      actual_start_date: '',
       actual_date: '2026-12-08',
     };
     expect(buildNodePatch(form, { member: true })).toEqual({
@@ -1577,6 +1617,7 @@ describe('owner account payloads', () => {
         node_progress: 55,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: null,
         actual_date: '2026-12-08',
       },
     });
@@ -1586,6 +1627,7 @@ describe('owner account payloads', () => {
         node_progress: 55,
         plan_start_date: '2026-12-01',
         plan_date: '2026-12-10',
+        actual_start_date: null,
         actual_date: '2026-12-08',
         owner_name: '爱丽丝',
         owner_role: '品质主管',
@@ -1678,7 +1720,7 @@ describe('member node editing UI', () => {
     expect(rows[0].props.className).toBe('node-row is-clickable');
     expect(rows[1].props.className).toBe('node-row');
     expect(rows[1].props.onClick).toBeUndefined();
-    const otherButton = (rows[1].props.children as TreeEl[])[8].props.children as TreeEl;
+    const otherButton = (rows[1].props.children as TreeEl[])[9].props.children as TreeEl;
     expect(otherButton.props.disabled).toBe(true);
     expect(otherButton.props.onClick).toBeUndefined();
     rows[0].props.onClick();

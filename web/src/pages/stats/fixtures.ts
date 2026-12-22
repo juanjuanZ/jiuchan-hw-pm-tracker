@@ -44,6 +44,7 @@ function node(over: Partial<ProjectNode> & Pick<ProjectNode, 'node_no' | 'name'>
     status: '未开始',
     plan_start_date: null,
     plan_date: null,
+    actual_start_date: null,
     actual_date: null,
     ...over,
   };

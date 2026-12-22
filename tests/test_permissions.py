@@ -157,6 +157,7 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
         "node_progress": 40,
         "plan_start_date": "2026-12-01",
         "plan_date": "2026-12-10",
+        "actual_start_date": "2026-12-01",
         "actual_date": "2026-12-09",
     }
     node_updated = alice.patch(f"/api/projects/{project_id}/nodes/1", json=node_allowed)

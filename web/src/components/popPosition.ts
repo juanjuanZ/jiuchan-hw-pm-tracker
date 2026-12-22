@@ -1,6 +1,6 @@
 // Anchor a popup to an inline trigger; inside node cells use fixed positioning so
 // the table's overflow container never clips it.
-export function placePop(pop: HTMLElement, anchor: HTMLElement) {
+export function placePop(pop: HTMLElement, anchor: HTMLElement, fixed = false) {
   pop.classList.remove('is-right', 'is-up');
   pop.style.left = '';
   pop.style.top = '';
@@ -10,12 +10,13 @@ export function placePop(pop: HTMLElement, anchor: HTMLElement) {
   const cell = anchor.closest('.ncell') as HTMLElement | null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  if (cell) {
+  if (cell || fixed) {
     pop.style.position = 'fixed';
+    pop.classList.add('is-fixed');
     if (pop.classList.contains('op-list')) pop.style.width = '280px';
     const w = pop.offsetWidth;
     const h = pop.offsetHeight;
-    const c = cell.getBoundingClientRect();
+    const c = (cell ?? anchor).getBoundingClientRect();
     const left = Math.max(8, Math.min(c.left, Math.max(8, vw - w - 8)));
     if (left < c.left - 0.5) pop.classList.add('is-right');
     let top = c.bottom + 4;
