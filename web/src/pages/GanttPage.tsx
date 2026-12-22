@@ -163,14 +163,9 @@ export function GanttBar({
         </button>
       );
     }
-    let fillPct =
-      placement.fillPct != null ? clampPct(placement.fillPct) : null;
     let pct = progress != null ? clampPct(progress) : null;
-    if (cls.includes('is-done')) {
-      pct = 100;
-      if (fillPct == null) fillPct = 100;
-    }
-    const fillPx = fillPct != null ? Math.round((innerW * fillPct) / 100) : 0;
+    if (cls.includes('is-done')) pct = 100;
+    const fillPx = pct != null ? Math.round((innerW * pct) / 100) : 0;
     const pctTxt = pct != null ? `${pct}%` : '—';
     const pctTextW = pctW(pctTxt);
     const pctInside = pct != null && pct > 0 && fillPx >= startX + pctTextW + 6;
@@ -248,8 +243,8 @@ export function GanttBar({
         style={{ left: placement.left, width: placement.width }}
         onClick={handleClick}
       >
-        {fillPct != null && fillPct > 0 && (
-          <i className="gt-fill" style={{ width: `${fillPct}%` }} />
+        {pct != null && pct > 0 && (
+          <i className="gt-fill" style={{ width: `${pct}%` }} />
         )}
         {pctHtml}
         {tagHtml}
@@ -514,13 +509,7 @@ export function GanttRows({
         ? ' is-soon'
         : '';
     const pDone = p.status === '已完成';
-    const pPlacement = gtPlacement(
-      p.planStart,
-      p.planEnd,
-      p.planEnd,
-      V,
-      pDone ? 100 : p.progressPct,
-    );
+    const pPlacement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
     const pDoneOut = pDone && !!p.planEnd && !pPlacement;
     rows.push(
       <div
