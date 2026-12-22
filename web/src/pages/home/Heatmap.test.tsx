@@ -98,7 +98,7 @@ const dueItem = {
   node_name: '试产',
   node_owner: '李四',
   phase: 'EVT',
-  owner_role: '测试',
+  owner_role: '品质主管',
   owner_name: '李四',
   status: '进行中' as const,
   plan_date: '2026-12-18',
@@ -120,7 +120,7 @@ const backItem = {
   node_name: '打样',
   node_owner: '王五',
   phase: '立项',
-  owner_role: '结构',
+  owner_role: '结构工程师',
   owner_name: '王五',
   plan_finish_date: '2026-12-10',
   actual_finish_date: '2026-12-14',
@@ -599,7 +599,7 @@ describe('Heatmap day view', () => {
     expect(html).toContain('data-code="TR-270101"');
     expect(html).toContain('data-seq="3"');
     expect(html).toContain('class="nbadge nd-run"');
-    expect(html).toContain('负责人 李四 · 测试');
+    expect(html).toContain('负责人 李四 · 品质主管');
     const blankRole = renderToStaticMarkup(
       createElement(
         HeatmapView,

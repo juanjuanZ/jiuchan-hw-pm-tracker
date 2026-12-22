@@ -745,9 +745,7 @@ export function NodeEditDialog({
   const member = user?.role === 'member';
   const progressDisabled =
     saving || form.status === '已完成' || form.status === '不适用';
-  const roleOptions = OWNER_ROLES.includes(form.owner_role as (typeof OWNER_ROLES)[number])
-    ? [...OWNER_ROLES]
-    : [form.owner_role || '产品经理', ...OWNER_ROLES];
+  const roleOptions: string[] = [...OWNER_ROLES];
   const [errors, setErrors] = useState<NodeFieldErrors>({});
   const [focusTick, setFocusTick] = useState(0);
   const formRef = useRef(form);

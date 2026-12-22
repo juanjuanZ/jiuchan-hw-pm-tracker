@@ -129,7 +129,7 @@ def test_home_overview_aggregates_kpis_calendar_week_and_projects(
             "node_no": 2,
             "node_name": NODE_NAME[2],
             "node_owner": "李工",
-            "node_owner_role": "研发经理",
+            "node_owner_role": "部门经理",
             "status": "进行中",
             "overdue_days": 2,
         }
@@ -150,9 +150,9 @@ def test_home_overview_aggregates_kpis_calendar_week_and_projects(
     ]
     assert [i["overdue_days"] for i in week_due] == [2, 0, 0, 0]
     assert week_due[0]["node_owner"] == "李工"
-    assert week_due[0]["node_owner_role"] == "研发经理"
+    assert week_due[0]["node_owner_role"] == "部门经理"
     assert week_due[2]["node_owner"] == ""
-    assert week_due[2]["node_owner_role"] == "研发经理"
+    assert week_due[2]["node_owner_role"] == "部门经理"
 
     projects = body["projects"]
     assert [p["project_no"] for p in projects] == ["P-001", "P-002"]

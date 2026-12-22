@@ -49,7 +49,7 @@ function makeWeekDue(index: number, overrides: Partial<HomeWeekDueItem> = {}): H
     node_no: 1,
     node_name: '节点',
     node_owner: '王五',
-    node_owner_role: '结构',
+    node_owner_role: '结构工程师',
     plan_date: '2026-12-18',
     status: '进行中',
     overdue_days: 0,

@@ -185,7 +185,7 @@ def _add_project(
                     "name", template.name if template is not None else f"节点{node_no}"
                 ),
                 owner_role=spec.get(
-                    "owner_role", template.role if template is not None else "测试"
+                    "owner_role", template.role if template is not None else "品质主管"
                 ),
                 owner_name=spec.get("owner_name", ""),
                 status=spec.get("status", "未开始"),
@@ -1009,8 +1009,8 @@ def test_follows_api_idempotent_pin_sort_and_project_delete(app, settings, ready
 
 
 def test_workbench_privacy_across_members_and_admin_role(app, settings, ready_client):
-    alice_client, alice = _make_user(ready_client, app, "alice", "李四", job_role="结构")
-    bob_client, bob = _make_user(ready_client, app, "bob", "王五", job_role="测试")
+    alice_client, alice = _make_user(ready_client, app, "alice", "李四", job_role="结构工程师")
+    bob_client, bob = _make_user(ready_client, app, "bob", "王五", job_role="品质主管")
     admin_client, admin_account = _make_user(
         ready_client, app, "root2", "二号管理员", role="admin"
     )
@@ -1120,7 +1120,7 @@ def test_workbench_privacy_across_members_and_admin_role(app, settings, ready_cl
 
 
 def test_make_member_helper_still_works(app, ready_client):
-    member, account = _make_member(ready_client, app, "carol", "赵六", "结构")
+    member, account = _make_member(ready_client, app, "carol", "赵六", "结构工程师")
     assert member.get("/api/workbench").status_code == 200
     assert account["role"] == "member"
 

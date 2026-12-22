@@ -6,6 +6,7 @@ const css = readFileSync(new URL('./styles-v2.css', import.meta.url), 'utf8');
 const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const detailCss = readFileSync(new URL('./pages/ProjectDetailPage.css', import.meta.url), 'utf8');
 const ownerCss = readFileSync(new URL('./components/OwnerPicker.css', import.meta.url), 'utf8');
+const workbenchCss = readFileSync(new URL('./pages/WorkbenchPage.css', import.meta.url), 'utf8');
 
 describe('token v2.0/v2.1 baseline', () => {
   it('defines lift and shadow tokens and control hover/active motion', () => {
@@ -45,6 +46,13 @@ describe('token v2.0/v2.1 baseline', () => {
     }
     expect(baseCss).toMatch(/\.pop-opt:hover[^{]*\{[^}]*translateY\(var\(--lift-ctl\)\)/);
     expect(css).toMatch(/\.sel:active:not\(:disabled\)\{border-color:var\(--line-active\)\}/);
+  });
+
+  it('aligns workbench page controls with token button, radius and select values', () => {
+    expect(workbenchCss).not.toMatch(/\.workbench-page button\.btn:hover[^{]*\{[^}]*transform:\s*none/);
+    expect(workbenchCss).not.toMatch(/\.workbench-page \.state-box:hover\s*\{\s*transform:\s*none/);
+    expect(workbenchCss).toMatch(/\.workbench-page \.icon-btn\s*\{[^}]*border-radius:\s*var\(--r-ctl\)/);
+    expect(workbenchCss).toMatch(/\.workbench-page \.opt-row \.field \.sel\s*\{[^}]*height:\s*32px;[^}]*padding:\s*0 28px 0 10px;[^}]*font-size:\s*13px/);
   });
 
   it('has no token baseline comments in application source', () => {

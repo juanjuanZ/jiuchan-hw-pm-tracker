@@ -422,27 +422,32 @@ describe('CreateProjectDialog markup', () => {
     expect(html).not.toMatch(new RegExp(['输入有误，' + '请检查', '保存失败，' + '请检查填写内容'].join('|')));
   });
 
-  it('exposes 10 owner roles in order and includes changed owner_role in payload', () => {
+  it('exposes 15 owner roles in grouped order and includes changed owner_role in payload', () => {
     expect(OWNER_ROLES).toEqual([
       '产品经理',
-      '研发经理',
-      'PM',
-      'ID',
-      '结构',
-      '硬件',
-      '嵌入式',
-      '测试',
+      '产品总监',
+      '项目经理',
+      '项目经理助理',
+      '交付经理',
+      '部门经理',
+      '结构工程师',
+      '硬件开发工程师',
+      '嵌入式软件工程师',
+      '嵌入式开发工程师',
+      'PCB工程师',
       '生产总监',
-      '软件PM',
+      '生产经理',
+      '品质主管',
+      '仓库主管',
     ]);
     const { body, errors } = buildCreatePayload({
       ...EMPTY_CREATE_FORM,
       project_no: 'P-3',
       name: '岗位项目',
-      owner_role: '软件PM',
+      owner_role: '项目经理',
     });
     expect(errors).toEqual({});
-    expect(body?.owner_role).toBe('软件PM');
+    expect(body?.owner_role).toBe('项目经理');
     const html = renderToStaticMarkup(
       <CreateProjectDialog onClose={noop} onChanged={noop} onCreated={noop} />,
     );

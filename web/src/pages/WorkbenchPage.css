@@ -361,11 +361,6 @@
   border-color: var(--line-hover);
 }
 
-.workbench-page button.btn:hover,
-.workbench-page button.btn:active {
-  transform: none;
-}
-
 .workbench-page .btn:disabled,
 .workbench-page #opt-toggle:disabled {
   opacity: 0.6;
@@ -488,8 +483,8 @@
 
 .workbench-page .opt-row .field .sel {
   height: 32px;
-  padding: 0 22px 0 6px;
-  font-size: 12.5px;
+  padding: 0 28px 0 10px;
+  font-size: 13px;
 }
 
 .workbench-page .todo-group {
@@ -611,7 +606,7 @@
   justify-content: center;
   border: 0;
   background: transparent;
-  border-radius: var(--r-tag);
+  border-radius: var(--r-ctl);
   color: var(--ink2);
   padding: 0;
   flex: 0 0 auto;
@@ -944,10 +939,6 @@
   border-radius: var(--r-card);
   box-shadow: var(--shadow-amb);
   padding: 24px 16px;
-}
-
-.workbench-page .state-box:hover {
-  transform: none;
 }
 
 .workbench-page .state-box.err .state-title {

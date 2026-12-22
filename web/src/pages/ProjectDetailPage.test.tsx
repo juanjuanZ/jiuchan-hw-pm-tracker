@@ -76,6 +76,8 @@ import ProjectDetailPage, {
 import type { ClosedPhasesState, NodeEditForm, PhaseFilterState } from './ProjectDetailPage';
 import type { ProjectRow } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
+import Select, { type SelectOption } from '../components/Select';
+import { collectElements, createHookHarness } from '../test-utils/hookHarness';
 import { nodeDatePairError, nodeProgressCheck } from './ProjectNodeTable';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -152,33 +154,33 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
 
 const REAL_NODE_TEMPLATE: [number, string, string, ProjectNode['phase']][] = [
   [1, 'PRD/MRD', '产品经理', '立项'],
-  [2, '方案论证', '研发经理', '立项'],
-  [3, '项目计划', 'PM', '立项'],
+  [2, '方案论证', '部门经理', '立项'],
+  [3, '项目计划', '项目经理', '立项'],
   [4, '设计需求文档', '产品经理', 'EVT'],
-  [5, '设计提案', 'ID', 'EVT'],
+  [5, '设计提案', '产品经理', 'EVT'],
   [6, '验收报告', '产品经理', 'EVT'],
-  [7, '设计图纸', '结构', 'EVT'],
-  [8, '设计评审', '结构', 'EVT'],
-  [9, '结构手板', '结构', 'EVT'],
-  [10, '正式生产资料', '结构', 'EVT'],
-  [11, '原理图/layout', '硬件', 'EVT'],
-  [12, '设计评审', '研发经理', 'EVT'],
-  [13, '硬件样片', '硬件', 'EVT'],
-  [14, '正式生产资料', '硬件', 'EVT'],
-  [15, '硬件验证程序', '嵌入式', 'EVT'],
-  [16, '正式生产资料', '嵌入式', 'EVT'],
-  [17, '验收报告', '测试', 'EVT'],
-  [18, '交互协议对接', '嵌入式', 'EVT'],
-  [19, '联调寄样测试环境', 'PM', 'EVT'],
-  [20, '评审/封样/归档', '研发经理', 'EVT'],
-  [21, '小批物料采购', 'PM', 'DVT'],
+  [7, '设计图纸', '结构工程师', 'EVT'],
+  [8, '设计评审', '结构工程师', 'EVT'],
+  [9, '结构手板', '结构工程师', 'EVT'],
+  [10, '正式生产资料', '结构工程师', 'EVT'],
+  [11, '原理图/layout', '硬件开发工程师', 'EVT'],
+  [12, '设计评审', '部门经理', 'EVT'],
+  [13, '硬件样片', '硬件开发工程师', 'EVT'],
+  [14, '正式生产资料', '硬件开发工程师', 'EVT'],
+  [15, '硬件验证程序', '嵌入式软件工程师', 'EVT'],
+  [16, '正式生产资料', '嵌入式软件工程师', 'EVT'],
+  [17, '验收报告', '品质主管', 'EVT'],
+  [18, '交互协议对接', '嵌入式软件工程师', 'EVT'],
+  [19, '联调寄样测试环境', '项目经理', 'EVT'],
+  [20, '评审/封样/归档', '部门经理', 'EVT'],
+  [21, '小批物料采购', '项目经理', 'DVT'],
   [22, '试产/报告', '生产总监', 'DVT'],
-  [23, '测试验收改善', '研发经理', 'DVT'],
-  [24, 'OTA升级固件', '嵌入式', 'DVT'],
-  [25, '联调寄样正式环境', 'PM', 'DVT'],
-  [26, '测试验收要求', '软件PM', 'DVT'],
-  [27, 'SAAS回归测试', '测试', 'DVT'],
-  [28, '验收/封样/归档', '研发经理', 'DVT'],
+  [23, '测试验收改善', '部门经理', 'DVT'],
+  [24, 'OTA升级固件', '嵌入式软件工程师', 'DVT'],
+  [25, '联调寄样正式环境', '项目经理', 'DVT'],
+  [26, '测试验收要求', '项目经理', 'DVT'],
+  [27, 'SAAS回归测试', '品质主管', 'DVT'],
+  [28, '验收/封样/归档', '部门经理', 'DVT'],
 ];
 
 function realNodes(): ProjectNode[] {
@@ -323,12 +325,12 @@ describe('buildProjectPatch', () => {
 
   it('defaults and patches owner_role only', () => {
     expect(draftFromProject(projectRow()).owner_role).toBe('产品经理');
-    expect(draftFromProject(projectRow({ owner_role: '结构' })).owner_role).toBe('结构');
-    const project = projectRow({ owner_role: '结构' });
-    expect(buildProjectPatch('owner_role', '测试')).toEqual({ patch: { owner_role: '测试' } });
-    const edited = { ...draftFromProject(project), owner_role: '测试' };
+    expect(draftFromProject(projectRow({ owner_role: '结构工程师' })).owner_role).toBe('结构工程师');
+    const project = projectRow({ owner_role: '结构工程师' });
+    expect(buildProjectPatch('owner_role', '品质主管')).toEqual({ patch: { owner_role: '品质主管' } });
+    const edited = { ...draftFromProject(project), owner_role: '品质主管' };
     expect(changedProjectFields(project, edited)).toEqual(['owner_role']);
-    expect(buildDraftPatch(project, edited)).toEqual({ patch: { owner_role: '测试' } });
+    expect(buildDraftPatch(project, edited)).toEqual({ patch: { owner_role: '品质主管' } });
   });
 
   it('submits only the edited field with expected normalization', () => {
@@ -469,10 +471,10 @@ describe('ProjectDetailPage rendering', () => {
 describe('stopped project owner role readonly', () => {
   it('shows 姓名 · 岗位 and hides editable role select', () => {
     const html = renderToStaticMarkup(
-      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '张三', owner_role: '结构' })} />,
+      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '张三', owner_role: '结构工程师' })} />,
     );
     expect(html).toContain('项目负责人');
-    expect(html).toContain('张三 · 结构');
+    expect(html).toContain('张三 · 结构工程师');
     expect(html).not.toContain('d-owner-role');
     expect(html).toContain('>终止<');
     expect(html).not.toContain('>停止<');
@@ -482,11 +484,11 @@ describe('stopped project owner role readonly', () => {
     expect(html).not.toContain('span3');
 
     const empty = renderToStaticMarkup(
-      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '', owner_role: '结构' })} />,
+      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '', owner_role: '结构工程师' })} />,
     );
     expect(empty).toContain('<span class="fld-k">项目负责人</span><div class="ro">—</div>');
     const dash = renderToStaticMarkup(
-      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '—', owner_role: '结构' })} />,
+      <ProjectStoppedFields project={projectRow({ status: '停止', owner: '—', owner_role: '结构工程师' })} />,
     );
     expect(dash).toContain('<span class="fld-k">项目负责人</span><div class="ro">—</div>');
   });
@@ -890,6 +892,35 @@ function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {
   );
 }
 
+function dialogRoleOptions(
+  overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {},
+): SelectOption[] {
+  const node = overrides.node ?? realNode(4);
+  const tree = createHookHarness(NodeEditDialog, {
+    node,
+    form: {
+      status: '进行中',
+      owner_name: '张三',
+      owner_role: node.owner_role,
+      owner_account_id: null,
+      node_progress: '40',
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-10',
+      actual_date: '',
+    },
+    error: null,
+    saving: false,
+    user: memberUser,
+    onChange: () => undefined,
+    onCancel: () => undefined,
+    onSave: () => undefined,
+    ...overrides,
+  }).tree();
+  const select = collectElements(tree).find((el) => el.type === Select && el.props.id === 'n-role');
+  if (!select) throw new Error('node role select not found');
+  return select.props.options as SelectOption[];
+}
+
 describe('NodeEditDialog', () => {
   it('renders title, seven initial fields, options order and buttons', () => {
     const html = dialogHtml({
@@ -943,19 +974,21 @@ describe('NodeEditDialog', () => {
     expect(html).not.toContain('保存中…');
   });
 
-  it('renders 10 owner role options, defaults to current node role and updates identity live', () => {
+  it('renders 15 owner role options, defaults to current node role and updates identity live', () => {
     const html12 = dialogHtml({ node: realNode(12) });
-    expect(OWNER_ROLES).toHaveLength(10);
+    expect(OWNER_ROLES).toHaveLength(15);
+    expect(dialogRoleOptions({ node: realNode(12) }).map((o) => o.value)).toEqual([...OWNER_ROLES]);
+    expect(dialogRoleOptions({ node: realNode(12) }).every((o) => o.label === o.value)).toBe(true);
     expect(html12).toContain('id="n-role-btn"');
     expect(html12).toContain('aria-controls="n-role-list"');
-    expect(html12).toMatch(/id="n-role"[^>]*value="研发经理"/);
-    expect(html12).toContain('<span class="sel-txt">研发经理</span>');
+    expect(html12).toMatch(/id="n-role"[^>]*value="部门经理"/);
+    expect(html12).toContain('<span class="sel-txt">部门经理</span>');
     const changed = dialogHtml({
       node: realNode(12),
       form: {
         status: '进行中',
         owner_name: '张三',
-        owner_role: '测试',
+        owner_role: '品质主管',
         owner_account_id: null,
         node_progress: '40',
         plan_start_date: '2026-12-01',
@@ -963,10 +996,10 @@ describe('NodeEditDialog', () => {
         actual_date: '',
       },
     });
-    expect(changed).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 测试</p>');
-    expect(changed).not.toContain('#12 设计评审 · EVT · 研发经理');
-    expect(changed).toMatch(/id="n-role"[^>]*value="测试"/);
-    expect(changed).toContain('<span class="sel-txt">测试</span>');
+    expect(changed).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 品质主管</p>');
+    expect(changed).not.toContain('#12 设计评审 · EVT · 部门经理');
+    expect(changed).toMatch(/id="n-role"[^>]*value="品质主管"/);
+    expect(changed).toContain('<span class="sel-txt">品质主管</span>');
     const emptyRole = dialogHtml({
       node: realNode(12),
       form: {
@@ -981,6 +1014,16 @@ describe('NodeEditDialog', () => {
       },
     });
     expect(emptyRole).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 产品经理</p>');
+  });
+
+  it('shows strict 15 role options and keeps an old residual role out of options', () => {
+    const expected = [
+      '产品经理', '产品总监', '项目经理', '项目经理助理', '交付经理',
+      '部门经理', '结构工程师', '硬件开发工程师', '嵌入式软件工程师', '嵌入式开发工程师', 'PCB工程师',
+      '生产总监', '生产经理', '品质主管', '仓库主管',
+    ];
+    expect(OWNER_ROLES).toEqual(expected);
+    expect(dialogRoleOptions({ form: { status: '进行中', owner_name: '张三', owner_role: '结构', owner_account_id: null, node_progress: '40', plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_date: '' } }).map((o) => o.value)).toEqual(expected);
   });
 
   it('links progress input UI to status', () => {
@@ -1119,19 +1162,19 @@ describe('NodeEditDialog', () => {
 
   it('shows the edited node identity line using real template fields', () => {
     const html12 = dialogHtml({ node: realNode(12) });
-    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 研发经理</p>');
-    expect(html12.match(/#12 设计评审 · EVT · 研发经理/g)?.length).toBe(1);
-    expect(html12.indexOf('#12 设计评审 · EVT · 研发经理')).toBeGreaterThan(
+    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 部门经理</p>');
+    expect(html12.match(/#12 设计评审 · EVT · 部门经理/g)?.length).toBe(1);
+    expect(html12.indexOf('#12 设计评审 · EVT · 部门经理')).toBeGreaterThan(
       html12.indexOf('id="node-edit-title">编辑节点</h2>'),
     );
-    expect(html12.indexOf('#12 设计评审 · EVT · 研发经理')).toBeLessThan(
+    expect(html12.indexOf('#12 设计评审 · EVT · 部门经理')).toBeLessThan(
       html12.indexOf('id="n-status-btn"'),
     );
 
     const html8 = dialogHtml({ node: realNode(8) });
-    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构</p>');
-    expect(html8).not.toContain('#12 设计评审 · EVT · 研发经理');
-    expect(html8).not.toContain('#8 设计评审 · EVT · 研发经理');
+    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构工程师</p>');
+    expect(html8).not.toContain('#12 设计评审 · EVT · 部门经理');
+    expect(html8).not.toContain('#8 设计评审 · EVT · 部门经理');
   });
 
   it('validates node fields before saving from the save button', () => {
@@ -1447,14 +1490,14 @@ describe('auto-strip phase filter', () => {
     rows[8].props.onClick();
     expect(onEdit).toHaveBeenLastCalledWith(realNode(12));
     const html12 = dialogHtml({ node: onEdit.mock.calls[0][0] });
-    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 研发经理</p>');
+    expect(html12).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 部门经理</p>');
 
     const cells = rows[4].props.children as TreeEl[];
     const editBtn = cells[8].props.children as TreeEl;
     editBtn.props.onClick({ stopPropagation: vi.fn() });
     expect(onEdit).toHaveBeenLastCalledWith(realNode(8));
     const html8 = dialogHtml({ node: onEdit.mock.calls[1][0] });
-    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构</p>');
+    expect(html8).toContain('<p class="node-edit-identity">#8 设计评审 · EVT · 结构工程师</p>');
   });
 });
 
@@ -1489,10 +1532,10 @@ describe('owner account payloads', () => {
       ...draftFromProject(project),
       owner_account_id: null,
       owner: '外部人员',
-      owner_role: '测试',
+      owner_role: '品质主管',
     };
     expect(buildDraftPatch(project, draft)).toEqual({
-      patch: { owner: '外部人员', owner_role: '测试', owner_account_id: null },
+      patch: { owner: '外部人员', owner_role: '品质主管', owner_account_id: null },
     });
   });
 
@@ -1505,7 +1548,7 @@ describe('owner account payloads', () => {
       plan_start_date: '2026-12-05',
       owner_account_id: 2,
       owner: '爱丽丝',
-      owner_role: '测试',
+      owner_role: '品质主管',
     };
     expect(
       buildDraftPatch(project, draft, {
@@ -1521,7 +1564,7 @@ describe('owner account payloads', () => {
     const form: NodeEditForm = {
       status: '进行中',
       owner_name: '爱丽丝',
-      owner_role: '测试',
+      owner_role: '品质主管',
       owner_account_id: 2,
       node_progress: '55',
       plan_start_date: '2026-12-01',
@@ -1545,7 +1588,7 @@ describe('owner account payloads', () => {
         plan_date: '2026-12-10',
         actual_date: '2026-12-08',
         owner_name: '爱丽丝',
-        owner_role: '测试',
+        owner_role: '品质主管',
         owner_account_id: 2,
       },
     });

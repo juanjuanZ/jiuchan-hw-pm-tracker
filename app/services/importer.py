@@ -33,18 +33,26 @@ PROJECT_HEADERS = {
     5: "型号",
     6: "总览",
     7: "产品经理",
-    8: "结构",
-    9: "硬件",
-    10: "嵌入式",
-    11: "测试",
+    8: "结构工程师",
+    9: "硬件开发工程师",
+    10: "嵌入式软件工程师",
+    11: "品质主管",
+}
+
+# 旧模板表头兼容（G–K 每列位接受新旧名字，L–AM 节点名不变）
+PROJECT_HEADER_ALIASES = {
+    8: ("结构",),
+    9: ("硬件",),
+    10: ("嵌入式",),
+    11: ("测试",),
 }
 
 ROLE_OWNER_COLUMNS = {
     "产品经理": 7,
-    "结构": 8,
-    "硬件": 9,
-    "嵌入式": 10,
-    "测试": 11,
+    "结构工程师": 8,
+    "硬件开发工程师": 9,
+    "嵌入式软件工程师": 10,
+    "品质主管": 11,
 }
 
 NODE_FILL_STATUS = {
@@ -334,7 +342,11 @@ def parse_import(
 
     for col, expected in PROJECT_HEADERS.items():
         actual = normalize_header(_cell_value(ws, merged, HEADER_ROW, col))
-        if actual != normalize_header(expected):
+        accepted = {
+            normalize_header(value)
+            for value in (expected, *PROJECT_HEADER_ALIASES.get(col, ()))
+        }
+        if actual not in accepted:
             errors.append(
                 ImportErrorItem(
                     HEADER_ROW,

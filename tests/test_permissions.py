@@ -63,7 +63,7 @@ def _node(client, project_id, node_no):
 
 
 def test_member_reads_but_cannot_create_delete_import(app, settings, ready_client):
-    member, _ = _make_member(ready_client, app, "alice", "李四", "结构")
+    member, _ = _make_member(ready_client, app, "alice", "李四", "结构工程师")
     created = _create_project(ready_client, "PERM-1")
     assert created.status_code == 201, created.text
     project_id = created.json()["project"]["id"]
@@ -98,15 +98,15 @@ def test_member_reads_but_cannot_create_delete_import(app, settings, ready_clien
 
 
 def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_client):
-    alice, alice_account = _make_member(ready_client, app, "alice", "李四", "结构")
-    bob, _ = _make_member(ready_client, app, "bob", "王五", "测试")
+    alice, alice_account = _make_member(ready_client, app, "alice", "李四", "结构工程师")
+    bob, _ = _make_member(ready_client, app, "bob", "王五", "品质主管")
 
     created = _create_project(ready_client, "PERM-3", owner_account_id=alice_account["id"])
     assert created.status_code == 201, created.text
     project = created.json()["project"]
     project_id = project["id"]
     assert project["owner"] == "李四"
-    assert project["owner_role"] == "结构"
+    assert project["owner_role"] == "结构工程师"
     assert project["owner_account_id"] == alice_account["id"]
 
     allowed = {
@@ -148,7 +148,7 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
     )
     assert node_owner.status_code == 200, node_owner.text
     assert node_owner.json()["owner_name"] == "李四"
-    assert node_owner.json()["owner_role"] == "结构"
+    assert node_owner.json()["owner_role"] == "结构工程师"
     assert node_owner.json()["owner_account_id"] == alice_account["id"]
     assert node_owner.json()["updated_by"] == "admin"
 
@@ -167,7 +167,7 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
 
     for body in (
         {"owner_name": "越权"},
-        {"owner_role": "测试"},
+        {"owner_role": "品质主管"},
         {"owner_account_id": alice_account["id"]},
     ):
         resp = alice.patch(f"/api/projects/{project_id}/nodes/1", json=body)
@@ -175,7 +175,7 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
         assert resp.json() == {"detail": "forbidden_fields"}
     before = _node(ready_client, project_id, 1)
     assert before["owner_name"] == "李四"
-    assert before["owner_role"] == "结构"
+    assert before["owner_role"] == "结构工程师"
 
     other_node = bob.patch(f"/api/projects/{project_id}/nodes/1", json={"status": "已完成"})
     assert other_node.status_code == 403
@@ -210,9 +210,9 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
 
 
 def test_owner_account_snapshot_override_clear_and_validation(settings, ready_client):
-    first = _create_account(ready_client, "same1", "同名", "结构").json()["account"]
-    second = _create_account(ready_client, "same2", "同名", "测试").json()["account"]
-    resting = _create_account(ready_client, "resting", "停用者", "软件PM").json()["account"]
+    first = _create_account(ready_client, "same1", "同名", "结构工程师").json()["account"]
+    second = _create_account(ready_client, "same2", "同名", "品质主管").json()["account"]
+    resting = _create_account(ready_client, "resting", "停用者", "项目经理").json()["account"]
     disabled = ready_client.patch(
         f"/api/accounts/{resting['id']}", json={"is_active": False}
     )
@@ -223,18 +223,18 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
         "OWN-1",
         owner_account_id=first["id"],
         owner="手填名字",
-        owner_role="测试",
+        owner_role="品质主管",
     )
     assert p1.status_code == 201, p1.text
     project = p1.json()["project"]
     assert project["owner"] == "同名"
-    assert project["owner_role"] == "测试"
+    assert project["owner_role"] == "品质主管"
     assert project["owner_account_id"] == first["id"]
 
     p2 = _create_project(ready_client, "OWN-2", owner_account_id=second["id"])
     assert p2.status_code == 201, p2.text
     assert p2.json()["project"]["owner"] == "同名"
-    assert p2.json()["project"]["owner_role"] == "测试"
+    assert p2.json()["project"]["owner_role"] == "品质主管"
     assert p2.json()["project"]["owner_account_id"] == second["id"]
 
     missing = _create_project(ready_client, "OWN-MISS", owner_account_id=99999)
@@ -244,7 +244,7 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
     inactive = _create_project(ready_client, "OWN-INACT", owner_account_id=resting["id"])
     assert inactive.status_code == 201, inactive.text
     assert inactive.json()["project"]["owner"] == "停用者"
-    assert inactive.json()["project"]["owner_role"] == "软件PM"
+    assert inactive.json()["project"]["owner_role"] == "项目经理"
 
     project_id = project["id"]
     switched = ready_client.patch(
@@ -252,7 +252,7 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
     )
     assert switched.status_code == 200, switched.text
     assert switched.json()["project"]["owner"] == "同名"
-    assert switched.json()["project"]["owner_role"] == "测试"
+    assert switched.json()["project"]["owner_role"] == "品质主管"
     assert switched.json()["project"]["owner_account_id"] == second["id"]
 
     override_owner = ready_client.patch(
@@ -289,7 +289,7 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
     )
     assert manual_owner.status_code == 200, manual_owner.text
     assert manual_owner.json()["project"]["owner"] == "外部负责人"
-    assert manual_owner.json()["project"]["owner_role"] == "结构"
+    assert manual_owner.json()["project"]["owner_role"] == "结构工程师"
     assert manual_owner.json()["project"]["owner_account_id"] is None
 
     linked = ready_client.patch(
@@ -297,10 +297,10 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
     )
     assert linked.json()["project"]["owner_account_id"] == first["id"]
     manual_role = ready_client.patch(
-        f"/api/projects/{project_id}", json={"owner_role": "研发经理"}
+        f"/api/projects/{project_id}", json={"owner_role": "部门经理"}
     )
     assert manual_role.status_code == 200, manual_role.text
-    assert manual_role.json()["project"]["owner_role"] == "研发经理"
+    assert manual_role.json()["project"]["owner_role"] == "部门经理"
     assert manual_role.json()["project"]["owner_account_id"] is None
 
     bad_patch = ready_client.patch(
@@ -336,9 +336,9 @@ def test_owner_account_snapshot_override_clear_and_validation(settings, ready_cl
 
 
 def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, ready_client):
-    first = _create_account(ready_client, "same1", "同名", "结构").json()["account"]
-    second = _create_account(ready_client, "same2", "同名", "测试").json()["account"]
-    resting = _create_account(ready_client, "resting", "停用者", "软件PM").json()["account"]
+    first = _create_account(ready_client, "same1", "同名", "结构工程师").json()["account"]
+    second = _create_account(ready_client, "same2", "同名", "品质主管").json()["account"]
+    resting = _create_account(ready_client, "resting", "停用者", "项目经理").json()["account"]
     assert ready_client.patch(
         f"/api/accounts/{resting['id']}", json={"is_active": False}
     ).status_code == 200
@@ -355,17 +355,17 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     )
     assert snap.status_code == 200, snap.text
     assert snap.json()["owner_name"] == "同名"
-    assert snap.json()["owner_role"] == "结构"
+    assert snap.json()["owner_role"] == "结构工程师"
     assert snap.json()["owner_account_id"] == first["id"]
     assert snap.json()["updated_by"] == "管理员甲"
 
     explicit = ready_client.patch(
         f"/api/projects/{project_id}/nodes/1",
-        json={"owner_account_id": second["id"], "owner_role": "研发经理"},
+        json={"owner_account_id": second["id"], "owner_role": "部门经理"},
     )
     assert explicit.status_code == 200, explicit.text
     assert explicit.json()["owner_name"] == "同名"
-    assert explicit.json()["owner_role"] == "研发经理"
+    assert explicit.json()["owner_role"] == "部门经理"
     assert explicit.json()["owner_account_id"] == second["id"]
 
     override_name = ready_client.patch(
@@ -374,13 +374,13 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     )
     assert override_name.status_code == 200, override_name.text
     assert override_name.json()["owner_name"] == "同名"
-    assert override_name.json()["owner_role"] == "结构"
+    assert override_name.json()["owner_role"] == "结构工程师"
     assert override_name.json()["owner_account_id"] == first["id"]
 
     switched = ready_client.patch(
         f"/api/projects/{project_id}/nodes/1", json={"owner_account_id": first["id"]}
     )
-    assert switched.json()["owner_role"] == "结构"
+    assert switched.json()["owner_role"] == "结构工程师"
     assert switched.json()["owner_account_id"] == first["id"]
 
     cleared = ready_client.patch(
@@ -388,7 +388,7 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["owner_name"] == "同名"
-    assert cleared.json()["owner_role"] == "结构"
+    assert cleared.json()["owner_role"] == "结构工程师"
     assert cleared.json()["owner_account_id"] is None
 
     assert ready_client.patch(
@@ -399,7 +399,7 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     )
     assert manual_name.status_code == 200, manual_name.text
     assert manual_name.json()["owner_name"] == "外部人员"
-    assert manual_name.json()["owner_role"] == "结构"
+    assert manual_name.json()["owner_role"] == "结构工程师"
     assert manual_name.json()["owner_account_id"] is None
 
     assert ready_client.patch(
@@ -418,7 +418,7 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     )
     assert inactive.status_code == 200, inactive.text
     assert inactive.json()["owner_name"] == "停用者"
-    assert inactive.json()["owner_role"] == "软件PM"
+    assert inactive.json()["owner_role"] == "项目经理"
 
     changed = ready_client.patch(
         f"/api/projects/{project_id}", json={"status": "已完成"}
@@ -439,7 +439,7 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
 
 
 def test_import_uses_display_name_and_clears_owner_account(settings, ready_client):
-    account = _create_account(ready_client, "alice", "李四", "结构").json()["account"]
+    account = _create_account(ready_client, "alice", "李四", "结构工程师").json()["account"]
     assert ready_client.patch(
         "/api/accounts/1", json={"display_name": "管理员甲"}
     ).status_code == 200

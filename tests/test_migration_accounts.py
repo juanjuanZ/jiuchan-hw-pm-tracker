@@ -103,8 +103,8 @@ def test_accounts_roles_migration_backfills_all_existing_accounts(tmp_path):
         ("legacy", "legacy", "产品经理", "admin", 1, "scrypt$legacy", 0, 1),
     ]
     assert sessions == [("hash-1", 1), ("hash-2", 2)]
-    assert project == ("JC-001", "旧项目", "张三", "结构", None)
-    assert node == (7, "设计图纸", "结构", "李四", None, None, "进行中")
+    assert project == ("JC-001", "旧项目", "张三", "结构工程师", None)
+    assert node == (7, "设计图纸", "结构工程师", "李四", None, None, "进行中")
     assert log == ("未开始", "进行中", "张三")
     assert logs_count == 0
     node_fk = next(row for row in fk_rows if row[2] == "admin")

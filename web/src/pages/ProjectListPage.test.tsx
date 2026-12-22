@@ -277,10 +277,10 @@ describe('cell helpers', () => {
 
   it('shows owner as 姓名 · 岗位 and blank role as dash', () => {
     const html = renderToStaticMarkup(
-      <ProjectRowView row={makeRow({ owner: '张三', owner_role: '结构' })} />,
+      <ProjectRowView row={makeRow({ owner: '张三', owner_role: '结构工程师' })} />,
     );
-    expect(html).toContain('<td title="张三 · 结构">张三 · 结构</td>');
-    expect(html).not.toContain('<td title="张三 · 结构">张三</td>');
+    expect(html).toContain('<td title="张三 · 结构工程师">张三 · 结构工程师</td>');
+    expect(html).not.toContain('<td title="张三 · 结构工程师">张三</td>');
 
     const blankRole = renderToStaticMarkup(
       <ProjectRowView row={makeRow({ owner: '张三', owner_role: '' })} />,
@@ -288,13 +288,13 @@ describe('cell helpers', () => {
     expect(blankRole).toContain('<td title="张三 · —">张三 · —</td>');
 
     const empty = renderToStaticMarkup(
-      <ProjectRowView row={makeRow({ owner: '', owner_role: '结构' })} />,
+      <ProjectRowView row={makeRow({ owner: '', owner_role: '结构工程师' })} />,
     );
     expect(empty).toContain('<td>—</td>');
     expect(empty).not.toContain('·');
 
     const dash = renderToStaticMarkup(
-      <ProjectRowView row={makeRow({ owner: '—', owner_role: '结构' })} />,
+      <ProjectRowView row={makeRow({ owner: '—', owner_role: '结构工程师' })} />,
     );
     expect(dash).toContain('<td>—</td>');
     expect(dash).not.toContain('·');

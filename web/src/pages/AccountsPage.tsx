@@ -435,11 +435,7 @@ export function AccountFormDialog({
     onSubmit();
   }
 
-  const jobOptions: string[] = OWNER_ROLES.includes(values.job_role as (typeof OWNER_ROLES)[number])
-    ? [...OWNER_ROLES]
-    : values.job_role
-      ? [values.job_role, ...OWNER_ROLES]
-      : [...OWNER_ROLES];
+  const jobOptions: string[] = [...OWNER_ROLES];
 
   return (
     <div

@@ -21,7 +21,7 @@ function item(overrides: Partial<ReminderItem> = {}): ReminderItem {
     node_no: 5,
     node_name: 'EVT 样机',
     phase: 'EVT',
-    owner_role: '硬件',
+    owner_role: '硬件开发工程师',
     owner_name: '张三',
     plan_date: '2026-12-15',
     created_at: '2026-12-20T01:05:00',
@@ -139,7 +139,7 @@ describe('ReminderCenterView 七列表格', () => {
           node_no: 7,
           node_name: 'PVT 样机',
           phase: 'PVT',
-          owner_role: '结构',
+          owner_role: '结构工程师',
           owner_name: '',
           plan_date: '2026-12-23',
           created_at: '2026-12-19T01:05:00',
@@ -172,8 +172,8 @@ describe('ReminderCenterView 七列表格', () => {
 
     expect(html).toContain('示例项目（P-001·M-1）');
     expect(html).toContain('#5 EVT 样机');
-    expect(html).toContain('EVT · 硬件');
-    expect(html).toContain('张三 · 硬件');
+    expect(html).toContain('EVT · 硬件开发工程师');
+    expect(html).toContain('张三 · 硬件开发工程师');
     expect(html).toContain('2026-12-15');
     expect(html).toContain('2026-12-20 09:05');
     expect(html).toContain('2026-12-21 00:10');
