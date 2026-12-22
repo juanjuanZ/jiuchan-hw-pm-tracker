@@ -269,7 +269,10 @@ def update_node(
     if final["status"] != node.status:
         if final["status"] == "进行中":
             if final["actual_start_date"] is None:
-                final["actual_start_date"] = today or today_shanghai()
+                auto_date = today or today_shanghai()
+                if final["actual_date"] is not None and final["actual_date"] < auto_date:
+                    auto_date = final["actual_date"]
+                final["actual_start_date"] = auto_date
         elif final["status"] in ("未开始", "不适用"):
             final["actual_start_date"] = None
     if (
