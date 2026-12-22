@@ -1,0 +1,785 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, patchNode } from '../api/client';
+import type { Account, AuthUser, Phase, PhaseProgress, ProjectNode } from '../api/types';
+import { OWNER_ROLES } from '../api/types';
+import OwnerCombo from '../components/OwnerCombo';
+import DateBox, { parseLoose } from '../components/DateBox';
+import ProjectNodeTable, {
+  nodeDatePairError,
+  nodeDomId,
+  nodeProgressCheck,
+  nodeProgressText,
+} from './ProjectNodeTable';
+import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return { ...actual, patchNode: vi.fn() };
+});
+
+const mockedPatchNode = vi.mocked(patchNode);
+
+beforeEach(() => {
+  mockedPatchNode.mockReset();
+});
+
+const admin: AuthUser = {
+  id: 1,
+  username: 'admin',
+  display_name: '管理员',
+  job_role: '产品经理',
+  role: 'admin',
+  must_change_password: false,
+  onboarding_completed: true,
+};
+const member: AuthUser = { ...admin, id: 1, username: 'zhangsan', display_name: '张三', role: 'member' };
+const otherMember: AuthUser = { ...member, id: 2, username: 'lisi', display_name: '李四' };
+
+const accounts: Account[] = [
+  { id: 1, username: 'zhangsan', display_name: '张三', job_role: '产品经理', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
+  { id: 2, username: 'lisi', display_name: '李四', job_role: '测试', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
+  ...Array.from({ length: 8 }, (_, i) => ({
+    id: 10 + i,
+    username: `user${i}`,
+    display_name: `用户${i}`,
+    job_role: '研发经理',
+    role: 'member' as const,
+    is_active: true,
+    must_change_password: false,
+    last_login_at: null,
+  })),
+];
+
+function node(overrides: Partial<ProjectNode> = {}): ProjectNode {
+  return {
+    node_no: 1,
+    name: '需求评审',
+    phase: '立项',
+    owner_role: '产品经理',
+    owner_name: '张三',
+    owner_account_id: 1,
+    updated_by: null,
+    status: '进行中',
+    plan_start_date: '2026-12-01',
+    plan_date: '2026-12-10',
+    actual_date: null,
+    node_progress: 40,
+    ...overrides,
+  };
+}
+
+function makeGroups(nodes: ProjectNode[] = [node()]): { phase: Phase; nodes: ProjectNode[] }[] {
+  return [{ phase: '立项', nodes }];
+}
+
+const phaseProgress: Record<Phase, PhaseProgress> = {
+  立项: { completed: 0, applicable: 1 },
+  EVT: { completed: 0, applicable: 0 },
+  DVT: { completed: 0, applicable: 0 },
+};
+
+function byId(tree: TestElement, id: string): TestElement {
+  const el = collectElements(tree).find((item) => item.props.id === id);
+  if (!el) throw new Error(`element #${id} not found`);
+  return el;
+}
+
+function allByClass(tree: TestElement, cls: string): TestElement[] {
+  return collectElements(tree).filter((item) =>
+    String(item.props.className ?? '').split(/\s+/).includes(cls),
+  );
+}
+
+function click(el: TestElement) {
+  (el.props.onClick as ((event?: unknown) => void) | undefined)?.({
+    preventDefault: vi.fn(),
+    stopPropagation: vi.fn(),
+    target: {},
+    currentTarget: {},
+  });
+}
+
+function key(el: TestElement, keyName: string, extra: Record<string, unknown> = {}) {
+  (el.props.onKeyDown as ((event: unknown) => void) | undefined)?.({
+    key: keyName,
+    preventDefault: vi.fn(),
+    stopPropagation: vi.fn(),
+    ...extra,
+  });
+}
+
+async function flush() {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+function tableHarness(props: Partial<Parameters<typeof ProjectNodeTable>[0]> = {}) {
+  const showToast = vi.fn();
+  const onSaved = vi.fn();
+  const onEdit = vi.fn();
+  const h = createHookHarness(ProjectNodeTable, {
+    groups: makeGroups(),
+    phaseProgress,
+    stopped: false,
+    today: '2026-12-22',
+    projectId: 7,
+    accounts,
+    user: admin,
+    member: false,
+    onEdit,
+    onSaved,
+    showToast,
+    ...props,
+  });
+  return { ...h, showToast, onSaved, onEdit };
+}
+
+describe('node inline helpers', () => {
+  it('formats progress, validates progress with exact messages and date pairs', () => {
+    expect(nodeDomId(7, 1)).toBe('p7-n1');
+    expect(nodeProgressText(node({ node_progress: 40 }))).toBe('40%');
+    expect(nodeProgressText(node({ status: '已完成', node_progress: 40 }))).toBe('100%');
+    expect(nodeProgressText(node({ status: '不适用', node_progress: 40 }))).toBe('—');
+    expect(nodeProgressText(node({ node_progress: null }))).toBe('—');
+    expect(nodeProgressCheck('')).toEqual({
+      value: null,
+      error: '节点进度不能为空：请填写 0–100 的整数，如 60（当前为空）',
+    });
+    expect(nodeProgressCheck('6.5')).toEqual({
+      value: null,
+      error: '节点进度须为 0–100 的整数：请填写 0 到 100 之间的整数，如 60（当前输入 6.5）',
+    });
+    expect(nodeProgressCheck('101')).toEqual({
+      value: null,
+      error: '节点进度须在 0–100 之间：请填写 0 到 100 的整数（当前输入 101）',
+    });
+    expect(nodeProgressCheck('60')).toEqual({ value: 60, error: '' });
+    const n = node();
+    expect(nodeDatePairError(n, 'planEnd', '2026-11-30')).toBe(
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
+    );
+    expect(nodeDatePairError(n, 'planStart', '2026-12-11')).toBe(
+      '计划开始日不能晚于计划完成日：请改到 2026-12-10 或之前（当前输入 2026-12-11）',
+    );
+    expect(nodeDatePairError(node({ plan_date: null, actual_date: '2026-12-05' }), 'planStart', '2026-12-06')).toBe(
+      '计划开始日不能晚于实际完成日：请改到 2026-12-05 或之前（当前输入 2026-12-06）',
+    );
+    expect(nodeDatePairError(node({ plan_date: null }), 'actualEnd', '2026-11-30')).toBe(
+      '实际完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
+    );
+  });
+
+  it('parses loose dates and rejects invalid formats in DateBox', () => {
+    expect(parseLoose('')).toBe('');
+    expect(parseLoose('2026/12/5')).toBe('2026-12-05');
+    expect(parseLoose('20261205')).toBe('2026-12-05');
+    expect(parseLoose('2026年12月5日')).toBe('2026-12-05');
+    expect(parseLoose('2026-13-40')).toBeNull();
+    expect(parseLoose('abc')).toBeNull();
+    const h = createHookHarness(DateBox, {
+      id: 'd',
+      value: '2026-12-01',
+      onCommit: vi.fn(),
+    });
+    (byId(h.tree(), 'd').props.onChange as (event: unknown) => void)({ target: { value: 'bad' } });
+    h.render();
+    key(byId(h.tree(), 'd'), 'Enter');
+    h.render();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'mf-err' && el.props.children === '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「bad」）',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('ProjectNodeTable layout and permissions', () => {
+  it('renders 9 columns, owner name + role cell, no row click handler and admin edit button', () => {
+    const onEdit = vi.fn();
+    const html = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups()}
+        phaseProgress={phaseProgress}
+        stopped={false}
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={admin}
+        member={false}
+        onEdit={onEdit}
+      />,
+    );
+    const headers = ['序号', '节点名称', '节点负责人', '状态', '节点进度%', '计划开始日', '计划完成日', '实际完成日', '操作'];
+    let last = -1;
+    for (const label of headers) {
+      const index = html.indexOf(`>${label}</div>`);
+      expect(index, label).toBeGreaterThan(last);
+      last = index;
+    }
+    expect(html).toContain('class="ncell ncell-owner n-owner"');
+    expect(html).toContain('class="role-dot">· </span>');
+    expect(html).toContain('class="badge nd-run"');
+    expect(html).toContain('class="mini-btn node-edit-btn"');
+    expect(html).toContain('data-node="p7-n1"');
+    expect(html).toContain('aria-label="修改节点负责人"');
+
+    const h = tableHarness();
+    const rows = allByClass(h.tree(), 'nrow').filter((el) => el.props['data-node'] === 'p7-n1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].props.onClick).toBeUndefined();
+  });
+
+  it('member edits own node only 5 fields, admin-only owner/role readonly spans', () => {
+    const ownHtml = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups()}
+        phaseProgress={phaseProgress}
+        stopped={false}
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={member}
+        member
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(ownHtml).not.toContain('node-edit-btn');
+    expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-owner"');
+    expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-role"');
+    for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualEnd']) {
+      expect(ownHtml).toContain(`class="nv edit" id="nf-p7-n1-${field}"`);
+    }
+
+    const otherHtml = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups()}
+        phaseProgress={phaseProgress}
+        stopped={false}
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={otherMember}
+        member
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(otherHtml).not.toContain('class="nv edit"');
+
+    const stoppedHtml = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups()}
+        phaseProgress={phaseProgress}
+        stopped
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={admin}
+        member={false}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(stoppedHtml).not.toContain('node-edit-btn');
+    expect(stoppedHtml).not.toContain('class="nv edit"');
+    expect((stoppedHtml.match(/class="nv ro"/g) ?? []).length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('opens full node edit dialog only via operation column button', () => {
+    const h = tableHarness();
+    const row = allByClass(h.tree(), 'nrow').find((el) => el.props['data-node'] === 'p7-n1')!;
+    expect(row.props.onClick).toBeUndefined();
+    const btn = collectElements(h.tree()).find((el) => el.props.className === 'mini-btn node-edit-btn')!;
+    click(btn);
+    expect(h.onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 1 }));
+  });
+
+  it('shows empty owner/role and progress states as specified', () => {
+    const html = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups([
+          node({ owner_name: '', owner_role: '', node_progress: null, status: '未开始' }),
+          node({ node_no: 2, name: 'n2', status: '已完成', node_progress: 80 }),
+          node({ node_no: 3, name: 'n3', status: '不适用', node_progress: 30 }),
+        ])}
+        phaseProgress={phaseProgress}
+        stopped={false}
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={admin}
+        member={false}
+      />,
+    );
+    expect(html).toContain('class="empty-v">未指定</span>');
+    expect(html).toContain('class="empty-v">未指定岗位</span>');
+    expect(html).toContain('100%');
+    expect(html).toContain('class="empty-v">—</span>');
+  });
+});
+
+describe('ProjectNodeTable inline editing', () => {
+  it('owner inline constructs OwnerCombo with immediate open/prefill and saves account pick/clear/manual with toast', async () => {
+    const updated = node({ owner_name: '李四', owner_role: '测试', owner_account_id: 2 });
+    mockedPatchNode.mockResolvedValue(updated);
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-owner'));
+    h.render();
+    const combo = collectElements(h.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    expect(combo).toBeTruthy();
+    expect(combo?.props.mode).toBe('inline');
+    expect(combo?.props.ariaLabel).toBe('节点负责人');
+    expect(combo?.props.selected).toEqual({ name: '张三', role: '产品经理', isAccount: true });
+    (combo?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('李四', '测试', true);
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '李四',
+      owner_role: '测试',
+      owner_account_id: 2,
+    });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(h.onSaved).toHaveBeenCalledWith(expect.objectContaining({ owner_name: '李四' }));
+    expect(collectElements(h.tree()).some((el) => el.props.inputId === 'node-inline-owner')).toBe(false);
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ owner_name: '手填人', owner_role: '产品经理', owner_account_id: null }));
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-owner'));
+    h2.render();
+    const combo2 = collectElements(h2.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    (combo2?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('手填人', null, false);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '手填人',
+      owner_role: '产品经理',
+      owner_account_id: null,
+    });
+    expect(h2.showToast).toHaveBeenCalledWith('已保存');
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ owner_name: '', owner_role: '产品经理', owner_account_id: null }));
+    const h3 = tableHarness();
+    click(byId(h3.tree(), 'nf-p7-n1-owner'));
+    h3.render();
+    const combo3 = collectElements(h3.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    (combo3?.props.onClear as () => void)();
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '',
+      owner_role: '产品经理',
+      owner_account_id: null,
+    });
+    expect(h3.showToast).toHaveBeenCalledWith('已保存');
+
+    const h4 = tableHarness();
+    click(byId(h4.tree(), 'nf-p7-n1-owner'));
+    h4.render();
+    const combo4 = collectElements(h4.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    (combo4?.props.onCancel as () => void)();
+    h4.render();
+    expect(collectElements(h4.tree()).some((el) => el.props.inputId === 'node-inline-owner')).toBe(false);
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+  });
+
+  it('owner combo lists only names, max 8 options with hand-fill and more hint, no .op-sub', () => {
+    const manyAccounts = [...accounts];
+    const html = renderToStaticMarkup(
+      <OwnerCombo
+        mode="inline"
+        inputId="node-inline-owner"
+        ariaLabel="节点负责人"
+        accounts={manyAccounts}
+        selected={{ name: '', role: '产品经理', isAccount: false }}
+        defaultRole="产品经理"
+        onPick={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(html).not.toContain('op-sub');
+    expect(html).toContain('id="node-inline-owner"');
+    expect(html).toContain('aria-label="节点负责人"');
+    expect((html.match(/class="op-opt/g) ?? []).length).toBe(8);
+    expect(html).toContain('还有 2 条，请继续输入缩小范围');
+  });
+
+  it('role inline uses custom popup, skips same value, saves changed and supports keyboard', async () => {
+    mockedPatchNode.mockResolvedValue(node({ owner_role: OWNER_ROLES[1] }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-role'));
+    h.render();
+    const trigger = byId(h.tree(), 'nf-p7-n1-role');
+    expect(trigger.props['aria-expanded']).toBe('true');
+    expect(trigger.props['aria-activedescendant']).toBe('npop-p7-n1-role-o0');
+    const pop = byId(h.tree(), 'npop-p7-n1-role');
+    expect(pop.props.role).toBe('listbox');
+    expect(pop.props['aria-label']).toBe('岗位');
+    const opts = collectElements(pop).filter((el) => el.props.role === 'option');
+    expect(opts).toHaveLength(OWNER_ROLES.length);
+    click(opts[0]);
+    h.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'npop-p7-n1-role')).toBe(false);
+    click(byId(h.tree(), 'nf-p7-n1-role'));
+    h.render();
+    const pop2 = byId(h.tree(), 'npop-p7-n1-role');
+    key(pop2, 'ArrowDown');
+    h.render();
+    key(byId(h.tree(), 'npop-p7-n1-role'), 'Enter');
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { owner_role: OWNER_ROLES[1] });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-role'));
+    h2.render();
+    key(byId(h2.tree(), 'npop-p7-n1-role'), 'Escape');
+    h2.render();
+    expect(collectElements(h2.tree()).some((el) => el.props.id === 'npop-p7-n1-role')).toBe(false);
+    expect(byId(h2.tree(), 'nf-p7-n1-role').props['aria-expanded']).toBe('false');
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+  });
+
+  it('status inline saves values, forces progress rules, skips same value and supports keyboard', async () => {
+    mockedPatchNode.mockResolvedValue(node({ status: '已完成', node_progress: 100 }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-status'));
+    h.render();
+    const pop = byId(h.tree(), 'npop-p7-n1-status');
+    expect(pop.props.role).toBe('listbox');
+    expect(pop.props['aria-label']).toBe('节点状态');
+    const opts = collectElements(pop).filter((el) => el.props.role === 'option');
+    expect(opts.map((o) => o.props['data-val'])).toEqual(['未开始', '进行中', '已完成', '不适用']);
+    expect(collectElements(pop).some((el) => String(el.props.className).includes('badge nd-run'))).toBe(true);
+    click(opts[2]);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { status: '已完成', node_progress: 100 });
+    expect(h.showToast).toHaveBeenCalledWith('已保存 · 已完成节点进度固定 100%');
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ status: '不适用', node_progress: null }));
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-status'));
+    h2.render();
+    const opts2 = collectElements(byId(h2.tree(), 'npop-p7-n1-status')).filter((el) => el.props.role === 'option');
+    click(opts2[3]);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { status: '不适用', node_progress: null });
+    expect(h2.showToast).toHaveBeenCalledWith('已保存');
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ status: '进行中', node_progress: 0 }));
+    const h3 = tableHarness({ groups: makeGroups([node({ status: '未开始', node_progress: null })]) });
+    click(byId(h3.tree(), 'nf-p7-n1-status'));
+    h3.render();
+    const opts3 = collectElements(byId(h3.tree(), 'npop-p7-n1-status')).filter((el) => el.props.role === 'option');
+    click(opts3[1]);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { status: '进行中', node_progress: 0 });
+
+    mockedPatchNode.mockReset();
+    const h4 = tableHarness();
+    click(byId(h4.tree(), 'nf-p7-n1-status'));
+    h4.render();
+    const opts4 = collectElements(byId(h4.tree(), 'npop-p7-n1-status')).filter((el) => el.props.role === 'option');
+    click(opts4[1]);
+    h4.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+
+    const h5 = tableHarness();
+    click(byId(h5.tree(), 'nf-p7-n1-status'));
+    h5.render();
+    key(byId(h5.tree(), 'npop-p7-n1-status'), 'Escape');
+    h5.render();
+    expect(collectElements(h5.tree()).some((el) => el.props.id === 'npop-p7-n1-status')).toBe(false);
+  });
+
+  it('progress inline validates exact messages, shows invalid without toast, saves valid value once', async () => {
+    mockedPatchNode.mockResolvedValue(node({ node_progress: 60 }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-progress'));
+    h.render();
+    const input = byId(h.tree(), 'nin-p7-n1-progress');
+    expect(input.props['aria-label']).toBe('节点进度%');
+    expect(input.props['aria-expanded']).toBe('true');
+    expect(input.props.value).toBe('40');
+    (input.props.onChange as (event: unknown) => void)({ target: { value: '' } });
+    h.render();
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    h.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'fld-err' && el.props.children === '节点进度不能为空：请填写 0–100 的整数，如 60（当前为空）',
+      ),
+    ).toBe(true);
+    expect(String(byId(h.tree(), 'nin-p7-n1-progress').props.className)).toContain('invalid');
+    expect(byId(h.tree(), 'nin-p7-n1-progress').props['aria-invalid']).toBe('true');
+    expect(h.showToast).not.toHaveBeenCalled();
+
+    (byId(h.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '6.5' } });
+    h.render();
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    h.render();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'fld-err' && el.props.children === '节点进度须为 0–100 的整数：请填写 0 到 100 之间的整数，如 60（当前输入 6.5）',
+      ),
+    ).toBe(true);
+    (byId(h.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '101' } });
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.className === 'fld-err')).toBe(false);
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    h.render();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'fld-err' && el.props.children === '节点进度须在 0–100 之间：请填写 0 到 100 的整数（当前输入 101）',
+      ),
+    ).toBe(true);
+
+    (byId(h.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '60' } });
+    h.render();
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { node_progress: 60 });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'nin-p7-n1-progress')).toBe(false);
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ node_progress: 40 }));
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-progress'));
+    h2.render();
+    (byId(h2.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '40' } });
+    h2.render();
+    key(byId(h2.tree(), 'nin-p7-n1-progress'), 'Enter');
+    h2.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(h2.showToast).not.toHaveBeenCalled();
+
+    const h3 = tableHarness({ groups: makeGroups([node({ status: '已完成', node_progress: 100 })]) });
+    expect(byId(h3.tree(), 'nf-p7-n1-progress').props.className).toBe('nv ro');
+    const h4 = tableHarness({ groups: makeGroups([node({ status: '不适用', node_progress: null })]) });
+    expect(byId(h4.tree(), 'nf-p7-n1-progress').props.className).toBe('nv ro');
+  });
+
+  it('progress inline cancels on Escape without saving and saves on blur', async () => {
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-progress'));
+    h.render();
+    (byId(h.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '60' } });
+    h.render();
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Escape');
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'nin-p7-n1-progress')).toBe(false);
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+
+    mockedPatchNode.mockResolvedValue(node({ node_progress: 70 }));
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-progress'));
+    h2.render();
+    (byId(h2.tree(), 'nin-p7-n1-progress').props.onChange as (event: unknown) => void)({ target: { value: '70' } });
+    h2.render();
+    (byId(h2.tree(), 'nin-p7-n1-progress').props.onBlur as () => void)();
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { node_progress: 70 });
+    expect(h2.showToast).toHaveBeenCalledWith('已保存');
+  });
+
+  it('node dates use inline DateBox ids/labels, validate pairs/format, save/clear with toast, Esc restores', async () => {
+    mockedPatchNode.mockResolvedValue(node({ plan_date: '2026-12-08' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-planEnd'));
+    h.render();
+    let box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
+    expect(box?.props.panelId).toBe('ndfp-p7-n1-planEnd');
+    expect(box?.props.ariaLabel).toBe('计划完成日');
+    expect(byId(h.tree(), 'nf-p7-n1-planEnd').props['aria-controls']).toBe('ndfp-p7-n1-planEnd');
+    expect((box?.props.onCommit as (v: string) => string | null)('2026-11-30')).toBe(
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
+    );
+    h.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'fld-err' && String(el.props.children).startsWith('计划完成日不能早于计划开始日'),
+      ),
+    ).toBe(true);
+    (collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd')?.props.onCancel as () => void)();
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndf-p7-n1-planEnd')).toBe(false);
+
+    click(byId(h.tree(), 'nf-p7-n1-planEnd'));
+    h.render();
+    box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
+    expect((box?.props.onCommit as (v: string) => string | null)('2026-12-08')).toBeNull();
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { plan_date: '2026-12-08' });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ actual_date: null }));
+    const h2 = tableHarness({ groups: makeGroups([node({ actual_date: '2026-12-09' })]) });
+    click(byId(h2.tree(), 'nf-p7-n1-actualEnd'));
+    h2.render();
+    const actualBox = collectElements(h2.tree()).find((el) => el.props.id === 'ndf-p7-n1-actualEnd');
+    expect(actualBox?.props.ariaLabel).toBe('实际完成日');
+    (actualBox?.props.onCommit as (v: string) => string | null)('');
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { actual_date: null });
+
+    mockedPatchNode.mockReset();
+    const h3 = tableHarness();
+    click(byId(h3.tree(), 'nf-p7-n1-planStart'));
+    h3.render();
+    const startBox = collectElements(h3.tree()).find((el) => el.props.id === 'ndf-p7-n1-planStart');
+    expect(startBox?.props.ariaLabel).toBe('计划开始日');
+    (startBox?.props.onErrorChange as (msg: string) => void)(
+      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「bad」）',
+    );
+    h3.render();
+    expect(
+      collectElements(h3.tree()).some(
+        (el) => el.props.className === 'fld-err' && el.props.children === '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「bad」）',
+      ),
+    ).toBe(true);
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    (collectElements(h3.tree()).find((el) => el.props.id === 'ndf-p7-n1-planStart')?.props.onCancel as () => void)();
+    h3.render();
+    expect(collectElements(h3.tree()).some((el) => el.props.id === 'ndf-p7-n1-planStart')).toBe(false);
+  });
+
+  it('keeps status input, error and retry after patch failure', async () => {
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-status'));
+    h.render();
+    const opts = collectElements(byId(h.tree(), 'npop-p7-n1-status')).filter((el) => el.props.role === 'option');
+    click(opts[2]);
+    await flush();
+    h.render();
+    expect(h.showToast).not.toHaveBeenCalled();
+    expect(h.onSaved).not.toHaveBeenCalled();
+    expect(
+      collectElements(h.tree()).some(
+        (el) =>
+          el.props.className === 'fld-err' &&
+          el.props.children === '保存失败：项目已终止，不能再修改，请重试（当前输入 已完成）',
+      ),
+    ).toBe(true);
+    const pop = byId(h.tree(), 'npop-p7-n1-status');
+    expect(pop.props.role).toBe('listbox');
+    expect(byId(h.tree(), 'nf-p7-n1-status').props['aria-activedescendant']).toBe('npop-p7-n1-status-o2');
+    const row = allByClass(h.tree(), 'nrow').find((el) => el.props['data-node'] === 'p7-n1')!;
+    const rowText = collectElements(row)
+      .map((el) => (typeof el.props.children === 'string' ? el.props.children : ''))
+      .join('');
+    expect(rowText).toContain('进行中');
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ status: '已完成', node_progress: 100 }));
+    click(opts[2]);
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { status: '已完成', node_progress: 100 });
+    expect(h.showToast).toHaveBeenCalledWith('已保存 · 已完成节点进度固定 100%');
+    expect(h.onSaved).toHaveBeenCalled();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'npop-p7-n1-status')).toBe(false);
+  });
+
+  it('keeps progress input, error and retry after patch failure', async () => {
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-progress'));
+    h.render();
+    const input = byId(h.tree(), 'nin-p7-n1-progress');
+    (input.props.onChange as (event: unknown) => void)({ target: { value: '60' } });
+    h.render();
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    await flush();
+    h.render();
+    expect(h.showToast).not.toHaveBeenCalled();
+    expect(byId(h.tree(), 'nin-p7-n1-progress').props.value).toBe('60');
+    expect(
+      collectElements(h.tree()).some(
+        (el) =>
+          el.props.className === 'fld-err' &&
+          el.props.children === '保存失败：项目已终止，不能再修改，请重试（当前输入 60）',
+      ),
+    ).toBe(true);
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ node_progress: 60 }));
+    key(byId(h.tree(), 'nin-p7-n1-progress'), 'Enter');
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { node_progress: 60 });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'nin-p7-n1-progress')).toBe(false);
+  });
+
+  it('keeps date box, error and retry after patch failure', async () => {
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-planEnd'));
+    h.render();
+    let box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
+    expect((box?.props.onCommit as (v: string) => string | null)('2026-12-08')).toBeNull();
+    await flush();
+    h.render();
+    expect(h.showToast).not.toHaveBeenCalled();
+    box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
+    expect(box).toBeTruthy();
+    expect(
+      collectElements(h.tree()).some(
+        (el) =>
+          el.props.className === 'fld-err' &&
+          el.props.children === '保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-08）',
+      ),
+    ).toBe(true);
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ plan_date: '2026-12-08' }));
+    (box?.props.onCommit as (v: string) => string | null)('2026-12-08');
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { plan_date: '2026-12-08' });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndf-p7-n1-planEnd')).toBe(false);
+  });
+
+  it('keeps owner draft, error and retry after patch failure', async () => {
+    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-owner'));
+    h.render();
+    let combo = collectElements(h.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '测试', true);
+    await flush();
+    h.render();
+    expect(h.showToast).not.toHaveBeenCalled();
+    combo = collectElements(h.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    expect(combo?.props.query).toBe('李四');
+    expect(
+      collectElements(h.tree()).some(
+        (el) =>
+          el.props.className === 'fld-err' &&
+          el.props.children === '保存失败：项目已终止，不能再修改，请重试（当前输入 李四）',
+      ),
+    ).toBe(true);
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(node({ owner_name: '李四', owner_role: '测试', owner_account_id: 2 }));
+    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '测试', true);
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '李四',
+      owner_role: '测试',
+      owner_account_id: 2,
+    });
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.type === OwnerCombo)).toBe(false);
+  });
+});

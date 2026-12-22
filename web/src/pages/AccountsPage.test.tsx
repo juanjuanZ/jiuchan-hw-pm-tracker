@@ -1,8 +1,11 @@
+import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import accountsPageSource from './AccountsPage.tsx?raw';
 import { ApiError, createAccount, resetAccountPassword, updateAccount } from '../api/client';
-import type { Account, AuthUser } from '../api/types';
+import { OWNER_ROLES, type Account, type AuthUser } from '../api/types';
+import Select, { type SelectOption } from '../components/Select';
+import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 import AccountsPage, {
   ACCOUNT_TOASTS,
   AccountsConfirmDialog,
@@ -72,6 +75,22 @@ function account(overrides: Partial<Account> = {}): Account {
     last_login_at: null,
     ...overrides,
   };
+}
+
+
+function selectOptionsFromTree(tree: TestElement, id: string): SelectOption[] {
+  const select = collectElements(tree).find(
+    (el) => el.type === Select && el.props.id === id,
+  );
+  if (!select) throw new Error(`select not found: ${id}`);
+  return select.props.options as SelectOption[];
+}
+
+function dialogSelectOptions(
+  props: Parameters<typeof AccountFormDialog>[0],
+  id: string,
+): SelectOption[] {
+  return selectOptionsFromTree(createHookHarness(AccountFormDialog, props).tree(), id);
 }
 
 describe('AccountsTable', () => {
@@ -336,9 +355,31 @@ describe('account dialogs markup', () => {
     expect(html).not.toMatch(/id="acct-username"[^>]*maxlength/i);
     expect(html).not.toMatch(/id="acct-display"[^>]*maxlength/i);
     expect(html).toMatch(/id="acct-job"[^>]*aria-required="true"/);
-    expect(html).toContain('<option value="">请选择岗位</option>');
-    expect(html).toContain('<option value="member"');
-    expect(html).toContain('<option value="admin">管理员</option>');
+    expect(html).toContain('<span class="sel-txt">产品经理</span>');
+    expect(html).toMatch(/id="acct-job-value"[^>]*value="产品经理"/);
+    expect(html).toContain('<span class="sel-txt">成员</span>');
+    expect(html).toMatch(/id="acct-role-value"[^>]*value="member"/);
+    expect(html).not.toContain('<option');
+    expect(html).not.toContain('<select');
+    const createProps = {
+      mode: 'create' as const,
+      values: EMPTY_ACCOUNT_FORM,
+      onChange: () => {},
+      onCancel: () => {},
+      onSubmit: () => {},
+    };
+    expect(
+      dialogSelectOptions(createProps, 'acct-job').map((o) => [o.value, o.label]),
+    ).toEqual([
+      ['', '请选择岗位'],
+      ...OWNER_ROLES.map((role) => [role, role]),
+    ]);
+    const createRoleOptions = dialogSelectOptions(createProps, 'acct-role');
+    expect(createRoleOptions.map((o) => [o.value, o.label])).toEqual([
+      ['member', '成员'],
+      ['admin', '管理员'],
+    ]);
+    expect(createRoleOptions.some((o) => o.disabled || o.title)).toBe(false);
     expect(html).not.toContain('id="acct-status"');
     expect(html).not.toContain('不能把自己降级为成员');
     expect(html).not.toContain('至少保留一名启用的管理员');
@@ -371,13 +412,38 @@ describe('account dialogs markup', () => {
     expect(html).toContain(
       '<label class="field-label" for="acct-status">状态<span class="opt">选填</span></label>',
     );
-    expect(html).toContain(
-      '<option value="member" disabled="" title="不能把自己降级为成员">成员</option>',
-    );
-    expect(html).toContain('<option value="active" selected="">启用</option>');
-    expect(html).toContain(
-      '<option value="inactive" disabled="" title="不能停用自己">停用</option>',
-    );
+    expect(html).toContain('<span class="sel-txt">启用</span>');
+    expect(html).toMatch(/id="acct-status-value"[^>]*value="active"/);
+    expect(html).toContain('<span class="sel-txt">管理员</span>');
+    expect(html).toMatch(/id="acct-role-value"[^>]*value="admin"/);
+    expect(html).not.toContain('<option');
+    const props = {
+      mode: 'edit' as const,
+      account: target,
+      values: accountFormFrom(target),
+      isSelf: true,
+      onChange: () => {},
+      onCancel: () => {},
+      onSubmit: () => {},
+    };
+    expect(dialogSelectOptions(props, 'acct-role')).toEqual([
+      {
+        value: 'member',
+        label: '成员',
+        disabled: true,
+        title: '不能把自己降级为成员',
+      },
+      { value: 'admin', label: '管理员' },
+    ]);
+    expect(dialogSelectOptions(props, 'acct-status')).toEqual([
+      { value: 'active', label: '启用' },
+      {
+        value: 'inactive',
+        label: '停用',
+        disabled: true,
+        title: '不能停用自己',
+      },
+    ]);
     expect(html).toContain('>保存修改</button>');
     expect(html).not.toContain('>新增账号</button>');
     expect(html).not.toContain('>保存</button>');
@@ -397,12 +463,34 @@ describe('account dialogs markup', () => {
         onSubmit={() => {}}
       />,
     );
-    expect(html).toContain(
-      '<option value="member" disabled="" title="至少保留一名启用的管理员">成员</option>',
-    );
-    expect(html).toContain(
-      '<option value="inactive" disabled="" title="至少保留一名启用的管理员">停用</option>',
-    );
+    const props = {
+      mode: 'edit' as const,
+      account: target,
+      values: accountFormFrom(target),
+      isSelf: true,
+      selfIsLastAdmin: true,
+      onChange: () => {},
+      onCancel: () => {},
+      onSubmit: () => {},
+    };
+    expect(dialogSelectOptions(props, 'acct-role')).toEqual([
+      {
+        value: 'member',
+        label: '成员',
+        disabled: true,
+        title: '至少保留一名启用的管理员',
+      },
+      { value: 'admin', label: '管理员' },
+    ]);
+    expect(dialogSelectOptions(props, 'acct-status')).toEqual([
+      { value: 'active', label: '启用' },
+      {
+        value: 'inactive',
+        label: '停用',
+        disabled: true,
+        title: '至少保留一名启用的管理员',
+      },
+    ]);
   });
 
   it('edit dialog keeps member and status options enabled for another account', () => {
@@ -417,8 +505,27 @@ describe('account dialogs markup', () => {
         onSubmit={() => {}}
       />,
     );
-    expect(html).toContain('<option value="member">成员</option>');
-    expect(html).toContain('<option value="inactive">停用</option>');
+    const props = {
+      mode: 'edit' as const,
+      account: target,
+      values: accountFormFrom(target),
+      onChange: () => {},
+      onCancel: () => {},
+      onSubmit: () => {},
+    };
+    const roleOptions = dialogSelectOptions(props, 'acct-role');
+    expect(roleOptions.map((o) => [o.value, o.label])).toEqual([
+      ['member', '成员'],
+      ['admin', '管理员'],
+    ]);
+    expect(roleOptions.some((o) => o.disabled || o.title)).toBe(false);
+    const statusOptions = dialogSelectOptions(props, 'acct-status');
+    expect(statusOptions.map((o) => [o.value, o.label])).toEqual([
+      ['active', '启用'],
+      ['inactive', '停用'],
+    ]);
+    expect(statusOptions.some((o) => o.disabled || o.title)).toBe(false);
+    expect(html).not.toContain('<option');
     expect(html).not.toContain('不能把自己降级为成员');
     expect(html).not.toContain('至少保留一名启用的管理员');
   });

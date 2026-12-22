@@ -1,7 +1,11 @@
+import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createProject } from '../api/client';
 import { OWNER_ROLES } from '../api/types';
+import OwnerPicker from '../components/OwnerPicker';
+import Select, { type SelectOption } from '../components/Select';
+import { collectElements, createHookHarness } from '../test-utils/hookHarness';
 import CreateProjectDialog, {
   CREATE_STEPS,
   CREATE_SUCCESS_TOAST,
@@ -385,11 +389,27 @@ describe('CreateProjectDialog markup', () => {
     expect(html).toMatch(/id="c-risk"[^>]*rows="2"/);
     expect(html).toMatch(/id="c-risk"[^>]*maxlength="120"/i);
     expect(html).toContain('placeholder="需要关注的交付风险"');
-    expect(html).toContain('<option value="进行中" selected="">进行中</option>');
-    for (const status of ['进行中', '后续工作', '暂停中', '已完成', '停止']) {
-      expect(html).toContain(`value="${status}"`);
-      if (status === '停止') expect(html).toContain('value="停止">终止</option>');
-    }
+    expect(html).toContain('<span class="sel-txt">进行中</span>');
+    expect(html).toMatch(/id="c-status"[^>]*role="combobox"/);
+    expect(html).toMatch(/id="c-status-value"[^>]*value="进行中"/);
+    expect(html).not.toContain('<select');
+    expect(html).not.toContain('<option');
+    const tree = createHookHarness(CreateProjectDialog, {
+      onClose: noop,
+      onChanged: noop,
+      onCreated: noop,
+    }).tree();
+    const statusSelect = collectElements(tree).find(
+      (el) => el.type === Select && el.props.id === 'c-status',
+    );
+    expect(statusSelect).toBeTruthy();
+    expect((statusSelect!.props.options as SelectOption[]).map((o) => [o.value, o.label])).toEqual([
+      ['进行中', '进行中'],
+      ['后续工作', '后续工作'],
+      ['暂停中', '暂停中'],
+      ['已完成', '已完成'],
+      ['停止', '终止'],
+    ]);
     expect((html.match(/type="submit"/g) ?? []).length).toBe(1);
     expect(html).toContain('>取消</button>');
     expect(html).toContain('>下一步</button>');
@@ -426,11 +446,19 @@ describe('CreateProjectDialog markup', () => {
     const html = renderToStaticMarkup(
       <CreateProjectDialog onClose={noop} onChanged={noop} onCreated={noop} />,
     );
-    expect(html).toMatch(/<select[^>]*id="c-owner-role"/);
-    for (const role of OWNER_ROLES) {
-      expect(html).toContain(`<option value="${role}"`);
-    }
-    expect(html).toMatch(/<option value="产品经理" selected="">产品经理<\/option>/);
+    expect(html).toMatch(/id="c-owner-role"[^>]*role="combobox"/);
+    expect(html).toContain('<span class="sel-txt">产品经理</span>');
+    expect(html).toMatch(/id="c-owner-role-value"[^>]*value="产品经理"/);
+    expect(html).not.toContain('<select');
+    expect(html).not.toContain('<option');
+    const tree = createHookHarness(CreateProjectDialog, {
+      onClose: noop,
+      onChanged: noop,
+      onCreated: noop,
+    }).tree();
+    const picker = collectElements(tree).find((el) => el.type === OwnerPicker);
+    expect(picker?.props.roleId).toBe('c-owner-role');
+    expect(picker?.props.defaultRole).toBe('产品经理');
   });
 
   it('starts on the import tab without duplicating the dialog title or close button', () => {

@@ -6,6 +6,7 @@ import { listProjects } from '../api/client';
 import { stageLabel, statusLabel, type OverdueHistoryItem } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
+import Select from '../components/Select';
 import StatsPage, {
   DrillDialog,
   StatsContent,
@@ -230,7 +231,7 @@ function periodPicker(tree: TestElement): TestElement {
 
 function selectByLabel(tree: TestElement, label: string): TestElement {
   const select = collectElements(tree).find(
-    (el) => el.type === 'select' && el.props['aria-label'] === label,
+    (el) => el.type === Select && el.props.ariaLabel === label,
   );
   if (!select) throw new Error(`select not found: ${label}`);
   return select;
@@ -1614,11 +1615,16 @@ describe('E2/E5/E6 stats block collapse behavior', () => {
 
     const riskRendered = blockToggle(block(h.tree(), '风险与卡点')).rendered;
     const riskSort = collectElements(riskRendered).find(
-      (el) => el.type === 'select' && el.props['aria-label'] === '超期节点排序',
-    )!;
-    (riskSort.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: 'project' },
-    });
+      (el) => el.type === Select && el.props.ariaLabel === '超期节点排序',
+    );
+    expect(riskSort).toBeTruthy();
+    expect((riskSort!.props.options as { value: string }[]).map((o) => o.value)).toEqual([
+      'overdue',
+      'owner',
+      'role',
+      'project',
+    ]);
+    (riskSort!.props.onChange as (value: string) => void)('project');
     h.render();
     expect(block(h.tree(), '风险与卡点').props.open).toBe(true);
 

@@ -10,11 +10,12 @@
   --shadow-pop:0 4px 10px -2px rgba(31,35,41,.08),0 16px 36px -8px rgba(31,35,41,.16);
   --shadow:var(--shadow-pop);
   --focus-ring:0 0 0 3px rgba(42,111,151,.18);
+  --lift-ctl:-1px;--lift-card:-2px;--lift-big:-1px;
   --dur:180ms;--ease:ease-out;
   --motion:transform var(--dur) var(--ease),box-shadow var(--dur) var(--ease),border-color var(--dur) var(--ease),background-color var(--dur) var(--ease);
 }
 /* 1) 静态贴合：白卡 + 1px 细边 + 两层柔影（近地 1-2px 低透明 + 弥散柔影） */
-.auth-panel,.kpi,.hcard,.table-wrap,.gt-scroll,.fields-grid,.auto-strip,.log-strip,.node-group,.stats-block,.state-box{
+.auth-panel,.panel,.kpi,.hcard,.table-wrap,.gt-scroll,.fields-grid,.auto-strip,.log-strip,.node-group,.stats-block,.state-box{
   border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-amb);
 }
 /* 2) 浮层：更大圆角 + 更远柔影 */
@@ -22,28 +23,29 @@
 .cal-pop,.dd-menu{border:1px solid var(--line);border-radius:var(--r-pop-sm);box-shadow:var(--shadow-pop)}
 #toast{border-radius:var(--r-card-sm);box-shadow:var(--shadow-pop)}
 /* 3) 圆角档位：控件 8 / 标签 6 / 胶囊整圆 / 行与热力格与甘特条保持原小圆角 */
-.btn,.icon-btn,.sel,.cal-today-btn,.gt-seg,.sb-item,.sb-logout,.back-btn,.fld input,.fld select,.fld .ro,.brand-mark{border-radius:var(--r-ctl)}
-.link-btn,.linkbtn,.cal-navbtn,.gt-exp,.detail-link,.stage-tag,.badge,.nbadge,.dd-item{border-radius:var(--r-tag)}
+.btn,.mini-btn,.icon-btn,.sel,.cal-today-btn,.gt-seg,.sb-item,.sb-logout,.back-btn,.fld input,.fld select,.fld .ro,.brand-mark{border-radius:var(--r-ctl)}
+.link-btn,.linkbtn,.cal-navbtn,.gt-exp,.detail-link,.stage-tag,.badge,.nbadge,.dd-item,.ro-tag{border-radius:var(--r-tag)}
 .chip,.acct-pill,.lag-pill{border-radius:var(--r-pill)}
 /* 4) 页面卡片 hover 轻浮：所有卡片悬停上移 + 阴影扩散 + 边略深，移开落回；非可点卡按下不反馈 */
-.kpi,.hcard,.stats-block,.fields-grid,.auto-strip,.log-strip,.node-group,.state-box,.auth-panel{transition:var(--motion)}
-.kpi:hover,.hcard:hover,.stats-block:hover,.fields-grid:hover,.auto-strip:hover,.log-strip:hover,.node-group:hover,.state-box:hover,.auth-panel:hover{transform:translateY(-2px);box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
+.panel,.kpi,.hcard,.stats-block,.fields-grid,.auto-strip,.log-strip,.node-group,.state-box,.auth-panel{transition:var(--motion)}
+.panel:hover,.kpi:hover,.hcard:hover,.stats-block:hover,.fields-grid:hover,.auto-strip:hover,.log-strip:hover,.node-group:hover,.state-box:hover,.auth-panel:hover{transform:translateY(var(--lift-card));box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
 /* 大容器克制档：整表/甘特卡只 -1px，避免整页晃 */
 .table-wrap,.gt-scroll{transition:var(--motion)}
-.table-wrap:hover,.gt-scroll:hover{transform:translateY(-1px);box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
+.table-wrap:hover,.gt-scroll:hover{transform:translateY(var(--lift-big));box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
 /* 5) 可点元素=轻吸起：实心/描边按钮、未选中胶囊、浮层菜单项 hover 上浮 1px + 阴影略张 + 边略深；active 回落 + 阴影收紧 */
-.btn,.chip,.cal-today-btn,.dd-item{transition:var(--motion)}
-.btn:not(:disabled):hover,.cal-today-btn:hover,.dd-item:hover{transform:translateY(-1px);box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
-.chip:not([aria-pressed="true"]):not(:disabled):hover{transform:translateY(-1px);box-shadow:var(--shadow-hover)}
+.btn,.mini-btn,.chip,.cal-today-btn,.dd-item{transition:var(--motion)}
+.btn:not(:disabled):hover,.mini-btn:not(:disabled):hover,.cal-today-btn:hover,.dd-item:hover{transform:translateY(var(--lift-ctl));box-shadow:var(--shadow-hover);border-color:var(--line-hover)}
+.chip:not([aria-pressed="true"]):not(:disabled):hover{transform:translateY(var(--lift-ctl));box-shadow:var(--shadow-hover)}
 .btn-primary:not(:disabled):hover{border-color:var(--brand2)}
 .btn-danger:not(:disabled):hover{border-color:#a82622}
-.btn:not(:disabled):active,.cal-today-btn:active,.dd-item:active{transform:translateY(0);box-shadow:var(--shadow-active);border-color:var(--line-active)}
+.btn:not(:disabled):active,.mini-btn:not(:disabled):active,.cal-today-btn:active,.dd-item:active{transform:translateY(0);box-shadow:var(--shadow-active);border-color:var(--line-active)}
 .chip:not(:disabled):active{transform:translateY(0);box-shadow:var(--shadow-active)}
 .btn-primary:not(:disabled):active{border-color:#174e6b}
 .btn-danger:not(:disabled):active{border-color:#a82622}
 /* 6) 输入/选择/下拉：圆角 8，边色反馈，不位移 */
 .sel,.fld input,.fld select{transition:var(--motion)}
 .sel:hover,.fld input:hover:not(:disabled),.fld select:hover:not(:disabled){border-color:var(--line-hover)}
+.sel:active:not(:disabled){border-color:var(--line-active)}
 .fld input:focus,.fld select:focus{border-color:var(--brand);box-shadow:var(--focus-ring)}
 /* 7) 表格行：只换浅底色，不位移、不加圆角、不挤压行高 */
 .data-table tbody tr,.node-table tbody tr,.stats-table tbody tr{transition:background-color var(--dur) var(--ease)}
@@ -55,4 +57,20 @@
 @media (prefers-reduced-motion:reduce){
   .kpi,.hcard,.stats-block,.fields-grid,.auto-strip,.log-strip,.node-group,.state-box,.auth-panel,.table-wrap,.gt-scroll,.btn,.chip,.cal-today-btn,.dd-item,.sel,.fld input,.fld select,.data-table tbody tr,.node-table tbody tr,.stats-table tbody tr,.due-row,.prog-row{transition:none!important}
   .kpi:hover,.hcard:hover,.stats-block:hover,.fields-grid:hover,.auto-strip:hover,.log-strip:hover,.node-group:hover,.state-box:hover,.auth-panel:hover,.table-wrap:hover,.gt-scroll:hover,.btn:hover,.btn:active,.chip:hover,.chip:active,.cal-today-btn:hover,.cal-today-btn:active,.dd-item:hover,.dd-item:active{transform:none!important}
+}
+
+/* v2.1 偏离清单取值：badge 无圆点且 6px；toast 10px/浮层影；mini-btn 基础；nrow 行无圆角 */
+.badge::before{content:none;display:none}
+.badge{height:20px;padding:0 7px;border-radius:var(--r-tag);font-weight:500;line-height:1}
+.stage-tag{border-radius:var(--r-tag)}
+.ro-tag{border-radius:var(--r-tag)}
+.toast{border-radius:var(--r-card-sm);box-shadow:var(--shadow-pop)}
+.mini-btn{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctl);background:#fff;font-size:12.5px;color:var(--ink);line-height:1;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
+.mini-btn:hover{background:#F7F8FA}
+.mini-btn:disabled{opacity:.45;cursor:not-allowed}
+.mini-btn:focus-visible{outline:none;border-color:var(--brand);box-shadow:var(--focus-ring)}
+.nrow,.nhead,.nrow:last-child,.nrow.nhead{border-radius:0}
+@media (prefers-reduced-motion:reduce){
+  .panel:hover,.mini-btn:hover,.mini-btn:active{transform:none!important}
+  .panel,.mini-btn{transition:none!important}
 }

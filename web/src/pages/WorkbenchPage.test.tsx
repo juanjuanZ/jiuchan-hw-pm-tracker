@@ -660,6 +660,11 @@ describe('WorkbenchPage view', () => {
     expect(html).toContain('id="q-due"');
     expect(html).toContain('for="q-time"');
     expect(html).toContain('id="q-time"');
+    expect(html).toContain('for="q-project"');
+    expect(html).toMatch(/id="q-project"[^>]*role="combobox"/);
+    expect(html).toContain('<span class="sel-txt">不关联</span>');
+    expect(html).toMatch(/id="q-node"[^>]*role="combobox"[^>]*disabled=""/);
+    expect(html).not.toContain('<select');
     expect(html).toContain('日期格式应为 YYYY-MM-DD');
     expect(html).toContain('请先选择截止日');
   });
@@ -705,6 +710,10 @@ describe('WorkbenchPage view', () => {
     expect(editHtml).toContain('for="edit-time"');
     expect(editHtml).toContain('id="edit-time"');
     expect(editHtml).toContain('for="edit-project"');
+    expect(editHtml).toMatch(/id="edit-project"[^>]*role="combobox"/);
+    expect(editHtml).toContain('<span class="sel-txt">不关联</span>');
+    expect(editHtml).toContain('for="edit-node"');
+    expect(editHtml).not.toContain('<select');
     expect(editHtml).toContain('id="edit-time-err"');
     expect(editHtml).toContain('选填');
     expect(editHtml).toContain('标题不能为空，请填写标题（当前为空）');

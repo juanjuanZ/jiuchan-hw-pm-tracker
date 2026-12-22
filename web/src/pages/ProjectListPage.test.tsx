@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ProjectFilters, ProjectRow, ProjectStatus } from '../api/types';
+import Select from '../components/Select';
 import ProjectListPage, {
   DeleteConfirmDialog,
   FILTER_STORAGE_KEY,
@@ -10,6 +11,8 @@ import ProjectListPage, {
   LedgerHeadActions,
   ProjectRowView,
   ProjectTable,
+  applyFollowedId,
+  batchFollowToast,
   deleteConfirmText,
   deleteOutcomeToast,
   displayValue,
@@ -25,6 +28,7 @@ import ProjectListPage, {
   pruneSelected,
   resolveLedgerState,
   rowStateClass,
+  runBatchFollow,
   runDelete,
   sanitizeFilters,
   saveStoredFilters,
@@ -32,6 +36,7 @@ import ProjectListPage, {
   toggleFilterParam,
   toggleSelectedAll,
   toggleSelectedId,
+  visibleSelectedIds,
 } from './ProjectListPage';
 
 const baseRow: ProjectRow = {
@@ -478,24 +483,51 @@ describe('filters and counts', () => {
       onChange,
     });
     const els = collect(tree);
-    const stage = els.find((el) => el.type === 'select' && el.props?.['aria-label'] === '按阶段筛选')!;
-    const status = els.find((el) => el.type === 'select' && el.props?.['aria-label'] === '按状态筛选')!;
-    expect(stage.props!.className).toBe('sel is-set');
-    expect(status.props!.className).toBe('sel');
-    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '阶段')).toBe(true);
-    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '状态')).toBe(true);
+    const stage = els.find(
+      (el) => el.type === Select && el.props?.ariaLabel === '按阶段筛选',
+    )!;
+    const status = els.find(
+      (el) => el.type === Select && el.props?.ariaLabel === '按状态筛选',
+    )!;
     expect(stage.props!.id).toBe('filter-stage');
     expect(status.props!.id).toBe('filter-status');
+    expect(stage.props!.value).toBe('EVT');
+    expect(status.props!.value).toBe('');
+    expect(stage.props!.placeholder).toBe('按阶段');
+    expect(status.props!.placeholder).toBe('按状态');
+    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '阶段')).toBe(true);
+    expect(els.some((el) => el.type === 'label' && textOf(el.props?.children) === '状态')).toBe(true);
     expect(findByText(tree, 'button', '全部').props!['aria-pressed']).toBe(false);
     expect(findByText(tree, 'button', '清空').props!.disabled).toBe(false);
-    stage.props!.onChange({ target: { value: '' } });
+
+    const html = renderToStaticMarkup(
+      <FilterRow
+        filters={{ filter: 'lagging', stage: 'EVT' }}
+        ariaLabel="项目筛选"
+        onChange={() => undefined}
+      />,
+    );
+    expect(html).toContain('id="filter-stage"');
+    expect(html).toContain('class="sel is-set"');
+    expect(html).toContain('aria-label="按阶段筛选"');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('id="filter-status"');
+    expect(html).toMatch(/<button[^>]*id="filter-status"[^>]*class="sel"/);
+    expect(html).toContain('aria-label="按状态筛选"');
+    expect(html).toContain('<span class="sel-txt">按状态</span>');
+
+    stage.props!.onChange('');
     expect(onChange).toHaveBeenLastCalledWith({ filter: 'lagging' });
-    status.props!.onChange({ target: { value: '已完成' } });
+    stage.props!.onChange('EVT');
+    expect(onChange).toHaveBeenLastCalledWith({ filter: 'lagging', stage: 'EVT' });
+    status.props!.onChange('已完成');
     expect(onChange).toHaveBeenLastCalledWith({
       filter: 'lagging',
       stage: 'EVT',
       status: '已完成',
     });
+    status.props!.onChange('');
+    expect(onChange).toHaveBeenLastCalledWith({ filter: 'lagging', stage: 'EVT' });
   });
 
   it('links visible filter labels to selects using the row id prefix', () => {
@@ -509,9 +541,10 @@ describe('filters and counts', () => {
     const labels = els.filter((el) => el.type === 'label');
     expect(labels.map((el) => textOf(el.props?.children))).toEqual(['阶段', '状态']);
     expect(labels.map((el) => el.props?.htmlFor)).toEqual(['report-filters-stage', 'report-filters-status']);
-    const selects = els.filter((el) => el.type === 'select');
+    const selects = els.filter((el) => el.type === Select);
     expect(selects.map((el) => el.props?.id)).toEqual(['report-filters-stage', 'report-filters-status']);
-    expect(selects.map((el) => el.props?.['aria-label'])).toEqual(['按阶段筛选', '按状态筛选']);
+    expect(selects.map((el) => el.props?.ariaLabel)).toEqual(['按阶段筛选', '按状态筛选']);
+    expect(selects.map((el) => el.props?.placeholder)).toEqual(['按阶段', '按状态']);
     expect(els.filter((el) => el.type === 'button').map((el) => textOf(el.props?.children))).toEqual([
       '全部',
       '正在跑',
@@ -592,8 +625,23 @@ describe('BUG-01 empty states', () => {
     expect(html).not.toContain('全部阶段完成');
     expect(html).toContain('>创建项目<');
     expect(html).toContain('btn btn-primary');
-    expect(html).not.toContain('已选');
+    expect(html).toContain('已选 0 个');
+    expect(html).toContain('>关注所选</button>');
+    expect(html).toContain('>取消关注所选</button>');
+    expect(html).toContain('>批量删除</button>');
+    expect(html).not.toContain('账号管理');
+  });
+
+  it('shows member checkboxes and selection bar without batch delete or create project', () => {
+    const html = renderToStaticMarkup(
+      <ProjectListPage canManage={false} onOpenProject={() => undefined} />,
+    );
+    expect(html).toContain('id="v-ledger"');
+    expect(html).toContain('已选 0 个');
+    expect(html).toContain('>关注所选</button>');
+    expect(html).toContain('>取消关注所选</button>');
     expect(html).not.toContain('批量删除');
+    expect(html).not.toContain('创建项目');
   });
 
   it('accepts an optional refreshKey like the default render', () => {
@@ -637,30 +685,166 @@ describe('selection helpers and header actions', () => {
     ]);
   });
 
-  it('renders the selected bar only when rows are selected and keeps 创建项目', () => {
+  it('preserves selection for rows hidden by a filter switch and scopes actions to visible rows', () => {
+    const visibleLag = [makeRow({ id: 2 }), makeRow({ id: 3 })];
+    const selected = new Set([1, 2, 3]);
+    expect(visibleSelectedIds(visibleLag, selected)).toEqual([2, 3]);
+    expect(visibleSelectedIds(visibleLag, new Set([1]))).toEqual([]);
+
+    const allSelected = new Set([1, 2, 3]);
+    expect([...toggleSelectedAll(allSelected, visibleLag)]).toEqual([1]);
+    expect([...toggleSelectedAll(new Set([1]), visibleLag)]).toEqual([1, 2, 3]);
+  });
+
+  it('always shows the selection bar; disabled at N=0 and follows actionable count', () => {
     const onCreate = vi.fn();
     const onBatchDelete = vi.fn();
+    const onFollow = vi.fn();
+    const onUnfollow = vi.fn();
     const none = renderToStaticMarkup(
-      <LedgerHeadActions selectedCount={0} onCreate={onCreate} onBatchDelete={onBatchDelete} />,
+      <LedgerHeadActions
+        selectedCount={0}
+        onCreate={onCreate}
+        onBatchDelete={onBatchDelete}
+        onFollow={onFollow}
+        onUnfollow={onUnfollow}
+      />,
     );
+    expect(none).toContain('已选 0 个');
+    expect(none).toContain('>关注所选</button>');
+    expect(none).toContain('>取消关注所选</button>');
+    expect(none).toContain('>批量删除</button>');
     expect(none).toContain('创建项目');
     expect(none).toContain('btn btn-primary');
-    expect(none).not.toContain('已选');
-    expect(none).not.toContain('批量删除');
+    expect((none.match(/disabled=""/g) ?? []).length).toBe(3);
+
+    const memberNone = renderToStaticMarkup(
+      <LedgerHeadActions selectedCount={0} canManage={false} />,
+    );
+    expect(memberNone).toContain('已选 0 个');
+    expect(memberNone).toContain('>关注所选</button>');
+    expect(memberNone).toContain('>取消关注所选</button>');
+    expect(memberNone).not.toContain('批量删除');
+    expect(memberNone).not.toContain('创建项目');
 
     const tree = LedgerHeadActions({
       selectedCount: 2,
       onCreate,
       onBatchDelete,
+      onFollow,
+      onUnfollow,
     });
     const text = textOf(tree);
     expect(text).toContain('已选 2 个');
+    expect(text).toContain('关注所选');
+    expect(text).toContain('取消关注所选');
     expect(text).toContain('批量删除');
     expect(text).toContain('创建项目');
     findByText(tree, 'button', '创建项目').props!.onClick();
     expect(onCreate).toHaveBeenCalledTimes(1);
+    findByText(tree, 'button', '关注所选').props!.onClick();
+    expect(onFollow).toHaveBeenCalledTimes(1);
+    findByText(tree, 'button', '取消关注所选').props!.onClick();
+    expect(onUnfollow).toHaveBeenCalledTimes(1);
     findByText(tree, 'button', '批量删除').props!.onClick();
     expect(onBatchDelete).toHaveBeenCalledTimes(1);
+
+    const hidden = LedgerHeadActions({
+      selectedCount: 5,
+      actionableCount: 0,
+      onFollow,
+      onUnfollow,
+      onBatchDelete,
+    });
+    expect(textOf(hidden)).toContain('已选 5 个');
+    expect(findByText(hidden, 'button', '关注所选').props!.disabled).toBe(true);
+    expect(findByText(hidden, 'button', '取消关注所选').props!.disabled).toBe(true);
+    expect(findByText(hidden, 'button', '批量删除').props!.disabled).toBe(true);
+
+    const partial = LedgerHeadActions({
+      selectedCount: 5,
+      actionableCount: 2,
+      onFollow,
+      onUnfollow,
+      onBatchDelete,
+    });
+    expect(findByText(partial, 'button', '关注所选').props!.disabled).toBe(false);
+    expect(findByText(partial, 'button', '批量删除').props!.disabled).toBe(false);
+  });
+
+  it('renders checkboxes for members but no row delete', () => {
+    const html = renderToStaticMarkup(
+      <ProjectTable
+        rows={[baseRow]}
+        ariaLabel="项目总表"
+        canManage={false}
+        onOpenProject={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+    expect((html.match(/<th\b/g) ?? []).length).toBe(14);
+    expect((html.match(/<col\b/g) ?? []).length).toBe(14);
+    expect(html).toContain('aria-label="全选当前筛选结果"');
+    expect(html).toContain('aria-label="选择 DEMO-001 示例项目"');
+    expect(html).toContain('aria-label="查看 DEMO-001 详情"');
+    expect(html).not.toContain('aria-label="删除 DEMO-001"');
+  });
+
+  it('renders followed star and inline 已关注 tag', () => {
+    const html = renderToStaticMarkup(
+      <ProjectRowView row={baseRow} followed onToggleFollow={() => undefined} />,
+    );
+    expect(html).toContain('class="tbl-star is-on"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('class="follow-tag">已关注</span>');
+
+    const plain = renderToStaticMarkup(<ProjectRowView row={baseRow} />);
+    expect(plain).not.toContain('follow-tag');
+  });
+});
+
+describe('batch follow', () => {
+  it('calls per visible selected project and applies each success immediately without rollback', async () => {
+    const ids = visibleSelectedIds(
+      [makeRow({ id: 2 }), makeRow({ id: 3 })],
+      new Set([1, 2, 3]),
+    );
+    expect(ids).toEqual([2, 3]);
+    const calls: [number, boolean][] = [];
+    let followed = new Set<number>();
+    const result = await runBatchFollow(
+      ids,
+      true,
+      async (id, flag) => {
+        calls.push([id, flag]);
+        if (id === 3) throw new ApiError(500, { detail: 'boom' });
+      },
+      (id, flag) => {
+        followed = applyFollowedId(followed, id, flag);
+      },
+    );
+    expect(calls).toEqual([
+      [2, true],
+      [3, true],
+    ]);
+    expect(result).toEqual({ ok: 1, failed: 1 });
+    expect([...followed]).toEqual([2]);
+  });
+
+  it('unfollows selected projects and formats success and partial-failure toasts', async () => {
+    const calls: [number, boolean][] = [];
+    const result = await runBatchFollow([4, 5], false, (id, flag) => {
+      calls.push([id, flag]);
+    });
+    expect(calls).toEqual([
+      [4, false],
+      [5, false],
+    ]);
+    expect(result).toEqual({ ok: 2, failed: 0 });
+    expect(batchFollowToast(true, 5, 0)).toBe('已关注 5 个项目');
+    expect(batchFollowToast(false, 3, 0)).toBe('已取消关注 3 个项目');
+    expect(batchFollowToast(true, 2, 1)).toBe('已关注 2 个项目，1 个失败');
+    expect(batchFollowToast(false, 0, 2)).toBe('已取消关注 0 个项目，2 个失败');
   });
 });
 
