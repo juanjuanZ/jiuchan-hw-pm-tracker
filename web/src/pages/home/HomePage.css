@@ -2,7 +2,7 @@
 .home-wrap{min-width:0}
 .home-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
 .kpi{background:var(--card);border-radius:6px;padding:12px 16px;min-width:0}
-.kpi-k{font-size:12px;color:var(--ink3);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-k{font-size:12px;color:var(--ink3);line-height:1.5;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px}
 .kpi-v{font-size:20px;font-weight:650;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--ink)}
 .kpi-s{font-size:12px;color:var(--ink2);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .kpi-s .k-danger{color:var(--danger);font-weight:600}

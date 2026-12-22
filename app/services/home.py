@@ -29,6 +29,7 @@ def _base_item(project: Project, node: ProjectNode) -> dict[str, Any]:
         "node_no": node.node_no,
         "node_name": node.name,
         "node_owner": node.owner_name or "",
+        "node_owner_role": node.owner_role or "",
     }
 
 
@@ -124,6 +125,7 @@ def build_overview(db: Session, *, today: date | None = None) -> dict[str, Any]:
                 "risk": risk,
                 "progress_pct": metrics.progress_pct(nodes),
                 "owner": project.owner or "—",
+                "owner_role": project.owner_role or "",
                 "next_node": next_node,
             }
         )

@@ -69,6 +69,8 @@ describe('提醒展示纯函数', () => {
     expect(reminderOwnerText({ owner_name: '', owner_role: '硬件' })).toBe('未指派');
     expect(reminderOwnerText({ owner_name: '   ', owner_role: '' })).toBe('未指派');
     expect(reminderOwnerText({ owner_name: '张三', owner_role: '硬件' })).toBe('张三 · 硬件');
+    expect(reminderOwnerText({ owner_name: '张三', owner_role: '' })).toBe('张三 · —');
+    expect(reminderOwnerText({ owner_name: '—', owner_role: '硬件' })).toBe('未指派');
   });
 
   it('时间按 UTC 解析并显示上海时间 YYYY-MM-DD HH:mm', () => {

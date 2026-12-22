@@ -191,7 +191,7 @@ function NumLink({
 }
 
 function riskNodeLabel(n: NodeDetail): string {
-  return `#${n.nodeNo} ${n.nodeName} · ${n.phase} · ${n.ownerRole}`;
+  return `#${n.nodeNo} ${n.nodeName} · ${n.phase} · ${n.ownerRole || '—'}`;
 }
 
 function overdueText(n: NodeDetail): string {

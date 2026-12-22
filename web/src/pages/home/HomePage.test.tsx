@@ -44,6 +44,7 @@ function makeWeekDue(index: number, overrides: Partial<HomeWeekDueItem> = {}): H
     node_no: 1,
     node_name: '节点',
     node_owner: '王五',
+    node_owner_role: '结构',
     plan_date: '2026-12-18',
     status: '进行中',
     overdue_days: 0,
@@ -60,6 +61,7 @@ function makeProject(overrides: Partial<HomeProjectProgress> = {}): HomeProjectP
     risk: true,
     progress_pct: 75,
     owner: '赵六',
+    owner_role: '产品经理',
     next_node: { node_no: 4, node_name: '验证', plan_date: '2026-12-20', overdue: true },
     ...overrides,
   };
@@ -347,7 +349,7 @@ describe('ProjectProgress', () => {
     expect(html).toContain('style="width:75%"');
     expect(html).toContain('pr-pct">—');
     expect(html).toContain('style="width:0%"');
-    expect(html).toContain('pr-owner">赵六');
+    expect(html).toContain('pr-owner">赵六 · 产品经理');
     expect(html).toContain('pr-owner">—');
     expect(html).toContain('#4 验证');
     expect(html).toContain('pr-date is-late');

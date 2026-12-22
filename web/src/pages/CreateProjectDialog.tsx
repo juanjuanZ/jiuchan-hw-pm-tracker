@@ -527,6 +527,7 @@ export default function CreateProjectDialog({
                       onRetryAccounts={onRetryAccounts}
                       disabled={saving}
                       ownerLabel="负责人"
+                      defaultRole="产品经理"
                       onChange={updateOwner}
                     />
                     <Field label="状态" htmlFor="c-status" optional error={errors.status}>

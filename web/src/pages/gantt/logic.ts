@@ -1,3 +1,4 @@
+import { formatOwnerDisplay } from '../../ownerDisplay';
 import type {
   CurrentStage,
   NodeStatus,
@@ -10,7 +11,7 @@ import type {
 export type GanttScale = 'month' | 'quarter' | 'year';
 
 export const DUE_SOON_DAYS = 7;
-export const GT_LW = 480;
+export const GT_LW = 554;
 export const GT_LW_NARROW = 220;
 export const GT_DW = 30;
 export const GT_PANEL_W = 280;
@@ -127,9 +128,7 @@ export function toGanttProject(row: ProjectRow, nodes: ProjectNode[]): GanttProj
 }
 
 export function ownerDisplay(owner: string, role: string): string {
-  const name = (owner ?? '').trim();
-  if (!name || name === '—') return '—';
-  return `${name} · ${role || '产品经理'}`;
+  return formatOwnerDisplay(owner, role);
 }
 
 export function nodeIdentity(node: Pick<GanttNode, 'seq' | 'name' | 'phase' | 'ownerRole'>): string {
@@ -754,16 +753,33 @@ export function ganttScrollLeft(
   return Math.max(0, Math.min(max, Math.round(x <= 0 ? 0 : x - 16)));
 }
 
+export function ganttEarliestBarLeft(
+  projects: GanttProject[],
+  hideDone: boolean,
+  V: GanttView,
+): number | null {
+  let earliest: number | null = null;
+  for (const p of visibleGanttProjects(projects, hideDone)) {
+    const placement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
+    if (placement?.kind !== 'bar') continue;
+    earliest = earliest === null ? placement.left : Math.min(earliest, placement.left);
+  }
+  return earliest;
+}
+
 export function ganttTodayScrollLeft(
   todayLeft: number,
   leftOff: number,
   scrollWidth: number,
   clientWidth: number,
+  earliestBarLeft: number | null = null,
 ): number {
   if (!clientWidth || todayLeft <= 0) return 0;
   const margin = Math.min(96, Math.max(16, Math.floor(clientWidth / 4)));
   const rightLimit = clientWidth - margin;
   if (todayLeft >= leftOff && todayLeft <= rightLimit) return 0;
   const max = Math.max(0, scrollWidth - clientWidth);
-  return Math.max(0, Math.min(max, Math.round(todayLeft - rightLimit)));
+  const target = Math.max(0, Math.min(max, Math.round(todayLeft - rightLimit)));
+  if (earliestBarLeft === null) return target;
+  return Math.max(0, Math.min(target, earliestBarLeft));
 }

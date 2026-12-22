@@ -23,6 +23,7 @@ import {
 import SuccessTick from '../../components/SuccessTick';
 import { TOAST_MS } from '../../components/Toast';
 import Heatmap from './Heatmap';
+import { formatOwnerDisplay } from '../../ownerDisplay';
 import './HomePage.css';
 
 const NODE_CLASS: Record<string, string> = {
@@ -204,7 +205,7 @@ export function WeekDue({
                 </span>
                 <span className="dr-2">
                   <span className="dr-node">
-                    #{item.node_no} {item.node_name} · {item.node_owner || '—'}
+                    #{item.node_no} {item.node_name} · {formatOwnerDisplay(item.node_owner, item.node_owner_role)}
                   </span>
                   <span className={`dr-date${item.overdue_days > 0 ? ' is-late' : ''}`}>
                     {item.plan_date}
@@ -288,7 +289,7 @@ export function ProjectProgress({
                     <i style={{ width: `${pct ?? 0}%` }} />
                   </span>
                   <span className="pr-2">
-                    <span className="pr-owner">{project.owner || '—'}</span>
+                    <span className="pr-owner">{formatOwnerDisplay(project.owner, project.owner_role)}</span>
                     {next ? (
                       <>
                         <span className="pr-next">

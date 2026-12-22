@@ -1,3 +1,4 @@
+import { formatOwnerDisplay } from '../../ownerDisplay';
 import type {
   CurrentStage,
   NodeStatus,
@@ -125,16 +126,15 @@ export function cleanOwner(name: string | null | undefined): string {
 }
 
 export function nodeRole(node: Pick<ProjectNode, 'owner_role'>): string {
-  return (node.owner_role ?? '').trim() || '产品经理';
+  return (node.owner_role ?? '').trim();
 }
 
 export function projectRole(row: Pick<ProjectRow, 'owner_role'>): string {
-  return (row.owner_role ?? '').trim() || '产品经理';
+  return (row.owner_role ?? '').trim();
 }
 
 export function ownerLabel(name: string | null | undefined, role: string): string {
-  const person = cleanOwner(name);
-  return person ? `${person} · ${role}` : '未指派';
+  return formatOwnerDisplay(name, role, '未指派');
 }
 
 function monthPeriod(y: number, m: number): Period {
@@ -654,12 +654,12 @@ export function computeHumanByRole(
     .sort(compareNodeDetail);
   if (details.length === 0) return [];
   const known: string[] = [...OWNER_ROLES];
-  const extra = [...new Set(details.map((d) => d.ownerRole))]
+  const extra = [...new Set(details.map((d) => d.ownerRole || '—'))]
     .filter((r) => !known.includes(r))
     .sort(cmpText);
   const roles = filters.role ? [filters.role] : [...known, ...extra];
   return roles.map((role) => {
-    const nodes = details.filter((d) => d.ownerRole === role);
+    const nodes = details.filter((d) => (d.ownerRole || '—') === role);
     const people = new Set(nodes.map((n) => n.ownerName).filter(Boolean));
     return {
       role,
@@ -940,10 +940,10 @@ export function roleOptions(projects: StatsProject[]): string[] {
   const extra = new Set<string>();
   for (const { row, nodes } of projects) {
     const r = projectRole(row);
-    if (!known.includes(r)) extra.add(r);
+    if (r && !known.includes(r)) extra.add(r);
     for (const n of nodes) {
       const nr = nodeRole(n);
-      if (!known.includes(nr)) extra.add(nr);
+      if (nr && !known.includes(nr)) extra.add(nr);
     }
   }
   return [...known, ...[...extra].sort(cmpText)];

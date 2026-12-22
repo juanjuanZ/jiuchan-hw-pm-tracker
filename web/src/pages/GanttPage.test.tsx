@@ -29,6 +29,7 @@ import {
   clearGanttUi,
   ganttDataRange,
   ganttDataMonths,
+  ganttEarliestBarLeft,
   ganttFocusBand,
   ganttFocusHit,
   ganttJump,
@@ -1611,7 +1612,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     expect(html).toMatch(/<div class="gt-rh-days"><div class="gt-rh-day"><b>1<\/b><span>二<\/span><\/div>/);
     expect(html).toContain('gt-rh-day is-today');
     expect(html).toContain('id="gt-todayline"');
-    expect(html).toContain('style="left:1005px"');
+    expect(html).toContain('style="left:1079px"');
   });
 
   it('「今天」回到以今天起算的当前范围，今天线位于最左', () => {
@@ -1634,7 +1635,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     expect(html).toContain('id="gt-month-label">2026 年 Q4</span>');
     expect(html).toContain('gt-rh-wk is-today');
     expect(html).toMatch(/class="gt-rh-wk is-today" style="left:0;width:49px">12\/18</);
-    expect(html).toContain('style="left:484px"');
+    expect(html).toContain('style="left:558px"');
   });
 
   it('手动翻页进入手动锚点：不再跳回最早数据，翻页按当前尺度步进', () => {
@@ -1842,14 +1843,15 @@ describe('左表收起窄左表', () => {
     expect(html).toContain('aria-label="收起 项目A 节点"');
     expect(html).toContain('aria-expanded="true"');
     expect(html.match(/<div class="gt-lhead">.*?<\/div>/)?.[0]).toBe(
-      '<div class="gt-lhead"><span class="gt-c gt-c-arrow"></span><span class="gt-c gt-c-seq">序号</span><span class="gt-c gt-c-name">名称</span></div>',
+      '<div class="gt-lhead"><span class="gt-c gt-c-arrow"></span><span class="gt-c gt-c-seq">序号</span><span class="gt-c gt-c-name">名称</span><span class="gt-c gt-c-pg">进度%</span></div>',
     );
-    for (const cls of ['gt-c-owner', 'gt-c-pe', 'gt-c-ae', 'gt-c-pg', 'gt-c-st']) {
+    for (const cls of ['gt-c-owner', 'gt-c-ps', 'gt-c-pe', 'gt-c-ae', 'gt-c-st']) {
       expect(html).not.toContain(cls);
     }
-    for (const text of ['负责人', '计划完成日', '实际完成日', '进度%', '状态']) {
+    for (const text of ['负责人', '计划开始日', '计划完成日', '实际完成日', '状态']) {
       expect(html).not.toContain(text);
     }
+    expect(html).toContain('>进度%</span>');
   });
 
   it('窄左表宽在 220–240px 且窄于完整左表', () => {
@@ -1941,18 +1943,20 @@ describe('左表收起窄左表', () => {
     );
     const classes = [...rows.matchAll(/class="gt-c ([^"]+)"/g)].map((m) => m[1].split(' ')[0]);
     expect(classes.length).toBeGreaterThan(0);
-    expect(classes.length % 3).toBe(0);
-    for (let i = 0; i < classes.length; i += 3) {
+    expect(classes.length % 4).toBe(0);
+    for (let i = 0; i < classes.length; i += 4) {
       expect(classes[i]).toBe('gt-c-arrow');
       expect(classes[i + 1]).toBe('gt-c-seq');
       expect(classes[i + 2]).toMatch(/^gt-c-(pname|nname)$/);
+      expect(classes[i + 3]).toBe('gt-c-pg');
     }
     expect(rows).toContain('gt-c-pname');
     expect(rows).toContain('gt-c-nname');
     expect(rows).not.toContain('gt-c-owner');
+    expect(rows).not.toContain('gt-c-ps');
     expect(rows).not.toContain('gt-c-pe');
     expect(rows).not.toContain('gt-c-ae');
-    expect(rows).not.toContain('gt-c-pg');
+    expect(rows).toContain('gt-c-pg');
     expect(rows).not.toContain('gt-c-st');
   });
 
@@ -1985,6 +1989,7 @@ describe('左表收起窄左表', () => {
     expect(full).toContain(`width:${GT_LW + V.gw}px`);
     expect(full).toContain(`style="left:${GT_LW}px;width:${V.gw}px"`);
     expect(full).toContain('>负责人</span>');
+    expect(full).toContain('>计划开始日</span>');
     expect(full).toContain('>计划完成日</span>');
     expect(full).toContain('>实际完成日</span>');
     expect(full).toContain('>进度%</span>');
@@ -2264,6 +2269,50 @@ function panelFixture(): GanttProject[] {
   ];
 }
 
+describe('甘特左表节点负责人展示', () => {
+  const today = '2026-12-17';
+  const V = gtView('month', '2026-12-01');
+
+  function renderNodeRows(nodes: GanttNode[]) {
+    return renderToStaticMarkup(
+      <GanttRows
+        projects={[makeProject({ id: 1, code: 'P-001', name: '项目A', nodes })]}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+  }
+
+  it('renders 姓名 · 岗位 with a title, blank role as —, and blank name as —', () => {
+    const withRole = renderNodeRows([
+      makeNode({ seq: 1, name: '节点1', owner: '王工', ownerRole: '结构工程师' }),
+    ]);
+    expect(withRole).toContain('title="王工 · 结构工程师"');
+    expect(withRole).toContain('>王工 · 结构工程师</span>');
+    // 旧实现 `{n.owner || '—'}` 仅输出裸姓名且无 title，以下断言可反证旧实现失败
+    expect(withRole).not.toContain('<span class="gt-c gt-c-owner">王工</span>');
+
+    const blankRole = renderNodeRows([
+      makeNode({ seq: 1, name: '节点1', owner: '王工', ownerRole: '' }),
+    ]);
+    expect(blankRole).toContain('title="王工 · —"');
+    expect(blankRole).toContain('>王工 · —</span>');
+
+    const blankName = renderNodeRows([
+      makeNode({ seq: 1, name: '节点1', owner: '', ownerRole: '结构工程师' }),
+    ]);
+    expect(blankName).toContain('gt-c gt-c-owner muted"');
+    expect(blankName).toContain('title="—"');
+    expect(blankName).toContain('>—</span>');
+    expect(blankName).not.toContain('结构工程师');
+  });
+});
+
 describe('速览面板：未选中与项目/节点选中', () => {
   afterEach(() => {
     clearGanttUi();
@@ -2275,6 +2324,7 @@ describe('速览面板：未选中与项目/节点选中', () => {
     expect(ownerDisplay('', '结构工程师')).toBe('—');
     expect(ownerDisplay('—', '结构工程师')).toBe('—');
     expect(ownerDisplay('  ', '结构工程师')).toBe('—');
+    expect(ownerDisplay('王工', '')).toBe('王工 · —');
     expect(nodeIdentity(makeNode({ seq: 4, name: '结构设计', phase: 'EVT', ownerRole: '结构工程师' }))).toBe(
       '#4 结构设计 · EVT · 结构工程师',
     );
@@ -2288,7 +2338,7 @@ describe('速览面板：未选中与项目/节点选中', () => {
     expect(nextUnfinishedNode([makeNode({ status: '已完成' }), makeNode({ status: '不适用' })])).toBeNull();
   });
 
-  it('未选中：标题、收起按钮、图例五类与提示', () => {
+  it('未选中：标题、收起按钮与提示，图例不在速览面板内', () => {
     const tree = GanttQuickPanel({
       projects: panelFixture(),
       selection: null,
@@ -2299,21 +2349,43 @@ describe('速览面板：未选中与项目/节点选中', () => {
     const els = collectGantt(tree);
     expect(els.find((e) => e.type === 'aside')?.props?.className).toBe('gt-panel');
     expect(ganttText(tree)).toContain('速览');
-    const labels = els
-      .filter((e) => e.type === 'li' && ganttText(e).trim() !== '')
-      .map((e) => ganttText(e).trim());
-    expect(labels).toEqual(['已延期', '快延期', '进行中', '已完成', '未开始']);
-    const sw = els.filter((e) => e.type === 'i').map((e) => e.props?.className);
-    expect(sw).toEqual([
-      'gt-lg-d is-late',
-      'gt-lg-d is-soon',
-      'gt-lg-d is-run',
-      'gt-lg-d is-done',
-      'gt-lg-d is-idle',
-    ]);
+    expect(els.some((e) => typeof e.props?.className === 'string' && e.props.className.includes('gt-legend'))).toBe(false);
+    expect(els.some((e) => typeof e.props?.className === 'string' && e.props.className.includes('gt-lg-d'))).toBe(false);
     expect(ganttText(tree)).toContain('点左侧项目行或节点行查看速览');
     expect(els.some((e) => e.props?.['aria-label'] === '收起速览')).toBe(true);
     expect(ganttText(tree)).not.toContain('查看详情');
+  });
+
+  it('GanttBoard 图例固定在图表区右上角一行五类，面板收起/展开均可见', () => {
+    for (const width of [1440, 880]) {
+      vi.stubGlobal('window', { innerWidth: width });
+      const html = renderToStaticMarkup(
+        <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+      );
+      expect(html).toContain('class="gt-legend-bar"');
+      expect(html).toContain('class="gt-legend" aria-label="图例"');
+      expect(html.indexOf('gt-legend-bar')).toBeLessThan(html.indexOf('class="gt-body"'));
+      expect(html).toContain('已延期');
+      expect(html).toContain('快延期');
+      expect(html).toContain('进行中');
+      expect(html).toContain('已完成');
+      expect(html).toContain('未开始');
+      expect(html).toContain('gt-lg-d is-late');
+      expect(html).toContain('gt-lg-d is-soon');
+      expect(html).toContain('gt-lg-d is-run');
+      expect(html).toContain('gt-lg-d is-done');
+      expect(html).toContain('gt-lg-d is-idle');
+      const legendAt = html.indexOf('class="gt-legend"');
+      const panelAt = html.indexOf('class="gt-panel"');
+      if (panelAt > -1) expect(legendAt).toBeLessThan(panelAt);
+    }
+    vi.stubGlobal('window', { innerWidth: 1000 });
+    const narrow = renderToStaticMarkup(
+      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(narrow).toContain('gt-panel-open');
+    expect(narrow).toContain('class="gt-legend-bar"');
+    expect(narrow).toContain('已延期');
   });
 
   it('选中项目：名称/编号型号/状态/阶段/负责人/进度/滞后/三日期/风险备注/下一未完成节点/查看详情', () => {
@@ -2934,24 +3006,42 @@ describe('时间快速跳转逻辑', () => {
     expect(qHtml).not.toContain('is-year-day');
   });
 
-  it('默认打开定位到本月，今天线在 1440/880 首屏可见（必要时一次横向滚动，已可见不动）', () => {
+  it('默认打开定位到本月并夹在最早项目条起点，1440/880 首屏可见项目条，今天线已可见/无数据不滚', () => {
     const V = gtView('month', '2026-12-01', '2027-01-15');
     const todayLeft = GT_LW + Math.round((dayNum('2026-12-18') - dayNum(V.start)) * V.px + V.px / 2);
-    expect(todayLeft).toBe(1005);
+    expect(todayLeft).toBe(GT_LW + 525);
     const scrollWidth = GT_LW + V.span * V.px;
-    // 1440 带速览面板：视口约 912
-    const at1440 = ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 912);
-    expect(at1440).toBeGreaterThan(0);
-    expect(todayLeft - at1440).toBeLessThanOrEqual(912 - Math.min(96, Math.floor(912 / 4)));
-    expect(todayLeft - at1440).toBeGreaterThanOrEqual(GT_LW);
-    // 880：视口约 680
-    const at880 = ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 680);
-    expect(at880).toBeGreaterThan(0);
-    expect(todayLeft - at880).toBeLessThanOrEqual(680 - Math.min(96, Math.floor(680 / 4)));
-    expect(todayLeft - at880).toBeGreaterThanOrEqual(GT_LW);
-    // 今天线已在可视区或无需滚动时返回 0
-    expect(ganttTodayScrollLeft(GT_LW + 120, GT_LW, scrollWidth, 912)).toBe(0);
-    expect(ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 0)).toBe(0);
+    const projects = [
+      makeProject({ id: 1, planStart: '2026-12-05', planEnd: '2026-12-20' }),
+      makeProject({ id: 2, planStart: '2026-12-02', planEnd: '2026-12-10' }),
+      makeProject({ id: 3, status: '已完成', planStart: '2026-12-01', planEnd: '2026-12-05' }),
+    ];
+    const earliest = ganttEarliestBarLeft(projects, false, V);
+    expect(earliest).toBe(1);
+    expect(ganttEarliestBarLeft(projects, true, V)).toBe(31);
+    const earliestVisible = ganttEarliestBarLeft(projects, true, V);
+
+    // 1440 带速览面板：视口约 912；今天目标夹到条起点 31
+    const raw1440 = ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 912);
+    expect(raw1440).toBe(todayLeft - 816);
+    const at1440 = ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 912, earliestVisible);
+    expect(at1440).toBe(31);
+    expect(GT_LW + earliestVisible! - at1440).toBe(GT_LW);
+    expect(todayLeft - at1440).toBeGreaterThan(912 - 96);
+    // 880：视口约 680；窄版 leftOff=220，条起点仍贴近 sticky 左表右缘
+    const at880 = ganttTodayScrollLeft(todayLeft, GT_LW_NARROW, scrollWidth, 680, earliestVisible);
+    expect(at880).toBe(31);
+    expect(GT_LW_NARROW + earliestVisible! - at880).toBe(GT_LW_NARROW);
+    // 最早条在目标之后时仍按今天定位；无项目/mark 不算条
+    expect(ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 912, 500)).toBe(raw1440);
+    expect(ganttEarliestBarLeft([], false, V)).toBeNull();
+    expect(
+      ganttEarliestBarLeft([makeProject({ planStart: '', planEnd: '2026-12-20' })], false, V),
+    ).toBeNull();
+    // 条起点 0、视口 0、今天线已可见均不滚动
+    expect(ganttTodayScrollLeft(todayLeft, GT_LW_NARROW, scrollWidth, 680, 0)).toBe(0);
+    expect(ganttTodayScrollLeft(todayLeft, GT_LW, scrollWidth, 0, earliestVisible)).toBe(0);
+    expect(ganttTodayScrollLeft(GT_LW + 120, GT_LW, scrollWidth, 912, 31)).toBe(0);
   });
 
   it('跳转横向滚动定位到目标前 16px 并夹在可滚范围内', () => {
@@ -3077,5 +3167,194 @@ describe('member gantt node edit gating', () => {
       />,
     );
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>编辑节点<\/button>/);
+  });
+});
+
+describe('已完成左标签与绿标规则（A1/A3）', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-18';
+  const V = gtView('month', '2026-12-01');
+  const render = (nodes: GanttNode[], project: Partial<GanttProject> = {}) =>
+    renderToStaticMarkup(
+      <GanttRows
+        projects={[makeProject({ id: 1, status: '进行中', nodes, ...project })]}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+
+  it('已完成节点仅 plan_date 在可视范围：绿色菱形标＋100%，不显示左标签', () => {
+    const html = render([
+      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-12-05', actual: '2026-12-05' }),
+    ]);
+    expect(html).toMatch(/class="gt-mark gt-jump gt-nbar is-done"/);
+    expect(html).toContain('class="gt-dia"');
+    expect(html).toMatch(/<span class="gt-nlabel[^"]*">100%<\/span>/);
+    expect(html).not.toContain('gt-doneout');
+  });
+
+  it('已完成节点 plan_date 不在可视范围：显示左标签「已完成」，不画条/标', () => {
+    const html = render([
+      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-10-05', actual: '2026-10-05' }),
+    ]);
+    expect(html).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+    expect(html).not.toContain('gt-nbar');
+    expect(html).not.toContain('gt-mark');
+  });
+
+  it('已完成节点仅 actual（含实际完成日在可视范围）/无任何日期：显示左标签「已完成」', () => {
+    const actualOnly = render([
+      makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '', plan: '', actual: '2026-12-10' }),
+    ]);
+    expect(actualOnly).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+    expect(actualOnly).not.toContain('gt-nbar');
+    const none = render([makeNode({ seq: 4, status: '已完成', nodeProgress: 100 })]);
+    expect(none).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+    const outActual = render([
+      makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '', plan: '', actual: '2026-10-20' }),
+    ]);
+    expect(outActual).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+  });
+
+  it('已完成节点起止日期在可视范围：绿色进度条 100%＋100%标签，不显示左标签', () => {
+    const html = render([
+      makeNode({ seq: 2, status: '已完成', nodeProgress: 100, pstart: '2026-12-01', plan: '2026-12-20', actual: '2026-12-20' }),
+    ]);
+    expect(html).toContain('gt-nbar is-done');
+    expect(html).toContain('class="gt-fill" style="width:100%"');
+    expect(html).toMatch(/<span class="gt-nlabel[^"]*">100%<\/span>/);
+    expect(html).not.toContain('gt-doneout');
+  });
+
+  it('未完成节点无日期/仅 actual：不显示左标签', () => {
+    const html = render([
+      makeNode({ seq: 3, status: '进行中', nodeProgress: 40 }),
+      makeNode({ seq: 4, status: '未开始', actual: '2026-12-10' }),
+    ]);
+    expect(html).not.toContain('gt-doneout');
+    expect(html).not.toContain('gt-mark');
+  });
+
+  it('已完成项目无计划日期/仅实际完成日：显示「已完成 100%」；计划在可视范围：绿色条 100%', () => {
+    const noPlan = render([], { status: '已完成', planStart: '', planEnd: '', actual: '2026-10-01', progress: '100%', progressPct: 100 });
+    expect(noPlan).toContain('<span class="gt-doneout" data-code="P-001">已完成 100%</span>');
+    expect(noPlan).not.toContain('gt-pbar');
+    const inView = render([], {
+      status: '已完成',
+      planStart: '2026-12-01',
+      planEnd: '2026-12-20',
+      actual: '2026-12-20',
+      progress: '100%',
+      progressPct: 100,
+    });
+    expect(inView).toContain('gt-pbar is-done');
+    expect(inView).toContain('class="gt-fill" style="width:100%"');
+    expect(inView).not.toContain('gt-doneout');
+    const runningNoDates = render([], { status: '进行中', planStart: '', planEnd: '' });
+    expect(runningNoDates).not.toContain('gt-doneout');
+  });
+
+  it('hideDone 保持现有语义：同时隐藏已完成项目行与已完成节点行', () => {
+    const projects = [
+      makeProject({ id: 1, status: '进行中', planStart: '', planEnd: '', nodes: [makeNode({ seq: 1, status: '已完成' })] }),
+      makeProject({ id: 2, code: 'P-002', status: '已完成', planStart: '', planEnd: '' }),
+    ];
+    expect(visibleGanttProjects(projects, true).map((p) => p.id)).toEqual([1]);
+    expect(visibleGanttProjects(projects, false).map((p) => p.id)).toEqual([1, 2]);
+    const html = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 1: true }}
+        hideDone
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(html).toContain('data-code="P-001"');
+    expect(html).not.toContain('data-code="P-002"');
+  });
+});
+
+describe('切月滚动重置与左表三日期列/收起保留进度%（A4/B/C）', () => {
+  afterEach(clearGanttUi);
+
+  const today = '2026-12-18';
+  const V = gtView('month', '2026-12-01');
+
+  it('切月更新锚点，focus 置空后目标滚动归零（新视图起点）', () => {
+    const state = ganttUiReducer(initGanttUi(today), { type: 'shift', delta: 1, from: today });
+    expect(state.anchor).toBe('2027-01-18');
+    const focus = { from: '2026-12-18', to: '2026-12-18', day: '2026-12-18' };
+    expect(ganttScrollLeft(focus, V, 2000, 800)).toBeGreaterThan(0);
+    expect(ganttScrollLeft(null, V, 2000, 800)).toBe(0);
+  });
+
+  it('左表完整显示计划开始日/计划完成日/实际完成日三列，空值显示 —', () => {
+    const html = renderToStaticMarkup(
+      <GanttRows
+        projects={[
+          makeProject({
+            id: 1,
+            planStart: '2026-10-01',
+            planEnd: '2026-12-20',
+            actual: '',
+            progress: '14%',
+            progressPct: 14,
+            nodes: [makeNode({ seq: 4, name: '节点四', status: '已完成', nodeProgress: 100, pstart: '', plan: '', actual: '2026-10-20' })],
+          }),
+        ]}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(html).toMatch(/<span class="gt-c gt-c-ps">2026-10-01<\/span>/);
+    expect(html).toMatch(/<span class="gt-c gt-c-pe[^"]*">(?:<span[^>]*>)?2026-12-20/);
+    expect(html).toMatch(/<span class="gt-c gt-c-ae"><span class="muted">—<\/span><\/span>/);
+    expect(html).toMatch(/<span class="gt-c gt-c-ps"><span class="muted">—<\/span><\/span>/);
+    expect(html).toMatch(/<span class="gt-c gt-c-pe"><span class="muted">—<\/span><\/span>/);
+    expect(html).toMatch(/<span class="gt-c gt-c-ae">2026-10-20<\/span>/);
+  });
+
+  it('leftHidden 收起态保留项目行/节点行进度%列', () => {
+    const html = renderToStaticMarkup(
+      <GanttRows
+        projects={[
+          makeProject({
+            id: 1,
+            progress: '14%',
+            progressPct: 14,
+            nodes: [makeNode({ seq: 4, status: '已完成', nodeProgress: 100 })],
+          }),
+        ]}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        leftHidden
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(html).toMatch(/<span class="gt-c gt-c-pg num">14%<\/span>/);
+    expect(html).toMatch(/<span class="gt-c gt-c-pg num">100%<\/span>/);
+    expect(html).not.toContain('gt-c-ps');
+    expect(html).not.toContain('gt-c-pe');
+    expect(html).not.toContain('gt-c-ae');
+    expect(html).not.toContain('gt-c-st');
   });
 });

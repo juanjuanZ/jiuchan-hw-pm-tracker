@@ -1,10 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '../api/types';
 import OwnerPicker, {
   activeOwnerOptions,
-  applyOwnerAccountChange,
+  clearOwner,
+  moveOwnerActiveIndex,
+  normalizeOwnerSearch,
+  ownerInputLabel,
   ownerOptionLabel,
+  ownerOptionsFor,
+  scrollOwnerOptionIntoView,
+  selectOwnerOption,
   type OwnerFields,
 } from './OwnerPicker';
 
@@ -45,7 +51,7 @@ function html(props: Partial<Parameters<typeof OwnerPicker>[0]> = {}): string {
   );
 }
 
-describe('OwnerPicker helpers', () => {
+describe('OwnerPicker pure helpers', () => {
   it('filters inactive accounts and labels options by display name, username only on duplicates', () => {
     expect(active.map((a) => a.id)).toEqual([2, 4]);
     expect(ownerOptionLabel(accounts[0])).toBe('爱丽丝');
@@ -61,105 +67,194 @@ describe('OwnerPicker helpers', () => {
     expect(ownerOptionLabel(duplicated[1], duplicated)).toBe('卡罗尔');
   });
 
+  it('lists only active accounts when the query is empty', () => {
+    const options = ownerOptionsFor(accounts, '');
+    expect(options.map((o) => (o.kind === 'account' ? o.account.id : o.kind))).toEqual([2, 4]);
+    expect(options.every((o) => o.kind === 'account')).toBe(true);
+  });
+
+  it('filters by display name, username or job role, ignoring case, width and outer spaces', () => {
+    expect(normalizeOwnerSearch('  ＡＬＩＣＥ  ')).toBe('alice');
+    const byName = ownerOptionsFor(accounts, '丽');
+    expect(byName.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([2]);
+    const byUsername = ownerOptionsFor(accounts, ' CAROL ');
+    expect(byUsername.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
+    const byFullWidth = ownerOptionsFor(accounts, 'ＡＬＩＣＥ');
+    expect(byFullWidth.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([2]);
+    const byRole = ownerOptionsFor(accounts, '结构');
+    expect(byRole.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
+    const inactive = ownerOptionsFor(accounts, '鲍勃');
+    expect(inactive).toHaveLength(1);
+    expect(inactive[0]).toMatchObject({ kind: 'manual', name: '鲍勃' });
+  });
+
+  it('offers a manual first option only when the query matches no account', () => {
+    const none = ownerOptionsFor(accounts, ' 外部人员 ');
+    expect(none).toHaveLength(1);
+    expect(none[0]).toMatchObject({
+      kind: 'manual',
+      name: '外部人员',
+      label: '使用『外部人员』作为负责人（手填，不关联账号）',
+    });
+    const blank = ownerOptionsFor(accounts, '   ');
+    expect(blank.every((o) => o.kind === 'account')).toBe(true);
+    expect(blank).toHaveLength(2);
+    const matched = ownerOptionsFor(accounts, '爱丽丝');
+    expect(matched.every((o) => o.kind === 'account')).toBe(true);
+    expect(matched).toHaveLength(1);
+  });
+
   it('selecting an account fills owner_account_id, display_name and job_role', () => {
     const value: OwnerFields = { owner: '', owner_role: '产品经理', owner_account_id: null };
-    expect(applyOwnerAccountChange(value, '4', active)).toEqual({
+    const option = ownerOptionsFor(accounts, 'carol')[0];
+    expect(selectOwnerOption(value, option)).toEqual({
       owner_account_id: 4,
       owner: '卡罗尔',
       owner_role: '结构',
     });
-    const fromCarol: OwnerFields = {
-      owner: '卡罗尔',
-      owner_role: '结构',
-      owner_account_id: 4,
-    };
-    expect(applyOwnerAccountChange(fromCarol, '2', active)).toEqual({
-      owner_account_id: 2,
-      owner: '爱丽丝',
-      owner_role: '产品经理',
+  });
+
+  it('manual selection trims the name, clears account id and keeps current or default role', () => {
+    const option = ownerOptionsFor(accounts, '外部人员')[0];
+    const value: OwnerFields = { owner: '', owner_role: '测试', owner_account_id: 2 };
+    expect(selectOwnerOption(value, option)).toEqual({
+      owner_account_id: null,
+      owner: '外部人员',
+      owner_role: '测试',
     });
-    expect(applyOwnerAccountChange(value, '', active)).toEqual({
+    const emptyRole: OwnerFields = { owner: '', owner_role: '', owner_account_id: null };
+    expect(selectOwnerOption(emptyRole, option, '结构')).toEqual({
+      owner_account_id: null,
+      owner: '外部人员',
+      owner_role: '结构',
+    });
+  });
+
+  it('clearing resets owner fields and restores the default role', () => {
+    expect(clearOwner('结构')).toEqual({
+      owner: '',
+      owner_role: '结构',
+      owner_account_id: null,
+    });
+    expect(clearOwner('')).toEqual({
       owner: '',
       owner_role: '产品经理',
       owner_account_id: null,
     });
   });
 
-  it('switching from account to manual clears the auto-filled name but keeps manual text', () => {
-    const fromAccount: OwnerFields = {
-      owner: '爱丽丝',
-      owner_role: '产品经理',
-      owner_account_id: 2,
+  it('input label shows only the display name, annotating duplicate names with username', () => {
+    const value: OwnerFields = { owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 };
+    expect(ownerInputLabel(value, accounts)).toBe('爱丽丝');
+    expect(
+      ownerInputLabel(value, [
+        ...active,
+        account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构' }),
+      ]),
+    ).toBe('爱丽丝（alice）');
+    expect(
+      ownerInputLabel({ owner: '外部人员', owner_role: '结构', owner_account_id: null }, accounts),
+    ).toBe('外部人员');
+    expect(
+      ownerInputLabel({ owner: '老王', owner_role: '硬件', owner_account_id: 99 }, accounts),
+    ).toBe('老王');
+  });
+
+  it('moves the active option cyclically and stays empty without options', () => {
+    expect(moveOwnerActiveIndex(-1, 1, 3)).toBe(0);
+    expect(moveOwnerActiveIndex(2, 1, 3)).toBe(0);
+    expect(moveOwnerActiveIndex(0, -1, 3)).toBe(2);
+    expect(moveOwnerActiveIndex(0, 1, 0)).toBe(-1);
+  });
+});
+
+describe('OwnerPicker active option visibility', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('scrolls the active option into view with nearest block, guarding missing nodes or API', () => {
+    const scrollIntoView = vi.fn();
+    const option: { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } = {
+      scrollIntoView,
     };
-    expect(applyOwnerAccountChange(fromAccount, 'manual', active)).toEqual({
-      owner: '',
-      owner_role: '产品经理',
-      owner_account_id: null,
-    });
-    const manual: OwnerFields = { owner: '外部人员', owner_role: '结构', owner_account_id: null };
-    expect(applyOwnerAccountChange(manual, 'manual', active)).toEqual(manual);
-    expect(applyOwnerAccountChange(manual, 'unknown', active)).toEqual(manual);
+    const getElementById = vi.fn(
+      (id: string): { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null =>
+        id === 'owner-account-opt-2' ? option : null,
+    );
+    vi.stubGlobal('document', { getElementById });
+
+    scrollOwnerOptionIntoView('owner-account', 2);
+    expect(getElementById).toHaveBeenCalledWith('owner-account-opt-2');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+
+    scrollOwnerOptionIntoView('owner-account', -1);
+    expect(getElementById).toHaveBeenCalledTimes(1);
+
+    getElementById.mockReturnValueOnce(null);
+    expect(() => scrollOwnerOptionIntoView('owner-account', 3)).not.toThrow();
+    getElementById.mockReturnValueOnce({});
+    expect(() => scrollOwnerOptionIntoView('owner-account', 4)).not.toThrow();
   });
 });
 
 describe('OwnerPicker markup', () => {
-  it('renders 负责人/岗位 as optional fields with placeholder and manual option', () => {
+  it('renders a searchable combobox for 负责人 and keeps the role select', () => {
     const out = html();
-    expect(out).toContain('<label class="field-label" for="owner-account">负责人<span class="opt">选填</span></label>');
-    expect(out).toContain('<label class="field-label" for="owner-role">岗位<span class="opt">选填</span></label>');
-    expect(out).toContain('请选择账号，或选「手填其他人员」');
-    expect(out).toContain('<option value="2">爱丽丝</option>');
-    expect(out).toContain('<option value="4">卡罗尔</option>');
-    expect(out).not.toContain('爱丽丝 · ');
-    expect(out).not.toContain('卡罗尔 · ');
-    expect(out).not.toContain('鲍勃');
-    expect(out.lastIndexOf('手填其他人员')).toBeGreaterThan(out.indexOf('卡罗尔'));
-    expect(out).not.toContain('id="owner"');
+    expect(out).toContain(
+      '<label class="field-label" for="owner-account">负责人<span class="opt">选填</span></label>',
+    );
+    expect(out).toContain(
+      '<label class="field-label" for="owner-role">岗位<span class="opt">选填</span></label>',
+    );
+    expect(out).toMatch(/id="owner-account"[^>]*role="combobox"/);
+    expect(out).toContain('aria-expanded="false"');
+    expect(out).toContain('aria-controls="owner-account-listbox"');
+    expect(out).toContain('aria-autocomplete="list"');
+    expect(out).toContain('placeholder="搜索账号或直接输入姓名"');
+    expect(out).toContain('id="owner"');
+    expect(out).toContain('id="owner-role"');
+    expect(out).not.toContain('<select id="owner-account"');
+    expect(out).not.toContain('手填其他人员');
+    expect(out).not.toContain('role="listbox"');
+    expect(out).not.toContain('aria-label="清空负责人"');
+    expect(out).toMatch(/<option value="产品经理" selected="">产品经理<\/option>/);
   });
 
-  it('shows username only when active accounts share the same display name', () => {
+  it('shows only the selected name in the input for an account, without role text', () => {
+    const out = html({
+      value: { owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 },
+    });
+    expect(out).toContain('value="爱丽丝"');
+    expect(out).not.toContain('爱丽丝 · 产品经理');
+    expect(out).not.toContain('爱丽丝 · ');
+    expect(out).toContain('aria-label="清空负责人"');
+    expect(out).toMatch(/id="owner-role"[^>]*/);
+    expect(out).not.toMatch(/id="owner-role"[^>]*disabled/);
+  });
+
+  it('annotates duplicate selected display names with username in the input', () => {
     const out = html({
       accounts: [
         ...accounts,
         account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构' }),
       ],
-    });
-    expect(out).toContain('<option value="2">爱丽丝（alice）</option>');
-    expect(out).toContain('<option value="5">爱丽丝（alice2）</option>');
-    expect(out).toContain('<option value="4">卡罗尔</option>');
-  });
-
-  it('selects an account and hides the manual input when an account is chosen', () => {
-    const out = html({
       value: { owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 },
     });
-    expect(out).toContain('<option value="2" selected="">爱丽丝</option>');
-    expect(out).not.toContain('id="owner"');
-    expect(out).toContain('id="owner-role"');
-    expect(out).not.toMatch(/id="owner-role"[^>]*disabled/);
-    expect(out).toMatch(/<option value="产品经理" selected="">产品经理<\/option>/);
+    expect(out).toContain('value="爱丽丝（alice）"');
+    expect(out).not.toContain('= "爱丽丝 · 产品经理"');
   });
 
-  it('shows the manual owner input only for manual mode and prefills existing manual text', () => {
-    const prefilled = html({
-      value: { owner: '外部人员', owner_role: '结构', owner_account_id: null },
-    });
-    expect(prefilled).toContain('<option value="manual" selected="">手填其他人员</option>');
-    expect(prefilled).toContain('id="owner"');
-    expect(prefilled).toContain('placeholder="填写人名"');
-    expect(prefilled).toContain('aria-label="手填负责人姓名"');
-    expect(prefilled).toContain('value="外部人员"');
-    expect(prefilled).toMatch(/<option value="结构" selected="">结构<\/option>/);
-    expect(prefilled).not.toMatch(/id="owner-role"[^>]*disabled/);
-  });
-
-  it('allows manual owner text up to 64 chars without truncation', () => {
+  it('prefills manual owner text up to 64 chars and keeps the role select editable', () => {
     const name = '人'.repeat(64);
     const out = html({
-      value: { owner: name, owner_role: '产品经理', owner_account_id: null },
+      value: { owner: name, owner_role: '结构', owner_account_id: null },
     });
     expect(out).toMatch(/maxlength="64"/i);
     expect(out).toContain(`value="${name}"`);
+    expect(out).toContain('aria-label="清空负责人"');
+    expect(out).toMatch(/<option value="结构" selected="">结构<\/option>/);
+    expect(out).not.toMatch(/id="owner-role"[^>]*disabled/);
   });
 
   it('shows a missing selected account fallback and retryable accounts error', () => {
@@ -168,8 +263,7 @@ describe('OwnerPicker markup', () => {
       accountsError: '账号列表加载失败，请重试',
       onRetryAccounts: () => {},
     });
-    expect(out).toContain('<option value="99" selected="">老王</option>');
-    expect(out).not.toContain('老王 · 硬件');
+    expect(out).toContain('value="老王"');
     expect(out).toContain('账号列表加载失败，请重试');
     expect(out).toContain('重试');
   });

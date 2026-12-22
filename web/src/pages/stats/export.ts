@@ -98,7 +98,7 @@ export function roleTable(rows: HumanRoleRow[]): TableData {
 }
 
 function nodeCell(n: NodeDetail): string {
-  return `#${n.nodeNo} ${n.nodeName} · ${n.phase} · ${n.ownerRole}`;
+  return `#${n.nodeNo} ${n.nodeName} · ${n.phase} · ${n.ownerRole || '—'}`;
 }
 
 function projectCell(n: Pick<NodeDetail, 'projectNo' | 'projectName'>): string {

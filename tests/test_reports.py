@@ -330,7 +330,7 @@ def test_export_xlsx_content_and_headers(ready_client, seed_project):
         "M-1",
         "进行中",
         "立项",
-        "张三",
+        "张三 · 产品经理",
         "2026-12-10",
         "—",
         0,
@@ -376,7 +376,7 @@ def test_export_csv_content_quoting_and_filters(ready_client, seed_project):
     assert parsed[0] == HEADERS
     assert len(parsed) == 2
     assert parsed[1][0] == "R-01"
-    assert parsed[1][5] == "张三"
+    assert parsed[1][5] == "张三 · 产品经理"
     assert parsed[1][8] == "0"
     assert parsed[1][9] == "1"
     assert parsed[1][10] == '等待,物料 "A"\n第二行'
@@ -410,6 +410,7 @@ def test_export_empty_risk_note_and_str_progress():
             "model": "M-1",
             "status": "进行中",
             "owner": "张三",
+            "owner_role": "产品经理",
             "plan_finish_date": None,
             "actual_finish_date": None,
             "risk_note": "",
@@ -426,7 +427,7 @@ def test_export_empty_risk_note_and_str_progress():
         "M-1",
         "进行中",
         "立项",
-        "张三",
+        "张三 · 产品经理",
         "—",
         "—",
         "—",
@@ -448,3 +449,31 @@ def test_export_empty_model_shows_dash_in_xlsx_and_csv(ready_client, seed_projec
     assert resp.status_code == 200, resp.text
     parsed = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"), newline="")))
     assert parsed[1][2] == "—"
+
+
+def test_export_owner_cell_with_and_without_role():
+    base = {
+        "project_no": "DEMO-001",
+        "name": "示例项目",
+        "model": "M-1",
+        "status": "进行中",
+        "plan_finish_date": None,
+        "actual_finish_date": None,
+        "risk_note": "",
+        "next_follow_up": None,
+        "current_stage": "立项",
+        "progress_pct": None,
+        "lagging_nodes": 0,
+    }
+    with_role = report_service._export_cells({**base, "owner": "李四", "owner_role": "结构"})
+    assert with_role[5] == "李四 · 结构"
+    blank_role = report_service._export_cells({**base, "owner": "李四", "owner_role": "  "})
+    assert blank_role[5] == "李四 · —"
+    missing_role = report_service._export_cells({**base, "owner": "李四"})
+    assert missing_role[5] == "李四 · —"
+    empty_owner = report_service._export_cells({**base, "owner": "", "owner_role": "结构"})
+    assert empty_owner[5] == ""
+    none_owner = report_service._export_cells({**base, "owner": None, "owner_role": "结构"})
+    assert none_owner[5] is None
+    dash_owner = report_service._export_cells({**base, "owner": "—", "owner_role": "结构"})
+    assert dash_owner[5] == "—"

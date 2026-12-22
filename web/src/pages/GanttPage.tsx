@@ -25,6 +25,7 @@ import {
   daysInMonth,
   formatNodeProgress,
   ganttDataMonths,
+  ganttEarliestBarLeft,
   ganttDataRange,
   ganttFocusBand,
   ganttFocusHit,
@@ -510,7 +511,7 @@ export function GanttRows({
         : '';
     const pDone = p.status === '已完成';
     const pPlacement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
-    const pDoneOut = pDone && !!p.planEnd && !pPlacement;
+    const pDoneOut = pDone && !pPlacement;
     rows.push(
       <div
         key={`p-${p.id}`}
@@ -570,17 +571,22 @@ export function GanttRows({
           </span>
           {!leftHidden && (
             <>
+              <span className="gt-c gt-c-ps">
+                {p.planStart ? p.planStart : <span className="muted">—</span>}
+              </span>
               <span className="gt-c gt-c-pe">
                 <GanttDateCell value={p.planEnd} flag={planFlag(p, today)} />
               </span>
               <span className="gt-c gt-c-ae">
                 {p.actual ? p.actual : <span className="muted">—</span>}
               </span>
-              <span className="gt-c gt-c-pg num">{p.progress}</span>
-              <span className="gt-c gt-c-st">
-                <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{statusLabel(p.status)}</span>
-              </span>
             </>
+          )}
+          <span className="gt-c gt-c-pg num">{p.progress}</span>
+          {!leftHidden && (
+            <span className="gt-c gt-c-st">
+              <span className={`badge ${STATUS_CLASS[p.status] ?? 'st-stop'}`}>{statusLabel(p.status)}</span>
+            </span>
           )}
         </div>
         <div className="gt-r">
@@ -641,7 +647,8 @@ export function GanttRows({
               ? null
               : (n.nodeProgress ?? 0);
         const nPlacement = gtPlacement(n.pstart, n.plan, n.plan, V);
-        const nDoneOut = n.status === '已完成' && !!n.plan && !nPlacement;
+        const nDoneOut = n.status === '已完成' && !nPlacement;
+        const nodeOwner = ownerDisplay(n.owner, n.ownerRole);
         const nSelected =
           selection?.kind === 'node' &&
           selection.projectId === p.id &&
@@ -668,8 +675,14 @@ export function GanttRows({
               <span className="gt-c gt-c-nname">{n.name}</span>
               {!leftHidden && (
                 <>
-                  <span className={`gt-c gt-c-owner${n.owner ? '' : ' muted'}`}>
-                    {n.owner || '—'}
+                  <span
+                    className={`gt-c gt-c-owner${n.owner ? '' : ' muted'}`}
+                    title={nodeOwner}
+                  >
+                    {nodeOwner}
+                  </span>
+                  <span className="gt-c gt-c-ps">
+                    {n.pstart ? n.pstart : <span className="muted">—</span>}
                   </span>
                   <span className={`gt-c gt-c-pe${late ? ' date-overdue' : soon ? ' date-soon' : ''}`}>
                     {n.plan ? n.plan : <span className="muted">—</span>}
@@ -677,13 +690,15 @@ export function GanttRows({
                   <span className="gt-c gt-c-ae">
                     {n.actual ? n.actual : <span className="muted">—</span>}
                   </span>
-                  <span className="gt-c gt-c-pg num">{formatNodeProgress(n)}</span>
-                  <span className="gt-c gt-c-st">
-                    <span className={`nbadge ${NODE_CLASS[n.status] ?? 'nd-idle'}`}>
-                      {n.status}
-                    </span>
-                  </span>
                 </>
+              )}
+              <span className="gt-c gt-c-pg num">{formatNodeProgress(n)}</span>
+              {!leftHidden && (
+                <span className="gt-c gt-c-st">
+                  <span className={`nbadge ${NODE_CLASS[n.status] ?? 'nd-idle'}`}>
+                    {n.status}
+                  </span>
+                </span>
               )}
             </div>
             <div className="gt-r">
@@ -822,28 +837,6 @@ export function GanttQuickPanel({
       </div>
       {!project ? (
         <div className="gt-panel-bd">
-          <ul className="gt-legend">
-            <li>
-              <i className="gt-lg-d is-late" aria-hidden="true" />
-              已延期
-            </li>
-            <li>
-              <i className="gt-lg-d is-soon" aria-hidden="true" />
-              快延期
-            </li>
-            <li>
-              <i className="gt-lg-d is-run" aria-hidden="true" />
-              进行中
-            </li>
-            <li>
-              <i className="gt-lg-d is-done" aria-hidden="true" />
-              已完成
-            </li>
-            <li>
-              <i className="gt-lg-d is-idle" aria-hidden="true" />
-              未开始
-            </li>
-          </ul>
           <p className="gt-panel-hint">点左侧项目行或节点行查看速览</p>
         </div>
       ) : node ? (
@@ -1124,6 +1117,7 @@ export function GanttBoard({
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
+  const earliestBarLeft = ganttEarliestBarLeft(projects, hideDone, V);
   const todayScrollDone = useRef(false);
 
   useEffect(() => {
@@ -1135,10 +1129,11 @@ export function GanttBoard({
       leftOff,
       el.scrollWidth,
       el.clientWidth,
+      earliestBarLeft,
     );
     if (target > 0) el.scrollLeft = target;
     todayScrollDone.current = true;
-  }, [todayShown, todayLeft, leftOff, scrollWidth]);
+  }, [todayShown, todayLeft, leftOff, scrollWidth, earliestBarLeft]);
 
   const jumpTo = (target: PeriodJumpTarget) => {
     const next = ganttJump(target);
@@ -1207,6 +1202,7 @@ export function GanttBoard({
             aria-label={prevLabel}
             onClick={() => {
               setFocus(null);
+              pendingScroll.current = true;
               dispatch({ type: 'shift', delta: -1, from: V.first });
             }}
           >
@@ -1226,6 +1222,7 @@ export function GanttBoard({
             aria-label={nextLabel}
             onClick={() => {
               setFocus(null);
+              pendingScroll.current = true;
               dispatch({ type: 'shift', delta: 1, from: V.first });
             }}
           >
@@ -1267,6 +1264,30 @@ export function GanttBoard({
           </span>
         </div>
       </div>
+      <div className="gt-legend-bar">
+        <ul className="gt-legend" aria-label="图例">
+          <li>
+            <i className="gt-lg-d is-late" aria-hidden="true" />
+            已延期
+          </li>
+          <li>
+            <i className="gt-lg-d is-soon" aria-hidden="true" />
+            快延期
+          </li>
+          <li>
+            <i className="gt-lg-d is-run" aria-hidden="true" />
+            进行中
+          </li>
+          <li>
+            <i className="gt-lg-d is-done" aria-hidden="true" />
+            已完成
+          </li>
+          <li>
+            <i className="gt-lg-d is-idle" aria-hidden="true" />
+            未开始
+          </li>
+        </ul>
+      </div>
       <div className="gt-body">
         <div id="gt-scroll" className="gt-scroll" ref={scrollRef}>
         <div
@@ -1282,12 +1303,13 @@ export function GanttBoard({
               {!leftHidden && (
                 <>
                   <span className="gt-c gt-c-owner">负责人</span>
+                  <span className="gt-c gt-c-ps">计划开始日</span>
                   <span className="gt-c gt-c-pe">计划完成日</span>
                   <span className="gt-c gt-c-ae">实际完成日</span>
-                  <span className="gt-c gt-c-pg">进度%</span>
-                  <span className="gt-c gt-c-st">状态</span>
                 </>
               )}
+              <span className="gt-c gt-c-pg">进度%</span>
+              {!leftHidden && <span className="gt-c gt-c-st">状态</span>}
             </div>
             <GanttHead V={V} today={today} focus={focus} />
           </div>

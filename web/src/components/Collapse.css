@@ -2,5 +2,5 @@
 .collapse-toggle{flex:1 1 auto;min-width:0;width:100%;display:flex;align-items:center;gap:8px;background:transparent;border:0;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer;border-radius:8px;transition:background-color 140ms ease-out}
 .collapse-toggle:hover{background:#f8fafb}
 .collapse-toggle:focus-visible{outline:2px solid var(--brand,#2a6f97);outline-offset:1px;box-shadow:var(--focus-ring,0 0 0 3px rgba(42,111,151,.18))}
-.collapse-chev{flex:none;font-style:normal;font-size:12px;line-height:1;color:var(--ink3,#8a929e);width:12px;text-align:center}
+.collapse-chev{flex:none;font-style:normal;font-size:12px;line-height:1;color:var(--ink3,#636b78);width:12px;text-align:center}
 .collapse-actions{margin-left:auto;display:flex;align-items:center;gap:8px}

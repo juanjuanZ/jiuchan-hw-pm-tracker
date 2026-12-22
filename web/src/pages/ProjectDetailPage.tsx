@@ -37,6 +37,7 @@ import {
   requiredError,
 } from '../components/formValidation';
 import OwnerPicker from '../components/OwnerPicker';
+import { formatOwnerDisplay } from '../ownerDisplay';
 import type { OwnerFields } from '../components/OwnerPicker';
 import './ProjectDetailPage.css';
 
@@ -908,6 +909,7 @@ export function NodeEditDialog({
                 accountsError={accountsError}
                 onRetryAccounts={onRetryAccounts}
                 disabled={saving}
+                defaultRole={node.owner_role || '产品经理'}
                 onChange={(next) =>
                   applyForm({
                     ...form,
@@ -1106,10 +1108,6 @@ function displayText(value: string | null | undefined): string {
   return value && value.trim() !== '' ? value : '—';
 }
 
-function nodeOwnerDisplay(node: ProjectNode): string {
-  return displayText(node.owner_name);
-}
-
 function shanghaiParts(date: Date): Record<string, string> {
   const parts = new Intl.DateTimeFormat('zh-CN', {
     timeZone: 'Asia/Shanghai',
@@ -1242,7 +1240,7 @@ export function NodeTable({
                       <td className="n-name" title={node.name}>
                         {node.name}
                       </td>
-                      <td className="n-owner-cell">{nodeOwnerDisplay(node)}</td>
+                      <td className="n-owner-cell">{formatOwnerDisplay(node.owner_name, node.owner_role)}</td>
                       <td className="n-progress-cell">
                         <span className={display === '—' ? 'muted' : 'n-date'}>{display}</span>
                       </td>
@@ -1448,12 +1446,6 @@ export function AutoStrip({
   );
 }
 
-function ownerDisplayText(project: Pick<ProjectRow, 'owner' | 'owner_role'>): string {
-  return project.owner && project.owner.trim() !== '' && project.owner !== '—'
-    ? `${project.owner} · ${project.owner_role || '产品经理'}`
-    : '—';
-}
-
 export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
   return (
     <>
@@ -1473,7 +1465,7 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
       </div>
       <div className="fld">
         <span className="fld-k">项目负责人</span>
-        <div className="ro">{ownerDisplayText(project)}</div>
+        <div className="ro">{formatOwnerDisplay(project.owner, project.owner_role)}</div>
       </div>
       <div className="fld">
         <span className="fld-k">项目状态</span>
@@ -1623,10 +1615,11 @@ export function ProjectFields({
           accountsError={accountsError}
           onRetryAccounts={onRetryAccounts}
           disabled={saving}
+          defaultRole="产品经理"
           onChange={onOwnerChange}
         />
       ) : (
-        readOnly('项目负责人', ownerDisplayText(project))
+        readOnly('项目负责人', formatOwnerDisplay(project.owner, project.owner_role))
       )}
       {canEdit('status') ? (
         <Field label="项目状态" htmlFor="d-status" optional>
