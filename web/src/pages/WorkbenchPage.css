@@ -486,6 +486,12 @@
   padding-right: 22px;
 }
 
+.workbench-page .opt-row .field .sel {
+  height: 32px;
+  padding: 0 22px 0 6px;
+  font-size: 12.5px;
+}
+
 .workbench-page .todo-group {
   margin-top: 10px;
 }
@@ -856,6 +862,7 @@
 
 .workbench-page .field input:disabled,
 .workbench-page .field select:disabled,
+.workbench-page .field .sel:disabled,
 .workbench-page .field .date-field input:disabled {
   background: var(--line2);
   color: var(--ink3);

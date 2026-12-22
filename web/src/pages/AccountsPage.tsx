@@ -9,6 +9,7 @@ import { OWNER_ROLES } from '../api/types';
 import type { Account, AccountCreate, AccountPatch, AuthUser, Role } from '../api/types';
 import { roleLabel } from '../auth/logic';
 import Field, { FormFields } from '../components/Field';
+import Select from '../components/Select';
 import SuccessTick from '../components/SuccessTick';
 import {
   displayNameError,
@@ -498,71 +499,64 @@ export function AccountFormDialog({
                 />
               </Field>
               <Field label="岗位" htmlFor="acct-job" required error={fieldError('job_role')}>
-                <select
+                <Select
                   id="acct-job"
                   value={values.job_role}
                   disabled={saving}
+                  placeholder="请选择岗位"
+                  options={[
+                    { value: '', label: '请选择岗位' },
+                    ...jobOptions.map((role) => ({ value: role, label: role })),
+                  ]}
                   onBlur={() => markTouched('job_role')}
-                  onChange={(event) => update('job_role', event.target.value, true)}
-                >
-                  <option value="">请选择岗位</option>
-                  {jobOptions.map((role) => (
-                    <option key={role} value={role}>
-                      {role}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => update('job_role', next, true)}
+                />
               </Field>
               <Field label="角色" htmlFor="acct-role" optional error={fieldError('role')}>
-                <select
+                <Select
                   id="acct-role"
                   value={values.role}
                   disabled={saving}
+                  options={[
+                    {
+                      value: 'member',
+                      label: '成员',
+                      disabled: mode === 'edit' && isSelf,
+                      title:
+                        mode === 'edit' && isSelf
+                          ? selfIsLastAdmin
+                            ? '至少保留一名启用的管理员'
+                            : '不能把自己降级为成员'
+                          : undefined,
+                    },
+                    { value: 'admin', label: '管理员' },
+                  ]}
                   onBlur={() => markTouched('role')}
-                  onChange={(event) => update('role', event.target.value as Role, true)}
-                >
-                  <option
-                    value="member"
-                    disabled={mode === 'edit' && isSelf}
-                    title={
-                      mode === 'edit' && isSelf
-                        ? selfIsLastAdmin
-                          ? '至少保留一名启用的管理员'
-                          : '不能把自己降级为成员'
-                        : undefined
-                    }
-                  >
-                    成员
-                  </option>
-                  <option value="admin">管理员</option>
-                </select>
+                  onChange={(next) => update('role', next as Role, true)}
+                />
               </Field>
               {mode === 'edit' && (
                 <Field label="状态" htmlFor="acct-status" optional error={fieldError('is_active')}>
-                  <select
+                  <Select
                     id="acct-status"
                     value={values.is_active ? 'active' : 'inactive'}
                     disabled={saving}
-                    onBlur={() => markTouched('is_active')}
-                    onChange={(event) =>
-                      update('is_active', event.target.value === 'active', true)
-                    }
-                  >
-                    <option value="active">启用</option>
-                    <option
-                      value="inactive"
-                      disabled={isSelf}
-                      title={
-                        isSelf
+                    options={[
+                      { value: 'active', label: '启用' },
+                      {
+                        value: 'inactive',
+                        label: '停用',
+                        disabled: isSelf,
+                        title: isSelf
                           ? selfIsLastAdmin
                             ? '至少保留一名启用的管理员'
                             : '不能停用自己'
-                          : undefined
-                      }
-                    >
-                      停用
-                    </option>
-                  </select>
+                          : undefined,
+                      },
+                    ]}
+                    onBlur={() => markTouched('is_active')}
+                    onChange={(next) => update('is_active', next === 'active', true)}
+                  />
                 </Field>
               )}
             </FormFields>

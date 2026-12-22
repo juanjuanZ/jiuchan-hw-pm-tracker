@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Account } from '../api/types';
+import { OWNER_ROLES, type Account } from '../api/types';
 import OwnerPicker, {
   activeOwnerOptions,
   clearOwner,
@@ -13,6 +13,9 @@ import OwnerPicker, {
   selectOwnerOption,
   type OwnerFields,
 } from './OwnerPicker';
+import Select, { type SelectOption } from './Select';
+import OwnerCombo from './OwnerCombo';
+import { collectElements, createHookHarness } from '../test-utils/hookHarness';
 
 function account(overrides: Partial<Account> = {}): Account {
   return {
@@ -36,19 +39,32 @@ const accounts: Account[] = [
 
 const active = activeOwnerOptions(accounts);
 
+function pickerProps(props: Partial<Parameters<typeof OwnerPicker>[0]> = {}) {
+  return {
+    accountId: 'owner-account',
+    ownerId: 'owner',
+    roleId: 'owner-role',
+    value: { owner: '', owner_role: '产品经理', owner_account_id: null },
+    accounts,
+    onChange: () => {},
+    ownerLabel: '负责人',
+    ...props,
+  };
+}
+
 function html(props: Partial<Parameters<typeof OwnerPicker>[0]> = {}): string {
-  return renderToStaticMarkup(
-    <OwnerPicker
-      accountId="owner-account"
-      ownerId="owner"
-      roleId="owner-role"
-      value={{ owner: '', owner_role: '产品经理', owner_account_id: null }}
-      accounts={accounts}
-      onChange={() => {}}
-      ownerLabel="负责人"
-      {...props}
-    />,
+  return renderToStaticMarkup(<OwnerPicker {...pickerProps(props)} />);
+}
+
+function roleSelectOptions(
+  props: Partial<Parameters<typeof OwnerPicker>[0]> = {},
+): SelectOption[] {
+  const tree = createHookHarness(OwnerPicker, pickerProps(props)).tree();
+  const select = collectElements(tree).find(
+    (el) => el.type === Select && el.props.id === 'owner-role',
   );
+  if (!select) throw new Error('owner role select not found');
+  return select.props.options as SelectOption[];
 }
 
 describe('OwnerPicker pure helpers', () => {
@@ -214,11 +230,16 @@ describe('OwnerPicker markup', () => {
     expect(out).toContain('placeholder="搜索账号或直接输入姓名"');
     expect(out).toContain('id="owner"');
     expect(out).toContain('id="owner-role"');
+    expect(out).toMatch(/id="owner-role"[^>]*role="combobox"/);
+    expect(out).toContain('<span class="sel-txt">产品经理</span>');
+    expect(out).toMatch(/id="owner-role-value"[^>]*value="产品经理"/);
     expect(out).not.toContain('<select id="owner-account"');
     expect(out).not.toContain('手填其他人员');
     expect(out).not.toContain('role="listbox"');
     expect(out).not.toContain('aria-label="清空负责人"');
-    expect(out).toMatch(/<option value="产品经理" selected="">产品经理<\/option>/);
+    expect(out).not.toContain('<option');
+    expect(roleSelectOptions().map((o) => o.value)).toEqual([...OWNER_ROLES]);
+    expect(roleSelectOptions().every((o) => o.label === o.value)).toBe(true);
   });
 
   it('shows only the selected name in the input for an account, without role text', () => {
@@ -253,8 +274,10 @@ describe('OwnerPicker markup', () => {
     expect(out).toMatch(/maxlength="64"/i);
     expect(out).toContain(`value="${name}"`);
     expect(out).toContain('aria-label="清空负责人"');
-    expect(out).toMatch(/<option value="结构" selected="">结构<\/option>/);
+    expect(out).toContain('<span class="sel-txt">结构</span>');
+    expect(out).toMatch(/id="owner-role-value"[^>]*value="结构"/);
     expect(out).not.toMatch(/id="owner-role"[^>]*disabled/);
+    expect(roleSelectOptions({ value: { owner: name, owner_role: '结构', owner_account_id: null } }).map((o) => o.value)).toEqual([...OWNER_ROLES]);
   });
 
   it('shows a missing selected account fallback and retryable accounts error', () => {
@@ -274,5 +297,40 @@ describe('OwnerPicker markup', () => {
       value: { owner: '外部人员', owner_role: '产品经理', owner_account_id: null },
     });
     expect(out.match(/disabled=""/g)?.length).toBe(3);
+  });
+});
+
+describe('OwnerCombo clear button', () => {
+  it('shows clear when a draft is typed without a selected owner', () => {
+    const props = {
+      mode: 'draft' as const,
+      inputId: 'oc-test',
+      ariaLabel: '负责人',
+      accounts: [account()],
+      selected: { name: '' },
+      onPick: vi.fn(),
+      onClear: vi.fn(),
+    };
+    const h = createHookHarness(OwnerCombo, props);
+    const clearBtn = () =>
+      collectElements(h.tree()).find((el) => el.props.className === 'op-clear');
+    expect(clearBtn()?.props.hidden).toBe(true);
+    const input = collectElements(h.tree()).find((el) => el.props.id === 'oc-test');
+    (input?.props.onChange as (event: unknown) => void)({ target: { value: '张三' } });
+    h.render();
+    expect(clearBtn()?.props.hidden).toBe(false);
+    (clearBtn()?.props.onClick as () => void)();
+    h.render();
+    expect(props.onClear).toHaveBeenCalledTimes(1);
+    expect(clearBtn()?.props.hidden).toBe(true);
+
+    const picked = createHookHarness(OwnerCombo, {
+      ...props,
+      selected: { name: '爱丽丝' },
+    });
+    const pickedClear = collectElements(picked.tree()).find(
+      (el) => el.props.className === 'op-clear',
+    );
+    expect(pickedClear?.props.hidden).toBe(false);
   });
 });

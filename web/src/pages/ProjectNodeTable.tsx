@@ -1,0 +1,934 @@
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import { patchNode } from '../api/client';
+import { OWNER_ROLES } from '../api/types';
+import type {
+  Account,
+  AuthUser,
+  NodePatch,
+  NodeStatus,
+  Phase,
+  ProjectNode,
+} from '../api/types';
+import Collapse from '../components/Collapse';
+import DateBox from '../components/DateBox';
+import OwnerCombo from '../components/OwnerCombo';
+import { placePop } from '../components/popPosition';
+import { dateFormatError } from '../components/formValidation';
+import {
+  NODE_DATE_API,
+  NODE_DATE_FIELDS,
+  nodeDatePairError,
+  nodeOwnerClearFields,
+  nodeOwnerPickFields,
+  nodeProgressCheck,
+  nodeSaveErrorMessage,
+  nodeStatusPatch,
+  type NodeDateField,
+} from '../components/nodeValidation';
+export { nodeDatePairError, nodeProgressCheck };
+
+const NODE_STATUSES: NodeStatus[] = ['未开始', '进行中', '已完成', '不适用'];
+const NODE_CLASS: Record<NodeStatus, string> = {
+  已完成: 'nd-done',
+  进行中: 'nd-run',
+  未开始: 'nd-idle',
+  不适用: 'nd-na',
+};
+const PHASE_SPAN: Record<Phase, string> = { 立项: '#1–3', EVT: '#4–20', DVT: '#21–28' };
+const NODE_FIELD_LABELS = {
+  owner: '节点负责人',
+  role: '岗位',
+  status: '节点状态',
+  progress: '节点进度%',
+  planStart: '计划开始日',
+  planEnd: '计划完成日',
+  actualEnd: '实际完成日',
+} as const;
+
+type NodeField = keyof typeof NODE_FIELD_LABELS;
+type CellField = 'owner' | 'status' | 'progress' | NodeDateField;
+
+export const NODE_INLINE_FIELD_LABELS = NODE_FIELD_LABELS;
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+export function nodeDomId(projectId: number, nodeNo: number): string {
+  return `p${projectId}-n${nodeNo}`;
+}
+
+function cellFieldFor(field: NodeField): CellField {
+  return field === 'role' ? 'owner' : (field as CellField);
+}
+
+export function nodeProgressText(node: ProjectNode): string {
+  if (node.status === '不适用') return '—';
+  if (node.status === '已完成') return '100%';
+  if (node.node_progress === null || node.node_progress === undefined) return '—';
+  return `${node.node_progress}%`;
+}
+
+export function nodePatchErrorMessage(err: unknown, currentInput = ''): string {
+  return nodeSaveErrorMessage(err, currentInput);
+}
+
+function nodeProgressInput(node: ProjectNode): string {
+  return node.node_progress === null || node.node_progress === undefined
+    ? ''
+    : String(node.node_progress);
+}
+
+function PencilIcon() {
+  return (
+    <svg
+      className="pencil"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z" />
+    </svg>
+  );
+}
+
+export type ProjectNodeTableProps = {
+  groups: { phase: Phase; nodes: ProjectNode[] }[];
+  phaseProgress: Record<Phase, { completed: number; applicable: number }>;
+  stopped: boolean;
+  today: string;
+  onEdit?: (node: ProjectNode) => void;
+  canEditNode?: (node: ProjectNode) => boolean;
+  closedPhases?: Phase[];
+  onTogglePhase?: (phase: Phase) => void;
+  focusedNodeNo?: number | null;
+  projectId?: number;
+  accounts?: Account[];
+  member?: boolean;
+  user?: AuthUser | null;
+  ownAccountId?: number | null;
+  currentUserId?: number | null;
+  onSaved?: (node: ProjectNode) => void;
+  showToast?: (message: string) => void;
+};
+
+type InlineState = {
+  nodeId: string;
+  nodeNo: number;
+  field: NodeField;
+  active: number;
+};
+
+export default function ProjectNodeTable({
+  groups,
+  phaseProgress,
+  stopped,
+  onEdit,
+  canEditNode,
+  closedPhases = [],
+  onTogglePhase,
+  focusedNodeNo = null,
+  projectId,
+  accounts = [],
+  member,
+  user = null,
+  ownAccountId,
+  currentUserId,
+  onSaved,
+  showToast,
+}: ProjectNodeTableProps) {
+  const pid = projectId ?? 0;
+  const isMember = member ?? user?.role === 'member';
+  const ownId = currentUserId ?? ownAccountId ?? user?.id ?? null;
+  const [overrides, setOverrides] = useState<Record<number, ProjectNode>>({});
+  const [inline, setInline] = useState<InlineState | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [progressText, setProgressText] = useState('');
+  const [ownerDraft, setOwnerDraft] = useState<string | null>(null);
+  const [ownerNonce, setOwnerNonce] = useState(0);
+  const templateRoles = useRef<Record<number, string>>({});
+  const cellRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const errRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const popRef = useRef<HTMLDivElement>(null);
+  const progressInputRef = useRef<HTMLInputElement>(null);
+  const progressDoneRef = useRef(false);
+  const pendingRef = useRef<Set<string>>(new Set());
+
+  const allNodes = groups.flatMap((group) => group.nodes);
+  const currentOf = (nodeNo: number, fallback?: ProjectNode): ProjectNode => {
+    if (overrides[nodeNo]) return { ...(fallback ?? {} as ProjectNode), ...overrides[nodeNo] };
+    if (fallback) return fallback;
+    return allNodes.find((n) => n.node_no === nodeNo) as ProjectNode;
+  };
+
+  function templateRole(node: ProjectNode): string {
+    if (!(node.node_no in templateRoles.current)) {
+      templateRoles.current[node.node_no] = node.owner_role || '产品经理';
+    }
+    return templateRoles.current[node.node_no];
+  }
+
+  function nodePerm(node: ProjectNode, field: NodeField): boolean {
+    if (stopped) return false;
+    if (isMember) {
+      const own = canEditNode
+        ? canEditNode(node)
+        : ownId !== null && node.owner_account_id === ownId;
+      if (!own) return false;
+      if (field === 'owner' || field === 'role') return false;
+    }
+    if (field === 'progress' && (node.status === '已完成' || node.status === '不适用')) {
+      return false;
+    }
+    return true;
+  }
+
+  function clearNodeErr(nodeId: string, cellField: CellField) {
+    const key = `${nodeId}:${cellField}`;
+    setErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function setNodeErr(nodeId: string, cellField: CellField, message: string) {
+    if (message) {
+      setErrors((prev) => ({ ...prev, [`${nodeId}:${cellField}`]: message }));
+    } else {
+      clearNodeErr(nodeId, cellField);
+    }
+  }
+
+  function focusTrigger(nodeId: string, field: NodeField) {
+    const el = triggerRefs.current[`${nodeId}:${field}`];
+    if (el && typeof el.focus === 'function') el.focus();
+  }
+
+  function closeInline(cancel: boolean) {
+    const cur = inline;
+    if (!cur) return;
+    clearNodeErr(cur.nodeId, cellFieldFor(cur.field));
+    setInline(null);
+    if (cancel) focusTrigger(cur.nodeId, cur.field);
+  }
+
+  function closeInlineAfterSave(nodeId: string, field: NodeField) {
+    clearNodeErr(nodeId, cellFieldFor(field));
+    setInline((prev) =>
+      prev && prev.nodeId === nodeId && prev.field === field ? null : prev,
+    );
+  }
+
+  async function saveNodePatch(
+    node: ProjectNode,
+    field: NodeField,
+    patch: NodePatch,
+    toastMessage: string,
+    currentInput = '',
+    errorCellField: CellField = cellFieldFor(field),
+  ): Promise<boolean> {
+    const nodeId = nodeDomId(pid, node.node_no);
+    const key = `${nodeId}:${field}`;
+    if (pendingRef.current.has(key)) return false;
+    pendingRef.current.add(key);
+    clearNodeErr(nodeId, errorCellField);
+    try {
+      const result = await patchNode(pid, node.node_no, patch);
+      const merged: ProjectNode = {
+        ...node,
+        ...(result && typeof result === 'object' ? result : {}),
+        ...patch,
+      } as ProjectNode;
+      setOverrides((prev) => ({ ...prev, [node.node_no]: merged }));
+      onSaved?.(merged);
+      showToast?.(toastMessage);
+      return true;
+    } catch (err: unknown) {
+      setNodeErr(nodeId, errorCellField, nodeSaveErrorMessage(err, currentInput));
+      return false;
+    } finally {
+      pendingRef.current.delete(key);
+    }
+  }
+
+  function openNodeInline(node: ProjectNode, field: NodeField) {
+    const current = currentOf(node.node_no, node);
+    if (!nodePerm(current, field)) return;
+    const nodeId = nodeDomId(pid, current.node_no);
+    if (inline && inline.nodeId === nodeId && inline.field === field) {
+      closeInline(true);
+      return;
+    }
+    if (inline) closeInline(false);
+    clearNodeErr(nodeId, cellFieldFor(field));
+    if (field === 'progress') {
+      progressDoneRef.current = false;
+      setProgressText(nodeProgressInput(current));
+    }
+    if (field === 'owner') {
+      setOwnerDraft(null);
+      setOwnerNonce((n) => n + 1);
+    }
+    if (field === 'role' || field === 'status') {
+      const opts: readonly string[] = field === 'status' ? NODE_STATUSES : OWNER_ROLES;
+      const cur = field === 'status' ? current.status : current.owner_role;
+      const active = Math.max(0, opts.indexOf(cur));
+      setInline({ nodeId, nodeNo: current.node_no, field, active });
+      return;
+    }
+    setInline({ nodeId, nodeNo: current.node_no, field, active: 0 });
+  }
+
+  async function chooseNodeListValue(node: ProjectNode, field: 'role' | 'status', value: string) {
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    if (field === 'role') {
+      if (current.owner_role === value) {
+        closeInline(false);
+        return;
+      }
+      const ok = await saveNodePatch(current, 'role', { owner_role: value }, '已保存', value);
+      if (ok) {
+        closeInlineAfterSave(nodeId, 'role');
+      } else {
+        const active = Math.max(0, OWNER_ROLES.indexOf(value as (typeof OWNER_ROLES)[number]));
+        setInline((prev) =>
+          prev && prev.nodeId === nodeId && prev.field === 'role'
+            ? { ...prev, active }
+            : prev,
+        );
+      }
+      return;
+    }
+    if (current.status === value) {
+      closeInline(false);
+      return;
+    }
+    const { patch, toast } = nodeStatusPatch(value as NodeStatus, current.node_progress);
+    const ok = await saveNodePatch(current, 'status', patch, toast, value);
+    if (ok) {
+      closeInlineAfterSave(nodeId, 'status');
+    } else {
+      const active = Math.max(0, NODE_STATUSES.indexOf(value as NodeStatus));
+      setInline((prev) =>
+        prev && prev.nodeId === nodeId && prev.field === 'status'
+          ? { ...prev, active }
+          : prev,
+      );
+    }
+  }
+
+  function finishProgress(node: ProjectNode, save: boolean) {
+    if (progressDoneRef.current) return;
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    if (!save) {
+      progressDoneRef.current = true;
+      closeInline(true);
+      return;
+    }
+    const raw = progressInputRef.current?.value ?? progressText;
+    const check = nodeProgressCheck(raw);
+    if (check.error) {
+      progressDoneRef.current = false;
+      setNodeErr(nodeId, 'progress', check.error);
+      return;
+    }
+    const changed = check.value !== current.node_progress;
+    if (!changed) {
+      progressDoneRef.current = true;
+      closeInline(false);
+      return;
+    }
+    progressDoneRef.current = true;
+    void (async () => {
+      const ok = await saveNodePatch(
+        current,
+        'progress',
+        { node_progress: check.value },
+        '已保存',
+        raw,
+      );
+      if (ok) {
+        closeInlineAfterSave(nodeId, 'progress');
+      } else {
+        progressDoneRef.current = false;
+      }
+    })();
+  }
+
+  async function handleOwnerPick(
+    node: ProjectNode,
+    name: string,
+    role: string | null,
+    isAccount: boolean,
+  ) {
+    const current = currentOf(node.node_no, node);
+    const template = templateRole(node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    const fields = nodeOwnerPickFields(
+      {
+        owner_name: current.owner_name || '',
+        owner_role: current.owner_role || '',
+        owner_account_id: current.owner_account_id ?? null,
+      },
+      accounts,
+      name,
+      role,
+      isAccount,
+      template,
+    );
+    const ok = await saveNodePatch(current, 'owner', fields, '已保存', name, 'owner');
+    if (ok) {
+      closeInlineAfterSave(nodeId, 'owner');
+    } else {
+      setOwnerDraft(name);
+      setOwnerNonce((n) => n + 1);
+    }
+  }
+
+  async function handleOwnerClear(node: ProjectNode) {
+    const current = currentOf(node.node_no, node);
+    const template = templateRole(node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    const ok = await saveNodePatch(
+      current,
+      'owner',
+      nodeOwnerClearFields(template),
+      '已保存',
+      '',
+      'owner',
+    );
+    if (ok) {
+      closeInlineAfterSave(nodeId, 'owner');
+    } else {
+      setOwnerDraft('');
+      setOwnerNonce((n) => n + 1);
+    }
+  }
+
+  function handleNodeDateCommit(node: ProjectNode, field: NodeDateField, value: string): string | null {
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    const pairError = nodeDatePairError(current, field, value);
+    if (pairError) {
+      setNodeErr(nodeId, field, pairError);
+      return pairError;
+    }
+    clearNodeErr(nodeId, field);
+    const apiField = NODE_DATE_API[field];
+    const oldValue = current[apiField] ?? '';
+    if (value === oldValue) {
+      closeInline(false);
+      return null;
+    }
+    void (async () => {
+      const ok = await saveNodePatch(
+        current,
+        field,
+        { [apiField]: value || null } as NodePatch,
+        '已保存',
+        value || '空',
+        field,
+      );
+      if (ok) closeInlineAfterSave(nodeId, field);
+    })();
+    return null;
+  }
+
+  function handleListKeyDown(
+    event: ReactKeyboardEvent<HTMLElement>,
+    node: ProjectNode,
+    field: 'role' | 'status',
+  ) {
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    if (!inline || inline.nodeId !== nodeId || inline.field !== field) return;
+    const opts: readonly string[] = field === 'status' ? NODE_STATUSES : OWNER_ROLES;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setInline({ ...inline, active: (inline.active + 1) % opts.length });
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setInline({ ...inline, active: (inline.active - 1 + opts.length) % opts.length });
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      chooseNodeListValue(current, field, opts[inline.active]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeInline(true);
+    } else if (event.key === 'Tab') {
+      closeInline(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!inline || (inline.field !== 'role' && inline.field !== 'status')) return;
+    if (typeof window === 'undefined') return;
+    const pop = popRef.current;
+    const cellField = inline.field === 'status' ? 'status' : 'owner';
+    const cell = cellRefs.current[`${inline.nodeId}:${cellField}`];
+    if (!pop || !cell) return;
+    const place = () => placePop(pop, cell);
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [inline]);
+
+  useEffect(() => {
+    if (!inline || (inline.field !== 'role' && inline.field !== 'status')) return;
+    if (typeof document === 'undefined') return;
+    const cellField = inline.field === 'status' ? 'status' : 'owner';
+    const onDoc = (event: MouseEvent) => {
+      const cell = cellRefs.current[`${inline.nodeId}:${cellField}`];
+      if (cell && !cell.contains(event.target as Node)) closeInline(true);
+    };
+    document.addEventListener('mousedown', onDoc, true);
+    return () => document.removeEventListener('mousedown', onDoc, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inline]);
+
+  useEffect(() => {
+    if (!inline || inline.field !== 'progress') return;
+    if (typeof window === 'undefined') return;
+    const input = progressInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [inline]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const pairs: [string, string][] = [];
+    for (const key of Object.keys(errors)) {
+      const [, cellField] = key.split(':') as [string, string];
+      pairs.push([key, cellField]);
+    }
+    for (const [key, cellField] of pairs) {
+      const el = errRefs.current[key];
+      const cell = cellRefs.current[`${key.split(':')[0]}:${cellField}`];
+      if (!el || !cell) continue;
+      el.style.position = '';
+      el.style.left = '';
+      el.style.top = '';
+      el.style.right = '';
+      el.style.maxWidth = '';
+      const narrow =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(max-width:1220px)').matches;
+      if (narrow) {
+        el.style.position = 'fixed';
+        el.style.maxWidth = '340px';
+        const a = cell.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const left = Math.max(8, Math.min(a.left, window.innerWidth - r.width - 8));
+        let top = a.bottom + 4;
+        if (top + r.height > window.innerHeight - 8 && a.top - r.height - 4 > 8) {
+          top = a.top - r.height - 4;
+        }
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+      } else if (el.getBoundingClientRect().right > window.innerWidth - 8) {
+        el.style.left = 'auto';
+        el.style.right = '0';
+      }
+    }
+  }, [errors]);
+
+  function renderTrigger(
+    node: ProjectNode,
+    nodeId: string,
+    field: NodeField,
+    inner: ReactNode,
+    extra: { haspopup?: 'listbox' | 'dialog'; controls?: string } = {},
+  ) {
+    const id = `nf-${nodeId}-${field}`;
+    const editable = nodePerm(node, field);
+    if (!editable) {
+      return (
+        <span className="nv ro" id={id}>
+          <span className="v-txt">{inner}</span>
+        </span>
+      );
+    }
+    const editing = inline !== null && inline.nodeId === nodeId && inline.field === field;
+    const isList = field === 'role' || field === 'status';
+    const activeId =
+      editing && isList ? `npop-${nodeId}-${field}-o${inline ? inline.active : 0}` : undefined;
+    return (
+      <button
+        type="button"
+        ref={(el) => {
+          triggerRefs.current[`${nodeId}:${field}`] = el;
+        }}
+        className={`nv edit${editing ? ' is-editing' : ''}`}
+        id={id}
+        data-node={nodeId}
+        data-nfield={field}
+        aria-label={`修改${NODE_FIELD_LABELS[field]}`}
+        aria-expanded={editing ? 'true' : 'false'}
+        aria-haspopup={extra.haspopup}
+        aria-controls={extra.controls}
+        aria-activedescendant={activeId}
+        onClick={(event) => {
+          event.stopPropagation();
+          openNodeInline(node, field);
+        }}
+        onKeyDown={
+          isList
+            ? (event) => handleListKeyDown(event, node, field as 'role' | 'status')
+            : undefined
+        }
+      >
+        <span className="v-txt">{inner}</span>
+        <PencilIcon />
+      </button>
+    );
+  }
+
+  function renderCellError(nodeId: string, cellField: CellField) {
+    const message = errors[`${nodeId}:${cellField}`];
+    if (!message) return null;
+    const key = `${nodeId}:${cellField}`;
+    return (
+      <div
+        className="fld-err"
+        role="alert"
+        ref={(el) => {
+          errRefs.current[key] = el;
+        }}
+      >
+        {message}
+      </div>
+    );
+  }
+
+  function renderRows(nodes: ProjectNode[]) {
+    return nodes.map((rawNode) => {
+      const node = currentOf(rawNode.node_no, rawNode);
+      const nodeId = nodeDomId(pid, node.node_no);
+      templateRole(rawNode);
+      const editingField = inline && inline.nodeId === nodeId ? inline.field : null;
+      const ownerInner = node.owner_name ? (
+        node.owner_name
+      ) : (
+        <span className="empty-v">未指定</span>
+      );
+      const roleInner = (
+        <>
+          <span className="role-dot">· </span>
+          {node.owner_role ? (
+            node.owner_role
+          ) : (
+            <span className="empty-v">未指定岗位</span>
+          )}
+        </>
+      );
+      const statusInner = (
+        <span className={`badge ${NODE_CLASS[node.status] ?? 'nd-idle'}`}>
+          {node.status}
+        </span>
+      );
+      const ownerControls = 'node-inline-owner-list';
+      const rolePopId = `npop-${nodeId}-role`;
+      const statusPopId = `npop-${nodeId}-status`;
+
+      return (
+        <div
+          className={`nrow${focusedNodeNo === node.node_no ? ' is-focused' : ''}`}
+          data-node={nodeId}
+          data-node-no={node.node_no}
+          key={node.node_no}
+        >
+          <div className="n-idx">{pad2(node.node_no)}</div>
+          <div className="n-name" title={node.name}>
+            {node.name}
+          </div>
+          <div
+            className="ncell ncell-owner n-owner"
+            data-nnode={nodeId}
+            data-ncell="owner"
+            ref={(el) => {
+              cellRefs.current[`${nodeId}:owner`] = el;
+            }}
+          >
+            {renderTrigger(node, nodeId, 'owner', ownerInner, {
+              haspopup: 'listbox',
+              controls: ownerControls,
+            })}{' '}
+            {renderTrigger(node, nodeId, 'role', roleInner, {
+              haspopup: 'listbox',
+              controls: rolePopId,
+            })}
+            {editingField === 'owner' && (
+              <div className="inline-ctl">
+                <OwnerCombo
+                  key={`${nodeId}:owner:${ownerNonce}`}
+                  mode="inline"
+                  inputId="node-inline-owner"
+                  ariaLabel="节点负责人"
+                  accounts={accounts}
+                  query={ownerDraft}
+                  selected={{
+                    name: node.owner_name || '',
+                    role: node.owner_role,
+                    isAccount: accounts.some((a) => a.display_name === node.owner_name),
+                  }}
+                  defaultRole={templateRole(rawNode)}
+                  onPick={(name, role, isAccount) =>
+                    handleOwnerPick(node, name, role, isAccount)
+                  }
+                  onClear={() => handleOwnerClear(node)}
+                  onCancel={() => closeInline(true)}
+                />
+              </div>
+            )}
+            {editingField === 'role' && inline && (
+              <div
+                ref={popRef}
+                className="pop"
+                id={rolePopId}
+                role="listbox"
+                aria-label="岗位"
+                onMouseDown={(event) => event.preventDefault()}
+                onKeyDown={(event) => handleListKeyDown(event, node, 'role')}
+              >
+                {OWNER_ROLES.map((role, index) => (
+                  <div
+                    key={role}
+                    id={`${rolePopId}-o${index}`}
+                    className={`pop-opt${inline.active === index ? ' is-active' : ''}`}
+                    role="option"
+                    data-val={role}
+                    aria-selected={node.owner_role === role ? 'true' : 'false'}
+                    onMouseEnter={() => {
+                      if (inline.active !== index) setInline({ ...inline, active: index });
+                    }}
+                    onClick={() => chooseNodeListValue(node, 'role', role)}
+                  >
+                    {role}
+                    <span className="chk" aria-hidden="true">✓</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {renderCellError(nodeId, 'owner')}
+          </div>
+          <div
+            className="ncell n-st"
+            data-nnode={nodeId}
+            data-ncell="status"
+            ref={(el) => {
+              cellRefs.current[`${nodeId}:status`] = el;
+            }}
+          >
+            {renderTrigger(node, nodeId, 'status', statusInner, {
+              haspopup: 'listbox',
+              controls: statusPopId,
+            })}
+            {editingField === 'status' && inline && (
+              <div
+                ref={popRef}
+                className="pop"
+                id={statusPopId}
+                role="listbox"
+                aria-label="节点状态"
+                onMouseDown={(event) => event.preventDefault()}
+                onKeyDown={(event) => handleListKeyDown(event, node, 'status')}
+              >
+                {NODE_STATUSES.map((status, index) => (
+                  <div
+                    key={status}
+                    id={`${statusPopId}-o${index}`}
+                    className={`pop-opt${inline.active === index ? ' is-active' : ''}`}
+                    role="option"
+                    data-val={status}
+                    aria-selected={node.status === status ? 'true' : 'false'}
+                    onMouseEnter={() => {
+                      if (inline.active !== index) setInline({ ...inline, active: index });
+                    }}
+                    onClick={() => chooseNodeListValue(node, 'status', status)}
+                  >
+                    <span className={`badge ${NODE_CLASS[status] ?? 'nd-idle'}`}>
+                      {status}
+                    </span>
+                    <span className="chk" aria-hidden="true">✓</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {renderCellError(nodeId, 'status')}
+          </div>
+          <div
+            className="ncell n-prog"
+            data-nnode={nodeId}
+            data-ncell="progress"
+            ref={(el) => {
+              cellRefs.current[`${nodeId}:progress`] = el;
+            }}
+          >
+            {renderTrigger(node, nodeId, 'progress', nodeProgressText(node))}
+            {editingField === 'progress' && (
+              <div className="inline-ctl">
+                <input
+                  ref={progressInputRef}
+                  className={`inline-input nprog-input${
+                    errors[`${nodeId}:progress`] ? ' invalid' : ''
+                  }`}
+                  id={`nin-${nodeId}-progress`}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="节点进度%"
+                  aria-expanded="true"
+                  aria-invalid={errors[`${nodeId}:progress`] ? 'true' : undefined}
+                  placeholder="0–100"
+                  value={progressText}
+                  autoFocus
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setProgressText(next);
+                    if (errors[`${nodeId}:progress`]) {
+                      clearNodeErr(nodeId, 'progress');
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      finishProgress(node, true);
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      finishProgress(node, false);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (!progressDoneRef.current) finishProgress(node, true);
+                  }}
+                />
+              </div>
+            )}
+            {renderCellError(nodeId, 'progress')}
+          </div>
+          {NODE_DATE_FIELDS.map((field) => {
+            const dateValue = node[NODE_DATE_API[field]] ?? '';
+            const dateInner = dateValue ? (
+              dateValue
+            ) : (
+              <span className="empty-v">—</span>
+            );
+            const panelId = `ndfp-${nodeId}-${field}`;
+            return (
+              <div
+                className="ncell n-date"
+                data-nnode={nodeId}
+                data-ncell={field}
+                key={field}
+                ref={(el) => {
+                  cellRefs.current[`${nodeId}:${field}`] = el;
+                }}
+              >
+                {renderTrigger(node, nodeId, field, dateInner, {
+                  haspopup: 'dialog',
+                  controls: panelId,
+                })}
+                {editingField === field && (
+                  <div className="inline-ctl">
+                    <DateBox
+                      key={`${nodeId}:${field}`}
+                      id={`ndf-${nodeId}-${field}`}
+                      panelId={panelId}
+                      ariaLabel={NODE_FIELD_LABELS[field]}
+                      value={dateValue}
+                      inline
+                      inputClass="df-input inline-input"
+                      error={errors[`${nodeId}:${field}`] ?? ''}
+                      errorClass="none"
+                      onErrorChange={(message) => setNodeErr(nodeId, field, message)}
+                      onCommit={(value) => handleNodeDateCommit(node, field, value)}
+                      onCancel={() => closeInline(true)}
+                    />
+                  </div>
+                )}
+                {renderCellError(nodeId, field)}
+              </div>
+            );
+          })}
+          <div className="n-op">
+            {!stopped && !isMember && (
+              <button
+                type="button"
+                className="mini-btn node-edit-btn"
+                data-node={nodeId}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onEdit?.(node);
+                }}
+              >
+                编辑
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    });
+  }
+
+  return (
+    <div>
+      {groups.map((group) => {
+        const progress = phaseProgress[group.phase] ?? {
+          completed: 0,
+          applicable: 0,
+        };
+        return (
+          <Collapse
+            key={group.phase}
+            label={`${group.phase}节点组`}
+            className="node-group"
+            title={group.phase}
+            meta={
+              <>
+                {PHASE_SPAN[group.phase]}
+                <span className="ng-count">
+                  已完成 {progress.completed}／{progress.applicable}
+                </span>
+              </>
+            }
+            open={!closedPhases.includes(group.phase)}
+            onToggle={() => onTogglePhase?.(group.phase)}
+          >
+            <div className="panel">
+              <div className="nrow nhead">
+                <div>序号</div>
+                <div>节点名称</div>
+                <div>节点负责人</div>
+                <div>状态</div>
+                <div>节点进度%</div>
+                <div>计划开始日</div>
+                <div>计划完成日</div>
+                <div>实际完成日</div>
+                <div style={{ textAlign: 'right' }}>操作</div>
+              </div>
+              {renderRows(group.nodes)}
+            </div>
+          </Collapse>
+        );
+      })}
+    </div>
+  );
+}

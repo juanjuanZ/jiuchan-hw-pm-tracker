@@ -12,6 +12,7 @@ import {
   requiredError,
 } from '../components/formValidation';
 import OwnerPicker, { type OwnerFields } from '../components/OwnerPicker';
+import Select from '../components/Select';
 import { ImportPanel } from './ImportPage';
 import { STATUS_OPTIONS } from './ProjectListPage';
 import './CreateProjectDialog.css';
@@ -531,20 +532,16 @@ export default function CreateProjectDialog({
                       onChange={updateOwner}
                     />
                     <Field label="状态" htmlFor="c-status" optional error={errors.status}>
-                      <select
+                      <Select
                         id="c-status"
                         value={form.status}
                         disabled={saving}
-                        onChange={(event) =>
-                          updateField('status', event.target.value as ProjectStatus)
-                        }
-                      >
-                        {STATUS_OPTIONS.map((status) => (
-                          <option key={status} value={status}>
-                            {statusLabel(status)}
-                          </option>
-                        ))}
-                      </select>
+                        options={STATUS_OPTIONS.map((status) => ({
+                          value: status,
+                          label: statusLabel(status),
+                        }))}
+                        onChange={(next) => updateField('status', next as ProjectStatus)}
+                      />
                     </Field>
                     <FieldPair>
                       <Field

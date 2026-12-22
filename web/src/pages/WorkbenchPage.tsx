@@ -25,6 +25,7 @@ import type {
 } from '../api/types';
 import StarIcon from '../components/StarIcon';
 import Field from '../components/Field';
+import Select from '../components/Select';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import { dateFormatError, firstErrorKey, requiredError } from '../components/formValidation';
 import { statusBadgeClass } from './ProjectListPage';
@@ -994,19 +995,17 @@ export function WorkbenchView({
                 />
               </Field>
               <Field label="关联项目" htmlFor="q-project" optional>
-                <select
+                <Select
                   id="q-project"
                   value={ui.quick.pid}
                   disabled={ui.quickBusy}
-                  onChange={(e) => actions.onQuickProjectChange(e.target.value)}
-                >
-                  <option value="">不关联</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="不关联"
+                  options={[
+                    { value: '', label: '不关联' },
+                    ...projects.map((p) => ({ value: String(p.id), label: p.name })),
+                  ]}
+                  onChange={(next) => actions.onQuickProjectChange(next)}
+                />
               </Field>
               <Field
                 label="节点"
@@ -1014,19 +1013,17 @@ export function WorkbenchView({
                 optional
                 className={ui.quick.pid ? undefined : 'hidden'}
               >
-                <select
+                <Select
                   id="q-node"
                   value={ui.quick.nid}
                   disabled={!ui.quick.pid || ui.quickBusy}
-                  onChange={(e) => actions.onQuickFieldChange({ nid: e.target.value })}
-                >
-                  <option value="">不选择</option>
-                  {quickNodes.map((n) => (
-                    <option key={n.node_no} value={String(n.node_no)}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="不选择"
+                  options={[
+                    { value: '', label: '不选择' },
+                    ...quickNodes.map((n) => ({ value: String(n.node_no), label: n.name })),
+                  ]}
+                  onChange={(next) => actions.onQuickFieldChange({ nid: next })}
+                />
               </Field>
             </div>
           </div>
@@ -1206,19 +1203,17 @@ export function WorkbenchView({
                 />
               </Field>
               <Field label="关联项目" htmlFor="edit-project" optional>
-                <select
+                <Select
                   id="edit-project"
                   value={ui.editing.pid}
                   disabled={ui.editBusy}
-                  onChange={(e) => actions.onEditProjectChange(e.target.value)}
-                >
-                  <option value="">不关联</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="不关联"
+                  options={[
+                    { value: '', label: '不关联' },
+                    ...projects.map((p) => ({ value: String(p.id), label: p.name })),
+                  ]}
+                  onChange={(next) => actions.onEditProjectChange(next)}
+                />
               </Field>
               <Field
                 label="节点"
@@ -1226,19 +1221,17 @@ export function WorkbenchView({
                 optional
                 className={ui.editing.pid ? undefined : 'hidden'}
               >
-                <select
+                <Select
                   id="edit-node"
                   value={ui.editing.nid}
                   disabled={!ui.editing.pid || ui.editBusy}
-                  onChange={(e) => actions.onEditFieldChange({ nid: e.target.value })}
-                >
-                  <option value="">不选择</option>
-                  {editNodes.map((n) => (
-                    <option key={n.node_no} value={String(n.node_no)}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="不选择"
+                  options={[
+                    { value: '', label: '不选择' },
+                    ...editNodes.map((n) => ({ value: String(n.node_no), label: n.name })),
+                  ]}
+                  onChange={(next) => actions.onEditFieldChange({ nid: next })}
+                />
               </Field>
             </div>
             <div className="modal-foot">

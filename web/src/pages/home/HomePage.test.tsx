@@ -8,6 +8,7 @@ import type {
   ProjectRow,
   ReportSummary,
 } from '../../api/types';
+import Select from '../../components/Select';
 import HomePage, {
   HomeKpis,
   HomeListView,
@@ -26,6 +27,10 @@ function collect(node: unknown, out: El[] = []): El[] {
   }
   if (node && typeof node === 'object' && 'props' in (node as El)) {
     const el = node as El;
+    if (el.type === Select) {
+      out.push(el);
+      return out;
+    }
     if (typeof el.type === 'function') {
       collect((el.type as (props: Record<string, any>) => unknown)(el.props ?? {}), out);
       return out;
@@ -391,9 +396,9 @@ describe('HomeListView', () => {
     expect(html).toContain('滞后');
     expect(html).toContain('临期');
     expect(html).toContain('按阶段');
-    expect(html).toContain('立项');
-    expect(html).toContain('EVT');
-    expect(html).toContain('DVT');
+    expect(html).toContain('aria-label="按阶段筛选"');
+    expect(html).toContain('aria-label="按状态筛选"');
+    expect(html).toContain('class="sel"');
     expect(html).not.toContain('全部阶段完成');
     expect(html).toContain('按状态');
     expect(html).toContain('加载中…');

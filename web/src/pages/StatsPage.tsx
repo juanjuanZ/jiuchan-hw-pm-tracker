@@ -4,6 +4,7 @@ import type { NodeStatus, OverdueHistoryResponse, ProjectRow } from '../api/type
 import { stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
+import Select from '../components/Select';
 import { formatProgress, STATUS_BADGE_CLASS } from './ProjectListPage';
 import './StatsPage.css';
 import {
@@ -628,78 +629,70 @@ export function StatsContent({
         </div>
         <label className="stats-filter">
           项目
-          <select
-            className={`sel${filters.projectId !== null ? ' is-set' : ''}`}
-            aria-label="项目筛选"
+          <Select
+            block={false}
+            ariaLabel="项目筛选"
             value={filters.projectId === null ? '' : String(filters.projectId)}
-            onChange={(e) =>
+            placeholder="全部项目"
+            options={[
+              { value: '', label: '全部项目' },
+              ...projectOpts.map((p) => ({ value: String(p.id), label: p.label })),
+            ]}
+            onChange={(next) =>
               changeFilter({
-                projectId: e.target.value === '' ? null : Number(e.target.value),
+                projectId: next === '' ? null : Number(next),
               })
             }
-          >
-            <option value="">全部项目</option>
-            {projectOpts.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          />
         </label>
         <label className="stats-filter">
           负责人
-          <select
-            className={`sel${filters.owner ? ' is-set' : ''}`}
-            aria-label="负责人筛选"
+          <Select
+            block={false}
+            ariaLabel="负责人筛选"
             value={filters.owner}
-            onChange={(e) => changeFilter({ owner: e.target.value })}
-          >
-            <option value="">全部负责人</option>
-            {ownerOpts.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
+            placeholder="全部负责人"
+            options={[
+              { value: '', label: '全部负责人' },
+              ...ownerOpts.map((o) => ({ value: o, label: o })),
+            ]}
+            onChange={(next) => changeFilter({ owner: next })}
+          />
         </label>
         <label className="stats-filter">
           岗位
-          <select
-            className={`sel${filters.role ? ' is-set' : ''}`}
-            aria-label="岗位筛选"
+          <Select
+            block={false}
+            ariaLabel="岗位筛选"
             value={filters.role}
-            onChange={(e) => changeFilter({ role: e.target.value })}
-          >
-            <option value="">全部岗位</option>
-            {roleOpts.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+            placeholder="全部岗位"
+            options={[
+              { value: '', label: '全部岗位' },
+              ...roleOpts.map((r) => ({ value: r, label: r })),
+            ]}
+            onChange={(next) => changeFilter({ role: next })}
+          />
         </label>
         <label className="stats-filter">
           状态
-          <select
-            className={`sel${filters.status ? ' is-set' : ''}`}
-            aria-label="状态筛选"
+          <Select
+            block={false}
+            ariaLabel="状态筛选"
             value={filters.status ?? ''}
-            onChange={(e) =>
+            placeholder="全部状态"
+            options={[
+              { value: '', label: '全部状态' },
+              ...PROJECT_STATUSES.map((s) => ({ value: s, label: statusLabel(s) })),
+            ]}
+            onChange={(next) =>
               changeFilter({
                 status:
-                  e.target.value === ''
+                  next === ''
                     ? null
-                    : (e.target.value as StatsFilters['status']),
+                    : (next as StatsFilters['status']),
               })
             }
-          >
-            <option value="">全部状态</option>
-            {PROJECT_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {statusLabel(s)}
-              </option>
-            ))}
-          </select>
+          />
         </label>
         <button
           type="button"
@@ -1131,18 +1124,16 @@ export function StatsContent({
             <div className="stats-actions">
               <label className="stats-filter">
                 超期排序
-                <select
-                  className="sel"
-                  aria-label="超期节点排序"
+                <Select
+                  block={false}
+                  ariaLabel="超期节点排序"
                   value={riskSort}
-                  onChange={(e) => setRiskSort(e.target.value as RiskSort)}
-                >
-                  {RISK_SORTS.map((s) => (
-                    <option key={s} value={s}>
-                      {RISK_SORT_LABELS[s]}
-                    </option>
-                  ))}
-                </select>
+                  options={RISK_SORTS.map((s) => ({
+                    value: s,
+                    label: RISK_SORT_LABELS[s],
+                  }))}
+                  onChange={(next) => setRiskSort(next as RiskSort)}
+                />
               </label>
             </div>
           }

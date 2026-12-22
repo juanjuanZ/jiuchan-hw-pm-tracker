@@ -1,0 +1,54 @@
+// @ts-expect-error vitest runs in node; project lib is DOM only
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const css = readFileSync(new URL('./styles-v2.css', import.meta.url), 'utf8');
+const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+const detailCss = readFileSync(new URL('./pages/ProjectDetailPage.css', import.meta.url), 'utf8');
+const ownerCss = readFileSync(new URL('./components/OwnerPicker.css', import.meta.url), 'utf8');
+
+describe('token v2.0/v2.1 baseline', () => {
+  it('defines lift and shadow tokens and control hover/active motion', () => {
+    expect(css).toContain('--lift-ctl:-1px');
+    expect(css).toContain('--lift-card:-2px');
+    expect(css).toContain('--shadow:var(--shadow-pop)');
+    expect(css).toContain('transition:var(--motion)');
+    expect(css).toMatch(/\.btn:not\(:disabled\):hover[^{]*\{[^}]*translateY\(var\(--lift-ctl\)\)[^}]*--shadow-hover/);
+    expect(css).toMatch(/\.btn-primary:not\(:disabled\):hover\{[^}]*border-color:var\(--brand2\)/);
+    expect(css).toMatch(/\.btn-danger:not\(:disabled\):hover\{[^}]*border-color:#a82622/);
+    expect(css).toMatch(/\.btn:not\(:disabled\):active[^{]*\{[^}]*translateY\(0\)[^}]*--shadow-active/);
+    expect(css).toMatch(/\.panel:hover[^{]*\{[^}]*translateY\(var\(--lift-card\)\)[^}]*--shadow-hover[^}]*--line-hover/);
+  });
+
+  it('uses token radii for toast, rows, badges, tags and buttons', () => {
+    expect(css).toMatch(/\.toast\{border-radius:var\(--r-card-sm\);box-shadow:var\(--shadow-pop\)\}/);
+    expect(css).toMatch(/\.nrow,\.nhead,\.nrow:last-child,\.nrow\.nhead\{border-radius:0\}/);
+    expect(css).toMatch(/\.badge\{[^}]*border-radius:var\(--r-tag\)/);
+    expect(css).toMatch(/\.stage-tag\{[^}]*border-radius:var\(--r-tag\)/);
+    expect(css).toMatch(/\.ro-tag\{[^}]*border-radius:var\(--r-tag\)/);
+    expect(css).toMatch(/\.btn,\.mini-btn,\.icon-btn,\.sel[^{]*\{border-radius:var\(--r-ctl\)\}/);
+    expect(css).toMatch(/\.link-btn,\.linkbtn[^{]*\{border-radius:var\(--r-tag\)\}/);
+  });
+
+  it('lays out the v0.17.3 detail grid, node row and popovers with token values', () => {
+    expect(detailCss).toMatch(/\.fld-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:4px 14px/);
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 52px');
+    expect(detailCss).toMatch(/\.modal-edit\{width:720px\}/);
+    expect(detailCss).toMatch(/\.df-panel\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
+    expect(detailCss).toContain('@media (max-width:1180px)');
+    expect(ownerCss).toMatch(/\.op-list\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
+  });
+
+  it('uses registered tokens for v0.17.3 popover hover, select active and colors', () => {
+    for (const sheet of [css, baseCss, detailCss, ownerCss]) {
+      expect(sheet).not.toMatch(/--(red|orange|green)/);
+    }
+    expect(baseCss).toMatch(/\.pop-opt:hover[^{]*\{[^}]*translateY\(var\(--lift-ctl\)\)/);
+    expect(css).toMatch(/\.sel:active:not\(:disabled\)\{border-color:var\(--line-active\)\}/);
+  });
+
+  it('has no token baseline comments in application source', () => {
+    expect(css).not.toContain('设计基线');
+    expect(detailCss).not.toContain('设计基线');
+  });
+});

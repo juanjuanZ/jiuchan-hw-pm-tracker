@@ -269,7 +269,10 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_date: '',
     });
-    expect(result).toEqual({ ok: false, error: '项目已终止，不能再修改' });
+    expect(result).toEqual({
+      ok: false,
+      error: '保存失败：项目已终止，不能再修改，请重试（当前输入 空）',
+    });
     expect(mockedGetProject).not.toHaveBeenCalled();
   });
 });

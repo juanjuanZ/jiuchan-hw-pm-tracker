@@ -26,6 +26,7 @@ import type {
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
+import Select from '../components/Select';
 import DateField from '../components/DateField';
 import Field, { FieldPair, FormFields } from '../components/Field';
 import Toast from '../components/Toast';
@@ -33,10 +34,17 @@ import {
   dateFormatError,
   focusFirstInvalid,
   planDateRangeError,
-  progressError,
   requiredError,
 } from '../components/formValidation';
+import {
+  nodeFormDatePairErrors,
+  nodeProgressCheck,
+  nodeSaveErrorMessage as sharedNodeSaveErrorMessage,
+  nodeStatusProgressValue,
+} from '../components/nodeValidation';
 import OwnerPicker from '../components/OwnerPicker';
+import ProjectDetailHeader from './ProjectDetailEdit';
+import ProjectNodeTable from './ProjectNodeTable';
 import { formatOwnerDisplay } from '../ownerDisplay';
 import type { OwnerFields } from '../components/OwnerPicker';
 import './ProjectDetailPage.css';
@@ -132,8 +140,8 @@ export function buildProjectSavePatch(
   });
 }
 
-export function projectSavedToast(wasStopped: boolean, status: ProjectStatus): string {
-  return !wasStopped && status === '停止' ? '已终止，状态变更已记录' : '已保存';
+export function projectSavedToast(_wasStopped: boolean, _status: ProjectStatus): string {
+  return '已保存';
 }
 
 export function needsStopConfirm(nextStatus: string): boolean {
@@ -455,8 +463,8 @@ export function projectDraftFieldErrors(
     );
     if (pairError) errors.plan_finish_date = pairError;
   }
-  if (allowed.has('risk_note') && draft.risk_note.length > 120) {
-    errors.risk_note = `风险备注不能超过 120 个字符，当前 ${draft.risk_note.length} 个`;
+  if (allowed.has('risk_note') && draft.risk_note.length > 200) {
+    errors.risk_note = `风险备注最多 200 个字：请删减后再保存（当前 ${draft.risk_note.length} 字）`;
   }
   return errors;
 }
@@ -502,7 +510,6 @@ export type NodeEditForm = {
   owner_role: string;
   owner_account_id: number | null;
   node_progress: string;
-  progress_before_done?: string;
   plan_start_date: string;
   plan_date: string;
   actual_date: string;
@@ -530,20 +537,7 @@ export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
 }
 
 export function applyNodeStatus(form: NodeEditForm, status: NodeStatus): NodeEditForm {
-  if (status === '已完成') {
-    return {
-      ...form,
-      status,
-      progress_before_done:
-        form.status === '已完成' ? form.progress_before_done : form.node_progress,
-      node_progress: '100',
-    };
-  }
-  if (status === '不适用') return { ...form, status, node_progress: '' };
-  if (form.status === '已完成' && form.progress_before_done !== undefined) {
-    return { ...form, status, node_progress: form.progress_before_done };
-  }
-  return { ...form, status };
+  return { ...form, status, node_progress: nodeStatusProgressValue(status, form.node_progress) };
 }
 
 export function nodeProgressInputValue(form: Pick<NodeEditForm, 'status' | 'node_progress'>): string {
@@ -564,22 +558,24 @@ export function buildNodePatch(
       return { error: dateFormatError(raw) };
     }
   }
-  const pairError = planDateRangeError(planStart, planDate);
+  const pairErrors = nodeFormDatePairErrors({
+    plan_start_date: planStart,
+    plan_date: planDate,
+    actual_date: actualDate,
+  });
+  const pairError = pairErrors.plan_date ?? pairErrors.actual_date ?? pairErrors.plan_start_date;
   if (pairError) return { error: pairError };
   let nodeProgress: number | null;
   if (form.status === '已完成') {
     nodeProgress = 100;
   } else if (form.status === '不适用') {
     nodeProgress = null;
+  } else if (form.node_progress.trim() === '') {
+    nodeProgress = null;
   } else {
-    const trimmed = form.node_progress.trim();
-    if (trimmed === '') {
-      nodeProgress = null;
-    } else {
-      const progressErrorText = progressError(trimmed);
-      if (progressErrorText) return { error: progressErrorText };
-      nodeProgress = Number(trimmed);
-    }
+    const check = nodeProgressCheck(form.node_progress);
+    if (check.error) return { error: check.error };
+    nodeProgress = check.value;
   }
   const base = {
     status: form.status,
@@ -613,10 +609,10 @@ export type NodeFieldErrors = Partial<
 >;
 
 export const NODE_EDIT_FIELD_IDS = [
-  'n-edit-status',
+  'n-status-btn',
   'n-edit-owner-account',
   'n-edit-owner',
-  'n-edit-role',
+  'n-role-btn',
   'n-edit-progress',
   'n-edit-plan-start',
   'n-edit-plan',
@@ -629,38 +625,31 @@ export function nodeFormFieldErrors(form: NodeEditForm): NodeFieldErrors {
     const raw = form[field].trim();
     if (raw && !isValidIsoDate(raw)) errors[field] = dateFormatError(raw);
   }
-  if (!errors.plan_start_date && !errors.plan_date) {
-    const pairError = planDateRangeError(
-      form.plan_start_date.trim(),
-      form.plan_date.trim(),
-    );
-    if (pairError) errors.plan_date = pairError;
+  const pairErrors = nodeFormDatePairErrors({
+    plan_start_date: errors.plan_start_date ? '' : form.plan_start_date.trim(),
+    plan_date: errors.plan_date ? '' : form.plan_date.trim(),
+    actual_date: errors.actual_date ? '' : form.actual_date.trim(),
+  });
+  if (!errors.plan_start_date && pairErrors.plan_start_date) {
+    errors.plan_start_date = pairErrors.plan_start_date;
+  }
+  if (!errors.plan_date && pairErrors.plan_date) {
+    errors.plan_date = pairErrors.plan_date;
+  }
+  if (!errors.actual_date && pairErrors.actual_date) {
+    errors.actual_date = pairErrors.actual_date;
   }
   if (form.status !== '已完成' && form.status !== '不适用') {
-    const raw = form.node_progress.trim();
-    if (raw) {
-      const progressMessage = progressError(raw);
-      if (progressMessage) errors.node_progress = progressMessage;
+    if (form.node_progress.trim() !== '') {
+      const check = nodeProgressCheck(form.node_progress);
+      if (check.error) errors.node_progress = check.error;
     }
   }
   return errors;
 }
 
-export function nodeSaveErrorMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    const mapped = apiErrorMessage(err, '');
-    if (mapped) return mapped;
-    if (err.status === 409 || detailCode(err.body) === 'project_stopped') {
-      return '项目已终止，不能再修改';
-    }
-    if (err.status === 422) {
-      const messages = readableMessages(err.body);
-      if (messages.length > 0) return messages.join('；');
-    }
-    if (err.status === 404) return '项目不存在';
-    if (err.status === 401) return '登录已失效，请重新登录';
-  }
-  return '保存失败，请稍后重试';
+export function nodeSaveErrorMessage(err: unknown, currentInput = ''): string {
+  return sharedNodeSaveErrorMessage(err, currentInput);
 }
 
 export type NodeEditSubmitResult =
@@ -671,18 +660,18 @@ export async function submitNodeEdit(
   projectId: number,
   nodeNo: number,
   form: NodeEditForm,
-  options?: { member?: boolean },
+  options?: { member?: boolean; currentInput?: string },
 ): Promise<NodeEditSubmitResult> {
   const built = buildNodePatch(form, options);
   if (!built.patch) {
-    return { ok: false, error: built.error ?? '保存失败，请稍后重试' };
+    return { ok: false, error: built.error ?? '操作失败' };
   }
   try {
     await patchNode(projectId, nodeNo, built.patch);
     const detail = await getProject(projectId);
     return { ok: true, detail };
   } catch (err: unknown) {
-    return { ok: false, error: nodeSaveErrorMessage(err) };
+    return { ok: false, error: nodeSaveErrorMessage(err, options?.currentInput ?? '') };
   }
 }
 
@@ -847,31 +836,29 @@ export function NodeEditDialog({
           <FormFields>
             <Field
               label="状态"
-              htmlFor="n-edit-status"
+              htmlFor="n-status-btn"
               optional
               hint={
                 form.status === '已完成'
-                  ? '改为『已完成』会将节点进度设为 100%；若改回其他状态，进度不会自动恢复原值，请重新填写'
+                  ? '改为『已完成』会将节点进度设为 100%；改为『未开始』设为 0，改为『不适用』清空进度'
                   : undefined
               }
             >
-              <select
-                id="n-edit-status"
+              <Select
+                id="n-status"
+                inputId="n-status"
+                buttonId="n-status-btn"
+                listId="n-status-list"
                 value={form.status}
                 disabled={saving}
-                onChange={(event) =>
+                options={NODE_STATUSES.map((status) => ({ value: status, label: status }))}
+                onChange={(value) =>
                   applyForm(
-                    applyNodeStatus(form, event.target.value as NodeStatus),
+                    applyNodeStatus(form, value as NodeStatus),
                     ['node_progress'],
                   )
                 }
-              >
-                {NODE_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
             {member ? (
               <>
@@ -884,14 +871,18 @@ export function NodeEditDialog({
                     disabled
                   />
                 </Field>
-                <Field label="岗位" htmlFor="n-edit-role" optional>
-                  <select id="n-edit-role" value={form.owner_role} disabled>
-                    {roleOptions.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
+                <Field label="岗位" htmlFor="n-role-btn" optional>
+                  <Select
+                    id="n-role"
+                    inputId="n-role"
+                    buttonId="n-role-btn"
+                    listId="n-role-list"
+                    value={form.owner_role}
+                    disabled
+                    options={roleOptions.map((role) => ({ value: role, label: role }))}
+                    placeholder="请选择岗位"
+                    onChange={(value) => applyForm({ ...form, owner_role: value })}
+                  />
                 </Field>
               </>
             ) : (
@@ -899,7 +890,10 @@ export function NodeEditDialog({
                 ownerLabel="节点负责人"
                 accountId="n-edit-owner-account"
                 ownerId="n-edit-owner"
-                roleId="n-edit-role"
+                roleId="n-role"
+                roleInputId="n-role"
+                roleButtonId="n-role-btn"
+                roleListId="n-role-list"
                 value={{
                   owner: form.owner_name,
                   owner_role: form.owner_role,
@@ -957,11 +951,11 @@ export function NodeEditDialog({
                   value={form.plan_start_date}
                   disabled={saving}
                   error={errors.plan_start_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date'])}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
                   onChange={(value) =>
                     applyForm(
                       { ...form, plan_start_date: value },
-                      ['plan_start_date', 'plan_date'],
+                      ['plan_start_date', 'plan_date', 'actual_date'],
                     )
                   }
                 />
@@ -979,11 +973,11 @@ export function NodeEditDialog({
                   value={form.plan_date}
                   disabled={saving}
                   error={errors.plan_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date'])}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
                   onChange={(value) =>
                     applyForm(
                       { ...form, plan_date: value },
-                      ['plan_start_date', 'plan_date'],
+                      ['plan_start_date', 'plan_date', 'actual_date'],
                     )
                   }
                 />
@@ -1002,9 +996,12 @@ export function NodeEditDialog({
                 value={form.actual_date}
                 disabled={saving}
                 error={errors.actual_date}
-                onBlur={() => validateOnBlur(['actual_date'])}
+                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
                 onChange={(value) =>
-                  applyForm({ ...form, actual_date: value }, ['actual_date'])
+                  applyForm(
+                    { ...form, actual_date: value },
+                    ['plan_start_date', 'plan_date', 'actual_date'],
+                  )
                 }
               />
             </Field>
@@ -1156,17 +1153,65 @@ export function NodeTable({
   closedPhases = [],
   onTogglePhase,
   focusedNodeNo = null,
+  projectId,
+  accounts,
+  member,
+  user,
+  ownAccountId,
+  currentUserId,
+  onSaved,
+  showToast,
 }: {
   groups: { phase: Phase; nodes: ProjectNode[] }[];
   phaseProgress: Record<Phase, { completed: number; applicable: number }>;
   stopped: boolean;
   today: string;
-  onEdit: (node: ProjectNode) => void;
+  onEdit?: (node: ProjectNode) => void;
   canEditNode?: (node: ProjectNode) => boolean;
   closedPhases?: Phase[];
   onTogglePhase?: (phase: Phase) => void;
   focusedNodeNo?: number | null;
+  projectId?: number;
+  accounts?: Account[];
+  member?: boolean;
+  user?: AuthUser | null;
+  ownAccountId?: number | null;
+  currentUserId?: number | null;
+  onSaved?: (node: ProjectNode) => void;
+  showToast?: (message: string) => void;
 }) {
+  if (
+    projectId !== undefined ||
+    accounts !== undefined ||
+    member !== undefined ||
+    user !== undefined ||
+    ownAccountId !== undefined ||
+    currentUserId !== undefined ||
+    onSaved !== undefined ||
+    showToast !== undefined
+  ) {
+    return (
+      <ProjectNodeTable
+        groups={groups}
+        phaseProgress={phaseProgress}
+        stopped={stopped}
+        today={today}
+        onEdit={onEdit}
+        canEditNode={canEditNode}
+        closedPhases={closedPhases}
+        onTogglePhase={onTogglePhase}
+        focusedNodeNo={focusedNodeNo}
+        projectId={projectId}
+        accounts={accounts}
+        member={member}
+        user={user}
+        ownAccountId={ownAccountId}
+        currentUserId={currentUserId}
+        onSaved={onSaved}
+        showToast={showToast}
+      />
+    );
+  }
   return (
     <div>
       {groups.map((group) => {
@@ -1234,7 +1279,7 @@ export function NodeTable({
                       className={rowClass}
                       data-node-no={node.node_no}
                       key={node.node_no}
-                      onClick={editable ? () => onEdit(node) : undefined}
+                      onClick={editable ? () => onEdit?.(node) : undefined}
                     >
                       <td className="n-seq">{node.node_no}</td>
                       <td className="n-name" title={node.name}>
@@ -1279,7 +1324,7 @@ export function NodeTable({
                             editable
                               ? (event) => {
                                   event.stopPropagation();
-                                  onEdit(node);
+                                  onEdit?.(node);
                                 }
                               : undefined
                           }
@@ -1628,18 +1673,16 @@ export function ProjectFields({
       )}
       {canEdit('status') ? (
         <Field label="项目状态" htmlFor="d-status" optional>
-          <select
+          <Select
             id="d-status"
             value={draft.status}
             disabled={saving}
-            onChange={(event) => onFieldChange('status', event.target.value)}
-          >
-            {PROJECT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {statusLabel(status)}
-              </option>
-            ))}
-          </select>
+            options={PROJECT_STATUSES.map((status) => ({
+              value: status,
+              label: statusLabel(status),
+            }))}
+            onChange={(value) => onFieldChange('status', value)}
+          />
         </Field>
       ) : (
         <div className="field">
@@ -1717,7 +1760,7 @@ export function ProjectFields({
             id="d-risk"
             className="risk-note d-risk-note"
             rows={2}
-            maxLength={120}
+            maxLength={240}
             value={draft.risk_note}
             disabled={saving}
             onChange={(event) => onFieldChange('risk_note', event.target.value)}
@@ -2201,12 +2244,34 @@ export default function ProjectDetailPage({
     setNodeError(null);
   }
 
+  function nodeEditInputSummary(original: ProjectNode, form: NodeEditForm): string {
+    const parts: string[] = [];
+    if (form.status !== original.status) parts.push(`状态 ${form.status}`);
+    if (form.owner_name !== (original.owner_name === '—' ? '' : original.owner_name)) {
+      parts.push(`负责人 ${form.owner_name || '空'}`);
+    }
+    if (form.node_progress !== '' && form.node_progress !== String(original.node_progress ?? '')) {
+      parts.push(`进度 ${form.node_progress}`);
+    }
+    if (form.plan_start_date !== toDateInputValue(original.plan_start_date)) {
+      parts.push(`计划开始日 ${form.plan_start_date || '空'}`);
+    }
+    if (form.plan_date !== toDateInputValue(original.plan_date)) {
+      parts.push(`计划完成日 ${form.plan_date || '空'}`);
+    }
+    if (form.actual_date !== toDateInputValue(original.actual_date)) {
+      parts.push(`实际完成日 ${form.actual_date || '空'}`);
+    }
+    return parts.join('；') || '未修改';
+  }
+
   async function handleNodeSave() {
     if (!detail || !nodeEdit || nodeSaving) return;
     setNodeSaving(true);
     setNodeError(null);
     const result = await submitNodeEdit(projectId, nodeEdit.node.node_no, nodeEdit.form, {
       member,
+      currentInput: nodeEditInputSummary(nodeEdit.node, nodeEdit.form),
     });
     if (result.ok) {
       setDetail(result.detail);
@@ -2272,81 +2337,34 @@ export default function ProjectDetailPage({
         <button type="button" className="back-btn" onClick={onBack}>
           {backText}
         </button>
+        {onToggleFollow && (
+          <button
+            type="button"
+            className={`btn detail-star${followed ? ' is-on' : ''}`}
+            aria-pressed={followed}
+            aria-label={followed ? '取消关注' : '关注'}
+            onClick={() => handleToggleFollowClick(!followed)}
+          >
+            <StarIcon filled={followed} size={14} />
+            <span>{followed ? '已关注' : '关注'}</span>
+          </button>
+        )}
       </div>
 
       {focusMissing && <FocusMissingNotice />}
 
       <div data-tour="detail-info">
-      <div className="page-head d-head">
-        <div className="ph-left d-title-wrap">
-          <h1 className="page-title d-code">{project.project_no}</h1>
-          <span className="d-name-title" title={project.name}>
-            {project.name}
-          </span>
-          <span className={`badge ${STATUS_CLASS[project.status] ?? 'st-stop'}`}>
-            {statusLabel(project.status)}
-          </span>
-          {onToggleFollow && (
-            <button
-              type="button"
-              className={`btn detail-star${followed ? ' is-on' : ''}`}
-              aria-pressed={followed}
-              aria-label={followed ? '取消关注' : '关注'}
-              onClick={() => handleToggleFollowClick(!followed)}
-            >
-              <StarIcon filled={followed} size={14} />
-              <span>{followed ? '已关注' : '关注'}</span>
-            </button>
-          )}
-        </div>
-        <ProjectHeadActions
-          editing={editing}
-          canEdit={canEdit}
-          dirty={dirty}
-          saving={saving}
-          onEdit={startEdit}
-          onCancel={cancelEdit}
-          onSave={handleSave}
+        <ProjectDetailHeader
+          project={project}
+          user={user}
+          accounts={accounts}
+          showToast={showToast}
+          onSaved={(nextDetail) => {
+            setDetail(nextDetail);
+            setOpLogsTick(nextOperationLogsTick);
+            onChanged?.();
+          }}
         />
-      </div>
-
-      {stopped && (
-        <div className="stop-banner">
-          <span>项目已终止，不可编辑</span>
-        </div>
-      )}
-
-      <div
-        className={stopped ? 'fields-grid' : 'detail-fields-wrap'}
-        aria-label="项目字段"
-        ref={editFieldsRef}
-      >
-        {stopped ? (
-          <ProjectStoppedFields project={project} />
-        ) : (
-          <>
-            <ProjectFields
-              project={project}
-              draft={currentDraft}
-              editing={editing}
-              editableFields={editableFields}
-              saving={saving}
-              accounts={accounts}
-              accountsError={accountsError}
-              onRetryAccounts={onRetryAccounts}
-              onFieldChange={updateDraftField}
-              onOwnerChange={updateDraftOwner}
-              errors={fieldErrors}
-              onFieldBlur={handleDraftFieldBlur}
-            />
-            {formError && (
-              <p className="form-err detail-form-err" role="alert">
-                {formError}
-              </p>
-            )}
-          </>
-        )}
-      </div>
       </div>
 
       <div data-tour="detail-nodes">
@@ -2406,6 +2424,25 @@ export default function ProjectDetailPage({
             setClosedPhasesState((prev) => toggleClosedPhase(prev, projectId, phase))
           }
           focusedNodeNo={focusedNodeNo}
+          projectId={project.id}
+          accounts={accounts}
+          member={member}
+          user={user}
+          onSaved={(node) => {
+            setDetail((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    nodes: prev.nodes.map((item) =>
+                      item.node_no === node.node_no ? { ...item, ...node } : item,
+                    ),
+                  }
+                : prev,
+            );
+            setOpLogsTick(nextOperationLogsTick);
+            onChanged?.();
+          }}
+          showToast={showToast}
         />
       )}
       </div>
@@ -2456,7 +2493,7 @@ export default function ProjectDetailPage({
         >
           <div className="dialog dialog-sm dialog-centered">
             <div className="dlg-hd">
-              <h2 id="stop-title">确认将项目改为「终止」？</h2>
+              <h2 id="stop-title">确认将项目改为「已终止」？</h2>
               <button
                 type="button"
                 className="icon-btn"
@@ -2470,7 +2507,7 @@ export default function ProjectDetailPage({
             </div>
             <div className="dlg-bd">
               <p className="stop-desc">
-                「终止」为终态：确认后该项目其余字段不可再编辑，且会记入一条状态变更记录。
+                「已终止」为终态：确认后该项目只读、不可再编辑，并记入一条状态变更记录。
               </p>
             </div>
             <div className="dlg-ft">

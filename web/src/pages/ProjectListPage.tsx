@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
-import { ApiError, apiErrorMessage, batchDeleteProjects, deleteProject, listProjects } from '../api/client';
+import {
+  ApiError,
+  apiErrorMessage,
+  batchDeleteProjects,
+  deleteProject,
+  followProject,
+  listProjects,
+  unfollowProject,
+} from '../api/client';
 import type {
   DeleteResult,
   FilterParam,
@@ -13,6 +21,7 @@ import { stageLabel, statusLabel } from '../api/types';
 import Toast, { TOAST_MS } from '../components/Toast';
 import { formatOwnerDisplay } from '../ownerDisplay';
 import StarIcon from '../components/StarIcon';
+import Select, { type SelectOption } from '../components/Select';
 import './ProjectListPage.css';
 
 export const FILTER_STORAGE_KEY = 'tracker.list.filters';
@@ -26,6 +35,16 @@ export const FILTER_OPTIONS: { value: FilterParam; label: string }[] = [
 export const STAGE_OPTIONS: Phase[] = ['立项', 'EVT', 'DVT'];
 
 export const STATUS_OPTIONS: ProjectStatus[] = ['进行中', '后续工作', '暂停中', '已完成', '停止'];
+
+const STAGE_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: '按阶段' },
+  ...STAGE_OPTIONS.map((stage) => ({ value: stage, label: stage })),
+];
+
+const STATUS_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: '按状态' },
+  ...STATUS_OPTIONS.map((status) => ({ value: status, label: statusLabel(status) })),
+];
 
 export const STATUS_BADGE_CLASS: Record<ProjectStatus, string> = {
   进行中: 'st-run',
@@ -187,7 +206,19 @@ export function toggleSelectedAll(
   rows: ProjectRow[],
 ): Set<number> {
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
-  return allSelected ? new Set() : new Set(rows.map((row) => row.id));
+  const next = new Set(selected);
+  for (const row of rows) {
+    if (allSelected) next.delete(row.id);
+    else next.add(row.id);
+  }
+  return next;
+}
+
+export function visibleSelectedIds(
+  rows: ProjectRow[],
+  selected: ReadonlySet<number>,
+): number[] {
+  return rows.filter((row) => selected.has(row.id)).map((row) => row.id);
 }
 
 export function pruneSelected(
@@ -231,6 +262,52 @@ export function deleteConfirmText(pending: PendingDelete): string {
 
 export function deleteOutcomeToast(count: number): string {
   return `已删除 ${count} 个项目`;
+}
+
+export type BatchFollowOutcome = { ok: number; failed: number };
+
+export function applyFollowedId(
+  followed: ReadonlySet<number>,
+  projectId: number,
+  isFollowed: boolean,
+): Set<number> {
+  const next = new Set(followed);
+  if (isFollowed) next.add(projectId);
+  else next.delete(projectId);
+  return next;
+}
+
+export function batchFollowToast(
+  followed: boolean,
+  ok: number,
+  failed: number,
+): string {
+  const prefix = followed ? '已关注' : '已取消关注';
+  return failed > 0
+    ? `${prefix} ${ok} 个项目，${failed} 个失败`
+    : `${prefix} ${ok} 个项目`;
+}
+
+export async function runBatchFollow(
+  ids: number[],
+  followed: boolean,
+  call: (projectId: number, followed: boolean) => Promise<unknown> | unknown,
+  onSuccess?: (projectId: number, followed: boolean) => void,
+): Promise<BatchFollowOutcome> {
+  let ok = 0;
+  let failed = 0;
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        await call(id, followed);
+        ok += 1;
+        onSuccess?.(id, followed);
+      } catch {
+        failed += 1;
+      }
+    }),
+  );
+  return { ok, failed };
 }
 
 export type DeleteOutcome =
@@ -347,6 +424,7 @@ export function ProjectRowView({
             <StarIcon filled={followed} size={16} />
           </button>
         )}
+        {followed && <span className="follow-tag">已关注</span>}
       </td>
       <td title={titleOf(row.model)}>{displayValue(row.model)}</td>
       <td>
@@ -456,25 +534,23 @@ export function ProjectTable({
     <div id={wrapId} className="table-wrap">
       <table id={id} className="data-table" aria-label={ariaLabel}>
         <colgroup>
-          {(canManage ? COLUMN_WIDTHS : COLUMN_WIDTHS.slice(1)).map((width, index) => (
+          {COLUMN_WIDTHS.map((width, index) => (
             <col key={index} style={{ width }} />
           ))}
         </colgroup>
         <thead>
           <tr>
-            {canManage && (
-              <th scope="col" className="c-check">
-                <input
-                  type="checkbox"
-                  aria-label="全选当前筛选结果"
-                  checked={allSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = !allSelected && someSelected;
-                  }}
-                  onChange={() => onToggleSelectAll?.()}
-                />
-              </th>
-            )}
+            <th scope="col" className="c-check">
+              <input
+                type="checkbox"
+                aria-label="全选当前筛选结果"
+                checked={allSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allSelected && someSelected;
+                }}
+                onChange={() => onToggleSelectAll?.()}
+              />
+            </th>
             {TABLE_HEADERS.map((header, index) => (
               <th
                 key={header}
@@ -495,7 +571,7 @@ export function ProjectTable({
               selected={selected.has(row.id)}
               onToggleSelect={onToggleSelect}
               onDelete={canManage ? onDelete : undefined}
-              showSelect={canManage}
+              showSelect
               followed={followedIds?.has(row.id) ?? false}
               onToggleFollow={onToggleFollow}
             />
@@ -508,41 +584,68 @@ export function ProjectTable({
 
 export function LedgerHeadActions({
   selectedCount,
+  actionableCount,
   deleting = false,
+  following = false,
   onCreate,
   onBatchDelete,
+  onFollow,
+  onUnfollow,
   canManage = true,
 }: {
   selectedCount: number;
+  actionableCount?: number;
   deleting?: boolean;
+  following?: boolean;
   onCreate?: () => void;
-  onBatchDelete: () => void;
+  onBatchDelete?: () => void;
+  onFollow?: () => void;
+  onUnfollow?: () => void;
   canManage?: boolean;
 }) {
-  if (!canManage) return null;
+  const actionable = actionableCount ?? selectedCount;
+  const followDisabled = actionable === 0 || following;
   return (
     <>
-      {selectedCount > 0 && (
-        <div className="sel-bar" role="status">
-          <span className="sel-count">已选 {selectedCount} 个</span>
+      <div className="sel-bar" role="status">
+        <span className="sel-count">已选 {selectedCount} 个</span>
+        <button
+          type="button"
+          className="btn"
+          disabled={followDisabled}
+          onClick={onFollow}
+        >
+          关注所选
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={followDisabled}
+          onClick={onUnfollow}
+        >
+          取消关注所选
+        </button>
+        {canManage && (
           <button
             type="button"
             className="btn btn-danger-soft"
-            disabled={deleting}
+            disabled={actionable === 0 || deleting || following}
             onClick={onBatchDelete}
           >
             批量删除
           </button>
-        </div>
+        )}
+      </div>
+      {canManage && (
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-tour="create-project"
+          onClick={() => onCreate?.()}
+        >
+          创建项目
+        </button>
       )}
-      <button
-        type="button"
-        className="btn btn-primary"
-        data-tour="create-project"
-        onClick={() => onCreate?.()}
-      >
-        创建项目
-      </button>
     </>
   );
 }
@@ -658,53 +761,41 @@ export function FilterRow({
         <label className="filter-label" htmlFor={`${id ?? 'filter'}-stage`}>
           阶段
         </label>
-        <select
+        <Select
           id={`${id ?? 'filter'}-stage`}
-          className={`sel${filters.stage ? ' is-set' : ''}`}
-          aria-label="按阶段筛选"
           value={filters.stage ?? ''}
-          onChange={(event) =>
+          options={STAGE_FILTER_OPTIONS}
+          placeholder="按阶段"
+          ariaLabel="按阶段筛选"
+          onChange={(value) =>
             onChange(
               sanitizeFilters({
                 ...filters,
-                stage: (event.target.value || null) as Phase | null,
+                stage: (value || null) as Phase | null,
               }),
             )
           }
-        >
-          <option value="">按阶段</option>
-          {STAGE_OPTIONS.map((stage) => (
-            <option key={stage} value={stage}>
-              {stage}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <div className="filter-field">
         <label className="filter-label" htmlFor={`${id ?? 'filter'}-status`}>
           状态
         </label>
-        <select
+        <Select
           id={`${id ?? 'filter'}-status`}
-          className={`sel${filters.status ? ' is-set' : ''}`}
-          aria-label="按状态筛选"
           value={filters.status ?? ''}
-          onChange={(event) =>
+          options={STATUS_FILTER_OPTIONS}
+          placeholder="按状态"
+          ariaLabel="按状态筛选"
+          onChange={(value) =>
             onChange(
               sanitizeFilters({
                 ...filters,
-                status: (event.target.value || null) as ProjectStatus | null,
+                status: (value || null) as ProjectStatus | null,
               }),
             )
           }
-        >
-          <option value="">按状态</option>
-          {STATUS_OPTIONS.map((status) => (
-            <option key={status} value={status}>
-              {statusLabel(status)}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <button
         type="button"
@@ -795,6 +886,10 @@ export default function ProjectListPage({
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [localFollowedIds, setLocalFollowedIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [following, setFollowing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -804,6 +899,7 @@ export default function ProjectListPage({
   const toastTimer = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const followPendingRef = useRef<Set<number>>(new Set());
+  const followingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -828,7 +924,6 @@ export default function ProjectListPage({
         if (!active || currentId !== requestId.current) return;
         setRows(nextRows);
         setTotal(nextTotal);
-        setSelectedIds((prev) => pruneSelected(prev, nextRows));
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -872,6 +967,33 @@ export default function ProjectListPage({
       .finally(() => followPendingRef.current.delete(projectId));
   }
 
+  async function runFollowSelected(followed: boolean) {
+    if (followingRef.current) return;
+    const ids = visibleSelectedIds(rows, selectedIds);
+    if (ids.length === 0) return;
+    followingRef.current = true;
+    setFollowing(true);
+    const outcome = await runBatchFollow(
+      ids,
+      followed,
+      (projectId, nextFollowed) => {
+        if (onToggleFollow) return onToggleFollow(projectId, nextFollowed);
+        return nextFollowed ? followProject(projectId) : unfollowProject(projectId);
+      },
+      (projectId, nextFollowed) => {
+        if (!followedIds) {
+          setLocalFollowedIds((prev) =>
+            applyFollowedId(prev, projectId, nextFollowed),
+          );
+        }
+      },
+    );
+    followingRef.current = false;
+    if (!mountedRef.current) return;
+    setFollowing(false);
+    showToast(batchFollowToast(followed, outcome.ok, outcome.failed));
+  }
+
   function cancelDelete() {
     if (deleting) return;
     setPendingDelete(null);
@@ -903,7 +1025,11 @@ export default function ProjectListPage({
       setPendingDelete(null);
       setDeleting(false);
       if (pending.kind === 'batch') {
-        setSelectedIds(new Set());
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of pending.ids) next.delete(id);
+          return next;
+        });
       } else {
         setSelectedIds((prev) => {
           const next = new Set(prev);
@@ -928,7 +1054,9 @@ export default function ProjectListPage({
 
   const active = hasActiveFilters(filters);
   const viewState = resolveLedgerState({ loading, error, rowCount: rows.length, active });
-  const selectedCount = rows.filter((row) => selectedIds.has(row.id)).length;
+  const selectedCount = selectedIds.size;
+  const actionableCount = visibleSelectedIds(rows, selectedIds).length;
+  const effectiveFollowedIds = followedIds ?? localFollowedIds;
 
   return (
     <section id="v-ledger" className="view" aria-label="项目总表">
@@ -945,9 +1073,13 @@ export default function ProjectListPage({
         <div className="ph-right">
           <LedgerHeadActions
             selectedCount={selectedCount}
+            actionableCount={actionableCount}
             deleting={deleting}
+            following={following}
             onCreate={onCreateProject}
             onBatchDelete={askBatchDelete}
+            onFollow={() => void runFollowSelected(true)}
+            onUnfollow={() => void runFollowSelected(false)}
             canManage={canManage}
           />
         </div>
@@ -987,7 +1119,7 @@ export default function ProjectListPage({
           onToggleSelectAll={() => setSelectedIds((prev) => toggleSelectedAll(prev, rows))}
           onDelete={askDeleteRow}
           canManage={canManage}
-          followedIds={followedIds}
+          followedIds={effectiveFollowedIds}
           onToggleFollow={onToggleFollow ? handleToggleFollow : undefined}
         />
       ) : (

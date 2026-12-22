@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { OWNER_ROLES } from '../api/types';
 import type { Account } from '../api/types';
 import Field from './Field';
+import Select from './Select';
 import './OwnerPicker.css';
 
 export type OwnerFields = {
@@ -114,6 +115,9 @@ export default function OwnerPicker({
   accountId,
   ownerId,
   roleId,
+  roleButtonId,
+  roleInputId,
+  roleListId,
   value,
   accounts,
   accountsError,
@@ -126,6 +130,9 @@ export default function OwnerPicker({
   accountId: string;
   ownerId: string;
   roleId: string;
+  roleButtonId?: string;
+  roleInputId?: string;
+  roleListId?: string;
   value: OwnerFields;
   accounts: Account[];
   accountsError?: string | null;
@@ -303,19 +310,18 @@ export default function OwnerPicker({
           )}
         </p>
       )}
-      <Field label="岗位" htmlFor={roleId} optional>
-        <select
+      <Field label="岗位" htmlFor={roleButtonId ?? roleId} optional>
+        <Select
           id={roleId}
+          inputId={roleInputId}
+          buttonId={roleButtonId}
+          listId={roleListId}
           value={value.owner_role}
           disabled={disabled}
-          onChange={(event) => onChange({ ...value, owner_role: event.target.value })}
-        >
-          {roleOptions.map((role) => (
-            <option key={role} value={role}>
-              {role}
-            </option>
-          ))}
-        </select>
+          options={roleOptions.map((role) => ({ value: role, label: role }))}
+          placeholder="请选择岗位"
+          onChange={(next) => onChange({ ...value, owner_role: next })}
+        />
       </Field>
     </>
   );
