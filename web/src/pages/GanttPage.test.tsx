@@ -3196,7 +3196,7 @@ describe('已完成左标签与绿标规则（A1/A3）', () => {
       />,
     );
 
-  it('已完成节点无实际字段仅 plan_date 在可视范围：绿色菱形标＋100%，不显示左标签', () => {
+  it('已完成节点无实际字段仅 plan_date 在可视范围：中性灰圆点标＋100%，不显示左标签', () => {
     const html = render([
       makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-12-05' }),
     ]);

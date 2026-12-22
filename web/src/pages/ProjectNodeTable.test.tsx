@@ -193,6 +193,36 @@ describe('node inline helpers', () => {
       ),
     ).toBe(true);
   });
+
+  it('portals inline DateBox panel to document.body', () => {
+    const g = globalThis as unknown as { document?: { body: { nodeType: number } } };
+    const prev = g.document;
+    const body = { nodeType: 1 };
+    g.document = { body };
+    const hasPortal = (node: TestElement) => {
+      const raw = node.props.children as unknown;
+      const list = (Array.isArray(raw) ? raw : [raw]) as { containerInfo?: unknown }[];
+      return list.some((child) => child?.containerInfo === body);
+    };
+    try {
+      const inline = createHookHarness(DateBox, {
+        id: 'd-inline',
+        value: '2026-12-01',
+        inline: true,
+        onCommit: vi.fn(),
+      });
+      expect(hasPortal(inline.tree())).toBe(true);
+      const normal = createHookHarness(DateBox, {
+        id: 'd-normal',
+        value: '2026-12-01',
+        onCommit: vi.fn(),
+      });
+      expect(hasPortal(normal.tree())).toBe(false);
+    } finally {
+      if (prev === undefined) delete g.document;
+      else g.document = prev;
+    }
+  });
 });
 
 describe('ProjectNodeTable layout and permissions', () => {

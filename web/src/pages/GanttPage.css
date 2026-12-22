@@ -112,7 +112,6 @@
 .gt-nbar.is-late .gt-nlabel{color:#a82622}
 .gt-nbar.is-pause .gt-nlabel{color:#b85c0a}
 .gt-nbar.is-soon .gt-nlabel{color:#9a4c08}
-.gt-mark.is-done .gt-dia{background:#237804;box-shadow:0 0 0 2px rgba(35,120,4,.24),0 1px 2px rgba(31,35,41,.16)}
 .gt-mark.is-done .gt-nlabel{color:#237804}
 .gt-mark.is-run .gt-nlabel{color:#2a6f97}
 .gt-mark.is-late .gt-nlabel,.gt-mark.is-alert .gt-nlabel{color:#a82622}

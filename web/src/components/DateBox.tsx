@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   addDaysIso,
@@ -116,7 +117,7 @@ export default function DateBox({
   useEffect(() => {
     if (!open || !panelRef.current || !inputRef.current || typeof window === 'undefined') return;
     const place = () => {
-      if (panelRef.current && inputRef.current) placePop(panelRef.current, inputRef.current);
+      if (panelRef.current && inputRef.current) placePop(panelRef.current, inputRef.current, inline);
     };
     place();
     window.addEventListener('scroll', place, true);
@@ -130,7 +131,8 @@ export default function DateBox({
   useEffect(() => {
     if (!inline || typeof document === 'undefined') return;
     const onDoc = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) onCancel?.();
+      const target = event.target as Node;
+      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) onCancel?.();
     };
     document.addEventListener('mousedown', onDoc, true);
     return () => document.removeEventListener('mousedown', onDoc, true);
@@ -345,6 +347,185 @@ export default function DateBox({
   const years = Array.from({ length: 10 }, (_, index) => qYear - 5 + index);
   const months = Array.from({ length: 12 }, (_, index) => index + 1);
 
+  const panel = (
+    <div
+      ref={panelRef}
+      id={panelId ?? `${id}-panel`}
+      className="df-panel"
+      role="dialog"
+      aria-label="选择日期"
+      hidden={!open}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        const target = event.target as HTMLElement;
+        const nav = target.closest<HTMLElement>('[data-dnav]');
+        if (nav) {
+          const next = shiftMonth(view.year, view.month, Number(nav.dataset.dnav));
+          setView(next);
+          return;
+        }
+        const qnav = target.closest<HTMLElement>('[data-qnav]');
+        if (qnav) {
+          setQYear((prev) => prev + Number(qnav.dataset.qnav));
+          return;
+        }
+        const ym = target.closest<HTMLElement>('.df-ym');
+        if (ym) {
+          if (!quick) {
+            setQYear(view.year);
+            setQuick(true);
+          }
+          return;
+        }
+        const yearBtn = target.closest<HTMLElement>('.df-qyear');
+        if (yearBtn) {
+          setQYear(Number(yearBtn.dataset.year));
+          return;
+        }
+        const monthBtn = target.closest<HTMLElement>('.df-qmonth');
+        if (monthBtn) {
+          setView({ year: qYear, month: Number(monthBtn.dataset.month) + 1 });
+          setQuick(false);
+          return;
+        }
+        const dayBtn = target.closest<HTMLElement>('.df-day');
+        if (dayBtn && dayBtn.dataset.date) {
+          handleCalendarValue(dayBtn.dataset.date);
+          return;
+        }
+        const quickBtn = target.closest<HTMLElement>('.df-qbtn');
+        if (quickBtn) {
+          const q = quickBtn.dataset.q;
+          if (q === 'today') handleCalendarValue(today);
+          else if (q === 'tomorrow') handleCalendarValue(addDaysIso(today, 1));
+          else if (q === 'nextmon') handleCalendarValue(nextMondayIso(today));
+          else if (q === 'clear') handleCalendarValue('');
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (inline) onCancel?.();
+          else cancelPanel();
+          return;
+        }
+        if (event.key === 'Enter' && (event.target as HTMLElement).classList.contains('df-qbtn')) {
+          event.preventDefault();
+          (event.target as HTMLElement).click();
+          return;
+        }
+        dayKey(event);
+      }}
+    >
+      {open && (
+        <>
+          <div className="df-hd">
+            <button
+              type="button"
+              className="df-nav"
+              data-dnav={quick ? undefined : -1}
+              data-qnav={quick ? -1 : undefined}
+              aria-label={quick ? '上一年' : '上个月'}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="df-ym"
+              aria-label={quick ? `返回日历 ${qYear} 年` : '选择年月'}
+            >
+              {quick ? `${qYear} 年` : `${view.year} 年 ${view.month} 月`}
+            </button>
+            <button
+              type="button"
+              className="df-nav"
+              data-dnav={quick ? undefined : 1}
+              data-qnav={quick ? 1 : undefined}
+              aria-label={quick ? '下一年' : '下个月'}
+            >
+              ›
+            </button>
+          </div>
+          {quick ? (
+            <div className="df-quick">
+              <div className="df-ygrid">
+                {years.map((year) => (
+                  <button
+                    key={year}
+                    type="button"
+                    className={`df-qi df-qyear${year === qYear ? ' is-on' : ''}`}
+                    data-year={year}
+                  >
+                    {year}
+                  </button>
+                ))}
+              </div>
+              <div className="df-mgrid">
+                {months.map((month) => (
+                  <button
+                    key={month}
+                    type="button"
+                    className={`df-qi df-qmonth${
+                      selectedYear === qYear && selectedMonth === month ? ' is-on' : ''
+                    }`}
+                    data-month={month - 1}
+                  >
+                    {month} 月
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="df-wd">
+                {WEEKDAYS.map((day, index) => (
+                  <span key={day} className={index === 0 || index === 6 ? 'is-weekend' : undefined}>
+                    {day}
+                  </span>
+                ))}
+              </div>
+              <div className="df-grid">
+                {cells.map((iso, index) => (
+                  <div key={index} className="df-cell">
+                    {iso && (
+                      <button
+                        type="button"
+                        className={`df-day${
+                          index % 7 === 0 || index % 7 === 6 ? ' is-weekend' : ''
+                        }${iso === today ? ' is-today' : ''}${iso === sel ? ' is-on' : ''}`}
+                        data-date={iso}
+                        aria-label={iso}
+                        aria-current={iso === today ? 'date' : undefined}
+                        aria-pressed={iso === sel ? 'true' : undefined}
+                      >
+                        {Number(iso.slice(8, 10))}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="df-foot">
+            <button type="button" className="df-qbtn" data-q="today">
+              今天
+            </button>
+            <button type="button" className="df-qbtn" data-q="tomorrow">
+              明天
+            </button>
+            <button type="button" className="df-qbtn" data-q="nextmon">
+              下周一
+            </button>
+            <button type="button" className="df-qbtn" data-q="clear">
+              清空
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className="df-wrap" ref={wrapRef}>
       <input
@@ -367,182 +548,9 @@ export default function DateBox({
         onKeyDown={inputKeyDown}
         onBlur={inputBlur}
       />
-      <div
-        ref={panelRef}
-        id={panelId ?? `${id}-panel`}
-        className="df-panel"
-        role="dialog"
-        aria-label="选择日期"
-        hidden={!open}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => {
-          const target = event.target as HTMLElement;
-          const nav = target.closest<HTMLElement>('[data-dnav]');
-          if (nav) {
-            const next = shiftMonth(view.year, view.month, Number(nav.dataset.dnav));
-            setView(next);
-            return;
-          }
-          const qnav = target.closest<HTMLElement>('[data-qnav]');
-          if (qnav) {
-            setQYear((prev) => prev + Number(qnav.dataset.qnav));
-            return;
-          }
-          const ym = target.closest<HTMLElement>('.df-ym');
-          if (ym) {
-            if (!quick) {
-              setQYear(view.year);
-              setQuick(true);
-            }
-            return;
-          }
-          const yearBtn = target.closest<HTMLElement>('.df-qyear');
-          if (yearBtn) {
-            setQYear(Number(yearBtn.dataset.year));
-            return;
-          }
-          const monthBtn = target.closest<HTMLElement>('.df-qmonth');
-          if (monthBtn) {
-            setView({ year: qYear, month: Number(monthBtn.dataset.month) + 1 });
-            setQuick(false);
-            return;
-          }
-          const dayBtn = target.closest<HTMLElement>('.df-day');
-          if (dayBtn && dayBtn.dataset.date) {
-            handleCalendarValue(dayBtn.dataset.date);
-            return;
-          }
-          const quickBtn = target.closest<HTMLElement>('.df-qbtn');
-          if (quickBtn) {
-            const q = quickBtn.dataset.q;
-            if (q === 'today') handleCalendarValue(today);
-            else if (q === 'tomorrow') handleCalendarValue(addDaysIso(today, 1));
-            else if (q === 'nextmon') handleCalendarValue(nextMondayIso(today));
-            else if (q === 'clear') handleCalendarValue('');
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (inline) onCancel?.();
-            else cancelPanel();
-            return;
-          }
-          if (event.key === 'Enter' && (event.target as HTMLElement).classList.contains('df-qbtn')) {
-            event.preventDefault();
-            (event.target as HTMLElement).click();
-            return;
-          }
-          dayKey(event);
-        }}
-      >
-        {open && (
-          <>
-            <div className="df-hd">
-              <button
-                type="button"
-                className="df-nav"
-                data-dnav={quick ? undefined : -1}
-                data-qnav={quick ? -1 : undefined}
-                aria-label={quick ? '上一年' : '上个月'}
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                className="df-ym"
-                aria-label={quick ? `返回日历 ${qYear} 年` : '选择年月'}
-              >
-                {quick ? `${qYear} 年` : `${view.year} 年 ${view.month} 月`}
-              </button>
-              <button
-                type="button"
-                className="df-nav"
-                data-dnav={quick ? undefined : 1}
-                data-qnav={quick ? 1 : undefined}
-                aria-label={quick ? '下一年' : '下个月'}
-              >
-                ›
-              </button>
-            </div>
-            {quick ? (
-              <div className="df-quick">
-                <div className="df-ygrid">
-                  {years.map((year) => (
-                    <button
-                      key={year}
-                      type="button"
-                      className={`df-qi df-qyear${year === qYear ? ' is-on' : ''}`}
-                      data-year={year}
-                    >
-                      {year}
-                    </button>
-                  ))}
-                </div>
-                <div className="df-mgrid">
-                  {months.map((month) => (
-                    <button
-                      key={month}
-                      type="button"
-                      className={`df-qi df-qmonth${
-                        selectedYear === qYear && selectedMonth === month ? ' is-on' : ''
-                      }`}
-                      data-month={month - 1}
-                    >
-                      {month} 月
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="df-wd">
-                  {WEEKDAYS.map((day, index) => (
-                    <span key={day} className={index === 0 || index === 6 ? 'is-weekend' : undefined}>
-                      {day}
-                    </span>
-                  ))}
-                </div>
-                <div className="df-grid">
-                  {cells.map((iso, index) => (
-                    <div key={index} className="df-cell">
-                      {iso && (
-                        <button
-                          type="button"
-                          className={`df-day${
-                            index % 7 === 0 || index % 7 === 6 ? ' is-weekend' : ''
-                          }${iso === today ? ' is-today' : ''}${iso === sel ? ' is-on' : ''}`}
-                          data-date={iso}
-                          aria-label={iso}
-                          aria-current={iso === today ? 'date' : undefined}
-                          aria-pressed={iso === sel ? 'true' : undefined}
-                        >
-                          {Number(iso.slice(8, 10))}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-            <div className="df-foot">
-              <button type="button" className="df-qbtn" data-q="today">
-                今天
-              </button>
-              <button type="button" className="df-qbtn" data-q="tomorrow">
-                明天
-              </button>
-              <button type="button" className="df-qbtn" data-q="nextmon">
-                下周一
-              </button>
-              <button type="button" className="df-qbtn" data-q="clear">
-                清空
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+      {inline && open && typeof document !== 'undefined'
+        ? createPortal(panel, document.body)
+        : panel}
       {shownError && errorClass === 'mf-err' && (
         <div className="mf-err" role="alert">
           {shownError}
