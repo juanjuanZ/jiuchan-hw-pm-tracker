@@ -35,6 +35,7 @@ export type GanttNode = {
   status: NodeStatus;
   plan: string;
   actual: string;
+  actualStart: string;
   pstart: string;
   nodeProgress: number | null;
 };
@@ -101,6 +102,7 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     status: node.status,
     plan: node.plan_date ?? '',
     actual: node.actual_date ?? '',
+    actualStart: node.actual_start_date ?? '',
     pstart: node.plan_start_date ?? '',
     nodeProgress: node.node_progress ?? null,
   };
@@ -276,9 +278,11 @@ export function ganttDataRange(projects: GanttProject[], hideDone: boolean): Gan
     visibleGanttGroups(p.nodes, hideDone).forEach(({ nodes }) => {
       nodes.forEach((n) => {
         takeFirst(n.pstart || n.plan);
+        takeFirst(n.actualStart);
         takeLast(n.pstart);
         takeLast(n.plan);
         takeLast(n.actual);
+        takeLast(n.actualStart);
       });
     });
   });
@@ -296,6 +300,7 @@ export function ganttProjectAnchor(project: GanttProject): string | null {
     take(n.pstart);
     take(n.plan);
     take(n.actual);
+    take(n.actualStart);
   });
   if (!first) return null;
   return addDays(first, -3);
@@ -391,7 +396,7 @@ function isGanttScale(value: unknown): value is GanttScale {
   return value === 'month' || value === 'quarter' || value === 'year';
 }
 
-function isIsoDate(value: unknown): value is string {
+export function isIsoDate(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&

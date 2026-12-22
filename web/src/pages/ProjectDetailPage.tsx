@@ -512,6 +512,7 @@ export type NodeEditForm = {
   node_progress: string;
   plan_start_date: string;
   plan_date: string;
+  actual_start_date: string;
   actual_date: string;
 };
 
@@ -532,6 +533,7 @@ export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
     node_progress: progress,
     plan_start_date: toDateInputValue(node.plan_start_date),
     plan_date: toDateInputValue(node.plan_date),
+    actual_start_date: toDateInputValue(node.actual_start_date),
     actual_date: toDateInputValue(node.actual_date),
   };
 }
@@ -552,8 +554,9 @@ export function buildNodePatch(
 ): { patch?: NodePatch; error?: string } {
   const planStart = form.plan_start_date.trim();
   const planDate = form.plan_date.trim();
+  const actualStart = form.actual_start_date.trim();
   const actualDate = form.actual_date.trim();
-  for (const raw of [planStart, planDate, actualDate]) {
+  for (const raw of [planStart, planDate, actualStart, actualDate]) {
     if (raw && !isValidIsoDate(raw)) {
       return { error: dateFormatError(raw) };
     }
@@ -561,9 +564,14 @@ export function buildNodePatch(
   const pairErrors = nodeFormDatePairErrors({
     plan_start_date: planStart,
     plan_date: planDate,
+    actual_start_date: actualStart,
     actual_date: actualDate,
   });
-  const pairError = pairErrors.plan_date ?? pairErrors.actual_date ?? pairErrors.plan_start_date;
+  const pairError =
+    pairErrors.plan_date ??
+    pairErrors.actual_start_date ??
+    pairErrors.actual_date ??
+    pairErrors.plan_start_date;
   if (pairError) return { error: pairError };
   let nodeProgress: number | null;
   if (form.status === '已完成') {
@@ -582,6 +590,7 @@ export function buildNodePatch(
     node_progress: nodeProgress,
     plan_start_date: planStart || null,
     plan_date: planDate || null,
+    actual_start_date: actualStart || null,
     actual_date: actualDate || null,
   };
   if (options?.member) return { patch: base };
@@ -603,6 +612,7 @@ export type NodeFieldErrors = Partial<
     | 'node_progress'
     | 'plan_start_date'
     | 'plan_date'
+    | 'actual_start_date'
     | 'actual_date',
     string
   >
@@ -616,18 +626,25 @@ export const NODE_EDIT_FIELD_IDS = [
   'n-edit-progress',
   'n-edit-plan-start',
   'n-edit-plan',
+  'n-edit-actual-start',
   'n-edit-actual',
 ];
 
 export function nodeFormFieldErrors(form: NodeEditForm): NodeFieldErrors {
   const errors: NodeFieldErrors = {};
-  for (const field of ['plan_start_date', 'plan_date', 'actual_date'] as const) {
+  for (const field of [
+    'plan_start_date',
+    'plan_date',
+    'actual_start_date',
+    'actual_date',
+  ] as const) {
     const raw = form[field].trim();
     if (raw && !isValidIsoDate(raw)) errors[field] = dateFormatError(raw);
   }
   const pairErrors = nodeFormDatePairErrors({
     plan_start_date: errors.plan_start_date ? '' : form.plan_start_date.trim(),
     plan_date: errors.plan_date ? '' : form.plan_date.trim(),
+    actual_start_date: errors.actual_start_date ? '' : form.actual_start_date.trim(),
     actual_date: errors.actual_date ? '' : form.actual_date.trim(),
   });
   if (!errors.plan_start_date && pairErrors.plan_start_date) {
@@ -635,6 +652,9 @@ export function nodeFormFieldErrors(form: NodeEditForm): NodeFieldErrors {
   }
   if (!errors.plan_date && pairErrors.plan_date) {
     errors.plan_date = pairErrors.plan_date;
+  }
+  if (!errors.actual_start_date && pairErrors.actual_start_date) {
+    errors.actual_start_date = pairErrors.actual_start_date;
   }
   if (!errors.actual_date && pairErrors.actual_date) {
     errors.actual_date = pairErrors.actual_date;
@@ -949,11 +969,11 @@ export function NodeEditDialog({
                   value={form.plan_start_date}
                   disabled={saving}
                   error={errors.plan_start_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
                   onChange={(value) =>
                     applyForm(
                       { ...form, plan_start_date: value },
-                      ['plan_start_date', 'plan_date', 'actual_date'],
+                      ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
                     )
                   }
                 />
@@ -971,16 +991,38 @@ export function NodeEditDialog({
                   value={form.plan_date}
                   disabled={saving}
                   error={errors.plan_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
+                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
                   onChange={(value) =>
                     applyForm(
                       { ...form, plan_date: value },
-                      ['plan_start_date', 'plan_date', 'actual_date'],
+                      ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
                     )
                   }
                 />
               </Field>
             </FieldPair>
+            <Field
+              label="实际开始日期"
+              htmlFor="n-edit-actual-start"
+              optional
+              error={errors.actual_start_date}
+              errorRenderedByChild
+            >
+              <DateField
+                id="n-edit-actual-start"
+                ariaLabel={`节点 ${nodeNo} 实际开始日期`}
+                value={form.actual_start_date}
+                disabled={saving}
+                error={errors.actual_start_date}
+                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
+                onChange={(value) =>
+                  applyForm(
+                    { ...form, actual_start_date: value },
+                    ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
+                  )
+                }
+              />
+            </Field>
             <Field
               label="实际完成日"
               htmlFor="n-edit-actual"
@@ -994,11 +1036,11 @@ export function NodeEditDialog({
                 value={form.actual_date}
                 disabled={saving}
                 error={errors.actual_date}
-                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_date'])}
+                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
                 onChange={(value) =>
                   applyForm(
                     { ...form, actual_date: value },
-                    ['plan_start_date', 'plan_date', 'actual_date'],
+                    ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
                   )
                 }
               />
@@ -1245,6 +1287,7 @@ export function NodeTable({
                 <col style={{ width: 124 }} />
                 <col style={{ width: 124 }} />
                 <col style={{ width: 124 }} />
+                <col style={{ width: 124 }} />
                 <col style={{ width: 72 }} />
               </colgroup>
               <thead>
@@ -1256,6 +1299,7 @@ export function NodeTable({
                   <th>状态</th>
                   <th>{NODE_PLAN_LABEL}</th>
                   <th>计划完成日</th>
+                  <th>实际开始日期</th>
                   <th>实际完成日</th>
                   <th>操作</th>
                 </tr>
@@ -1302,6 +1346,13 @@ export function NodeTable({
                           <span className={overdue ? 'n-date is-overdue' : 'n-date'}>
                             {node.plan_date}
                           </span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {node.actual_start_date ? (
+                          <span className="n-date">{node.actual_start_date}</span>
                         ) : (
                           <span className="muted">—</span>
                         )}
@@ -2256,6 +2307,9 @@ export default function ProjectDetailPage({
     }
     if (form.plan_date !== toDateInputValue(original.plan_date)) {
       parts.push(`计划完成日 ${form.plan_date || '空'}`);
+    }
+    if (form.actual_start_date !== toDateInputValue(original.actual_start_date)) {
+      parts.push(`实际开始日期 ${form.actual_start_date || '空'}`);
     }
     if (form.actual_date !== toDateInputValue(original.actual_date)) {
       parts.push(`实际完成日 ${form.actual_date || '空'}`);

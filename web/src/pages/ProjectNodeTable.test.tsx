@@ -63,6 +63,7 @@ function node(overrides: Partial<ProjectNode> = {}): ProjectNode {
     status: '进行中',
     plan_start_date: '2026-12-01',
     plan_date: '2026-12-10',
+    actual_start_date: null,
     actual_date: null,
     node_progress: 40,
     ...overrides,
@@ -210,7 +211,7 @@ describe('ProjectNodeTable layout and permissions', () => {
         onEdit={onEdit}
       />,
     );
-    const headers = ['序号', '节点名称', '节点负责人', '状态', '节点进度%', '计划开始日', '计划完成日', '实际完成日', '操作'];
+    const headers = ['序号', '节点名称', '节点负责人', '状态', '节点进度%', '计划开始日', '计划完成日', '实际开始日期', '实际完成日', '操作'];
     let last = -1;
     for (const label of headers) {
       const index = html.indexOf(`>${label}</div>`);
@@ -247,7 +248,7 @@ describe('ProjectNodeTable layout and permissions', () => {
     expect(ownHtml).not.toContain('node-edit-btn');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-owner"');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-role"');
-    for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualEnd']) {
+    for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualStart', 'actualEnd']) {
       expect(ownHtml).toContain(`class="nv edit" id="nf-p7-n1-${field}"`);
     }
 

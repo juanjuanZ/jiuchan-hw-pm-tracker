@@ -33,7 +33,7 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('lays out the v0.17.3 detail grid, node row and popovers with token values', () => {
     expect(detailCss).toMatch(/\.fld-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:4px 14px/);
-    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 52px');
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 102px 52px');
     expect(detailCss).toMatch(/\.modal-edit\{width:720px\}/);
     expect(detailCss).toMatch(/\.df-panel\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
     expect(detailCss).toContain('@media (max-width:1180px)');

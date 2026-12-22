@@ -97,6 +97,7 @@ function makeNode(overrides: Partial<GanttNode> = {}): GanttNode {
     status: '未开始',
     plan: '',
     actual: '',
+    actualStart: '',
     pstart: '',
     nodeProgress: null,
     ...overrides,
@@ -148,6 +149,7 @@ function makeRawNode(node_no: number, overrides: Partial<ProjectNode> = {}): Pro
     status: '未开始',
     plan_start_date: null,
     plan_date: null,
+    actual_start_date: null,
     actual_date: null,
     ...overrides,
   };
@@ -1110,10 +1112,10 @@ describe('左表实际完成日/进度%拆列与节点条进度填充', () => {
     const done = renderNodeRow(
       makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '2026-12-20', plan: '2026-12-25' }),
     );
-    expect(done).toContain('gt-nbar is-done');
-    expect(done).toContain('class="gt-fill" style="width:100%"');
+    expect(done).toContain('gt-planbar is-solo');
+    expect(done).not.toContain('gt-fill');
     expect(done.slice(done.indexOf('gt-nrow'))).not.toContain('gt-pct');
-    expect(done).toMatch(/<span class="gt-nlabel[^"]*">100%<\/span>/);
+    expect(done).toMatch(/<span class="gt-nlabel gt-done-lab">100%<\/span>/);
     expect(done).not.toMatch(/<span class="gt-nlabel[^"]*">已完成<\/span>/);
 
     const idle = renderNodeRow(
@@ -2492,8 +2494,8 @@ describe('速览面板：未选中与项目/节点选中', () => {
     );
     const dts = els.filter((e) => e.type === 'dt').map((e) => ganttText(e));
     const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
-    expect(dts).toEqual(['状态', '负责人', '进度%', '计划开始日', '计划完成日', '实际完成日']);
-    expect(dds).toEqual(['进行中', '李工 · 结构工程师', '35%', '2026-12-01', '2026-12-22', '—']);
+    expect(dts).toEqual(['状态', '负责人', '进度%', '计划开始日', '计划完成日', '实际开始日', '实际完成日']);
+    expect(dds).toEqual(['进行中', '李工 · 结构工程师', '35%', '2026-12-01', '2026-12-22', '—', '—']);
     const edit = findButton(els, '编辑节点');
     expect(edit.props?.disabled).toBe(false);
     edit.props?.onClick();
@@ -2536,7 +2538,7 @@ describe('速览面板：未选中与项目/节点选中', () => {
     });
     const els = collectGantt(tree);
     const dds = els.filter((e) => e.type === 'dd').map((e) => ganttText(e));
-    expect(dds).toEqual(['未开始', '—', '—', '—', '—', '—']);
+    expect(dds).toEqual(['未开始', '—', '—', '—', '—', '—', '—']);
     expect(dds.join('|')).not.toContain('— ·');
     const edit = findButton(els, '编辑节点');
     expect(edit.props?.disabled).toBe(true);
@@ -2677,6 +2679,7 @@ describe('速览选中状态、面板按钮与 Esc', () => {
       node_progress: '',
       plan_start_date: '',
       plan_date: '',
+      actual_start_date: '',
       actual_date: '',
     };
     const overlayHtml = renderToStaticMarkup(
@@ -3193,9 +3196,9 @@ describe('已完成左标签与绿标规则（A1/A3）', () => {
       />,
     );
 
-  it('已完成节点仅 plan_date 在可视范围：绿色菱形标＋100%，不显示左标签', () => {
+  it('已完成节点无实际字段仅 plan_date 在可视范围：绿色菱形标＋100%，不显示左标签', () => {
     const html = render([
-      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-12-05', actual: '2026-12-05' }),
+      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-12-05' }),
     ]);
     expect(html).toMatch(/class="gt-mark gt-jump gt-nbar is-done"/);
     expect(html).toContain('class="gt-dia"');
@@ -3203,21 +3206,24 @@ describe('已完成左标签与绿标规则（A1/A3）', () => {
     expect(html).not.toContain('gt-doneout');
   });
 
-  it('已完成节点 plan_date 不在可视范围：显示左标签「已完成」，不画条/标', () => {
+  it('已完成节点无实际字段仅 plan_date 不在可视范围：显示左标签「已完成」，不画条/标', () => {
     const html = render([
-      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-10-05', actual: '2026-10-05' }),
+      makeNode({ seq: 1, status: '已完成', nodeProgress: 100, pstart: '', plan: '2026-10-05' }),
     ]);
     expect(html).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
     expect(html).not.toContain('gt-nbar');
     expect(html).not.toContain('gt-mark');
   });
 
-  it('已完成节点仅 actual（含实际完成日在可视范围）/无任何日期：显示左标签「已完成」', () => {
+  it('已完成节点仅 actual：视图内画单日完成标记＋100%，视图外/无任何日期显示左标签「已完成」', () => {
     const actualOnly = render([
       makeNode({ seq: 4, status: '已完成', nodeProgress: 100, pstart: '', plan: '', actual: '2026-12-10' }),
     ]);
-    expect(actualOnly).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+    expect(actualOnly).toContain('class="gt-actmark gt-jump"');
+    expect(actualOnly).toContain('data-actday="2026-12-10"');
+    expect(actualOnly).toContain('<span class="gt-nlabel gt-done-lab">100%</span>');
     expect(actualOnly).not.toContain('gt-nbar');
+    expect(actualOnly).not.toContain('gt-doneout');
     const none = render([makeNode({ seq: 4, status: '已完成', nodeProgress: 100 })]);
     expect(none).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
     const outActual = render([
@@ -3226,14 +3232,80 @@ describe('已完成左标签与绿标规则（A1/A3）', () => {
     expect(outActual).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
   });
 
-  it('已完成节点起止日期在可视范围：绿色进度条 100%＋100%标签，不显示左标签', () => {
+  it('已完成节点起止日期在可视范围：计划条＋单日标记＋100%标签，不显示左标签', () => {
     const html = render([
       makeNode({ seq: 2, status: '已完成', nodeProgress: 100, pstart: '2026-12-01', plan: '2026-12-20', actual: '2026-12-20' }),
     ]);
-    expect(html).toContain('gt-nbar is-done');
-    expect(html).toContain('class="gt-fill" style="width:100%"');
-    expect(html).toMatch(/<span class="gt-nlabel[^"]*">100%<\/span>/);
+    expect(html).toContain('class="gt-bar gt-jump gt-planbar"');
+    expect(html).toContain('class="gt-actmark gt-jump"');
+    expect(html).toMatch(/<span class="gt-nlabel gt-done-lab">100%<\/span>/);
+    expect(html).not.toContain('gt-nbar');
     expect(html).not.toContain('gt-doneout');
+  });
+
+  it('已完成节点有实际起止日：实际条＋计划条＋100%标签，不显示左标签', () => {
+    const html = render([
+      makeNode({
+        seq: 2,
+        status: '已完成',
+        nodeProgress: 100,
+        pstart: '2026-12-01',
+        plan: '2026-12-20',
+        actualStart: '2026-12-03',
+        actual: '2026-12-18',
+      }),
+    ]);
+    expect(html).toContain('class="gt-bar gt-jump gt-planbar"');
+    expect(html).toContain('class="gt-bar gt-jump gt-actbar"');
+    expect(html).toContain('data-act="1"');
+    expect(html).toContain('aria-label="实际条 2026-12-03 至 2026-12-18"');
+    expect(html).toContain('<span class="gt-nlabel gt-done-lab">100%</span>');
+    expect(html).not.toContain('gt-nbar');
+    expect(html).not.toContain('gt-doneout');
+  });
+
+  it('已完成节点只有计划条：is-solo 居中＋100%标签', () => {
+    const html = render([
+      makeNode({ seq: 2, status: '已完成', nodeProgress: 100, pstart: '2026-12-01', plan: '2026-12-20' }),
+    ]);
+    expect(html).toContain('gt-planbar is-solo');
+    expect(html).not.toContain('gt-actbar');
+    expect(html).not.toContain('gt-actmark');
+    expect(html).toContain('<span class="gt-nlabel gt-done-lab">100%</span>');
+  });
+
+  it('已完成节点仅实际开始日无实际完成日：不画实际条，有计划条画计划条，否则左缘标签', () => {
+    const withPlan = render([
+      makeNode({
+        seq: 2,
+        status: '已完成',
+        nodeProgress: 100,
+        pstart: '2026-12-01',
+        plan: '2026-12-20',
+        actualStart: '2026-12-03',
+      }),
+    ]);
+    expect(withPlan).toContain('gt-planbar is-solo');
+    expect(withPlan).not.toContain('gt-actbar');
+    expect(withPlan).not.toContain('gt-actmark');
+    const noPlan = render([
+      makeNode({ seq: 2, status: '已完成', nodeProgress: 100, actualStart: '2026-12-03' }),
+    ]);
+    expect(noPlan).toContain('<span class="gt-doneout" data-code="P-001">已完成</span>');
+    expect(noPlan).not.toContain('gt-actbar');
+  });
+
+  it('已完成节点实际条＋单日标记都在视图右缘时 100% 标签翻到左侧', () => {
+    const html = render([
+      makeNode({
+        seq: 2,
+        status: '已完成',
+        nodeProgress: 100,
+        actualStart: '2026-12-28',
+        actual: '2026-12-30',
+      }),
+    ]);
+    expect(html).toContain('<span class="gt-nlabel gt-done-lab is-left">100%</span>');
   });
 
   it('未完成节点无日期/仅 actual：不显示左标签', () => {

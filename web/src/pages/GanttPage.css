@@ -174,6 +174,18 @@
 .gt-lg-d.is-run{width:14px;height:8px;border-radius:999px;background:#2a6f97}
 .gt-lg-d.is-done{width:14px;height:8px;border-radius:999px;background:#237804}
 .gt-lg-d.is-idle{width:14px;height:8px;border-radius:999px;background:#f2f4f7;border:1px solid #86909c}
+.gt-bar.gt-planbar{top:7px;margin-top:0;height:6px;background:#e7f2df;border:1px solid #237804;border-radius:999px;box-shadow:0 1px 1px rgba(31,35,41,.06);padding:0}
+.gt-bar.gt-planbar:hover{box-shadow:0 1px 2px rgba(31,35,41,.14)}
+.gt-bar.gt-planbar.is-solo{top:50%;margin-top:-3px}
+.gt-bar.gt-actbar{top:50%;margin-top:-5px;height:10px;background:#237804;border:0;border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 1px 1px rgba(31,35,41,.10);padding:0}
+.gt-actmark{position:absolute;top:50%;margin-top:-8px;width:16px;height:16px;border:0;background:transparent;padding:2px;cursor:pointer;display:block}
+.gt-actmark i{display:block;width:12px;height:12px;border-radius:3px;background:#237804;box-shadow:0 1px 1px rgba(31,35,41,.12)}
+.gt-done-lab{color:#237804}
+.gt-lg-d.is-act{width:16px;height:6px;border-radius:999px;background:#237804}
+.gt-lg-d.is-plan{width:16px;height:6px;border-radius:999px;background:#e7f2df;border:1px solid #237804}
+.gt-lg-d.is-actmark{width:12px;height:12px;border-radius:3px;background:#237804}
+.gt-lg-d.is-doneout{width:34px;height:14px;border-radius:999px;background:#237804;color:#fff;font-size:9px;font-weight:700;font-style:normal;line-height:14px;text-align:center;letter-spacing:.1px}
+@media (max-width:880px){.gt-legend{flex-wrap:wrap;white-space:normal}}
 .gt-panel-hint{margin-top:12px;font-size:12px;color:var(--ink3);line-height:1.6}
 .gt-qp-title{font-size:14px;font-weight:650;line-height:1.4}
 .gt-qp-sub{margin-top:2px;font-size:12px;color:var(--ink3);word-break:break-word}
@@ -186,7 +198,7 @@
 .gt-panel-open:hover{background:#dceaf2}
 .gt-prow.is-sel .gt-l,.gt-nrow.is-sel .gt-l{background:var(--brand-soft)}
 .gt-prow.is-sel .gt-r,.gt-nrow.is-sel .gt-r{background:rgba(234,242,247,.7)}
-.gt-bar.is-sel,.gt-mark.is-sel{outline:2px solid var(--brand);outline-offset:1px}
+.gt-bar.is-sel,.gt-mark.is-sel,.gt-actmark.is-sel{outline:2px solid var(--brand);outline-offset:1px}
 .gt-mark.is-sel{border-radius:999px}
 .gt-rh-month.is-focus,.gt-rh-mo.is-focus,.gt-rh-mo2.is-focus{background:var(--brand-soft);color:var(--brand)}
 .gt-rh-day.is-focus{background:var(--brand-soft)}

@@ -3,18 +3,25 @@ import type { Account, NodePatch, NodeStatus, ProjectNode } from '../api/types';
 import { readableValidationMessages } from './formValidation';
 import { clearOwner, selectOwnerOption, type OwnerOption } from './OwnerPicker';
 
-export type NodeDateField = 'planStart' | 'planEnd' | 'actualEnd';
-export type NodeDateApiField = 'plan_start_date' | 'plan_date' | 'actual_date';
-export const NODE_DATE_FIELDS: NodeDateField[] = ['planStart', 'planEnd', 'actualEnd'];
+export type NodeDateField = 'planStart' | 'planEnd' | 'actualStart' | 'actualEnd';
+export type NodeDateApiField = 'plan_start_date' | 'plan_date' | 'actual_start_date' | 'actual_date';
+export const NODE_DATE_FIELDS: NodeDateField[] = [
+  'planStart',
+  'planEnd',
+  'actualStart',
+  'actualEnd',
+];
 export const NODE_DATE_API: Record<NodeDateField, NodeDateApiField> = {
   planStart: 'plan_start_date',
   planEnd: 'plan_date',
+  actualStart: 'actual_start_date',
   actualEnd: 'actual_date',
 };
 
 export type NodeDates = {
   planStart?: string | null;
   planEnd?: string | null;
+  actualStart?: string | null;
   actualEnd?: string | null;
 };
 
@@ -26,6 +33,7 @@ export function nodeDatePairErrorFor(
   if (!value) return '';
   const start = dates.planStart ?? '';
   const end = dates.planEnd ?? '';
+  const actualStart = dates.actualStart ?? '';
   const actual = dates.actualEnd ?? '';
   if (field === 'planEnd' && start && value < start) {
     return `计划完成日不能早于计划开始日：请改到 ${start} 或之后（当前输入 ${value}）`;
@@ -39,17 +47,24 @@ export function nodeDatePairErrorFor(
   if (field === 'actualEnd' && start && value < start) {
     return `实际完成日不能早于计划开始日：请改到 ${start} 或之后（当前输入 ${value}）`;
   }
+  if (field === 'actualEnd' && actualStart && value < actualStart) {
+    return `实际完成日不能早于实际开始日：请改到 ${actualStart} 或之后（当前输入 ${value}）`;
+  }
+  if (field === 'actualStart' && actual && value > actual) {
+    return `实际开始日不能晚于实际完成日：请改到 ${actual} 或之前（当前输入 ${value}）`;
+  }
   return '';
 }
 
 export function nodeDatePairError(
-  node: Pick<ProjectNode, 'plan_start_date' | 'plan_date' | 'actual_date'>,
+  node: Pick<ProjectNode, 'plan_start_date' | 'plan_date' | 'actual_start_date' | 'actual_date'>,
   field: NodeDateField,
   value: string,
 ): string {
   return nodeDatePairErrorFor(field, value, {
     planStart: node.plan_start_date,
     planEnd: node.plan_date,
+    actualStart: node.actual_start_date,
     actualEnd: node.actual_date,
   });
 }
@@ -57,21 +72,26 @@ export function nodeDatePairError(
 export function nodeFormDatePairErrors(dates: {
   plan_start_date: string;
   plan_date: string;
+  actual_start_date: string;
   actual_date: string;
 }): Partial<Record<NodeDateApiField, string>> {
   const errors: Partial<Record<NodeDateApiField, string>> = {};
   const start = dates.plan_start_date.trim();
   const end = dates.plan_date.trim();
+  const actualStart = dates.actual_start_date.trim();
   const actual = dates.actual_date.trim();
   const range = {
     planStart: start,
     planEnd: end,
+    actualStart,
     actualEnd: actual,
   };
   const startErr = nodeDatePairErrorFor('planStart', start, range);
   if (startErr) errors.plan_start_date = startErr;
   const planErr = nodeDatePairErrorFor('planEnd', end, range);
   if (planErr) errors.plan_date = planErr;
+  const actualStartErr = nodeDatePairErrorFor('actualStart', actualStart, range);
+  if (actualStartErr) errors.actual_start_date = actualStartErr;
   const actualErr = nodeDatePairErrorFor('actualEnd', actual, range);
   if (actualErr) errors.actual_date = actualErr;
   return errors;

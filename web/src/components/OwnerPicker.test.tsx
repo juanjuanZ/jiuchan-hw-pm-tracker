@@ -15,7 +15,7 @@ import OwnerPicker, {
 } from './OwnerPicker';
 import Select, { type SelectOption } from './Select';
 import OwnerCombo from './OwnerCombo';
-import { collectElements, createHookHarness } from '../test-utils/hookHarness';
+import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 
 function account(overrides: Partial<Account> = {}): Account {
   return {
@@ -310,6 +310,55 @@ describe('OwnerPicker markup', () => {
       value: { owner: '外部人员', owner_role: '产品经理', owner_account_id: null },
     });
     expect(out.match(/disabled=""/g)?.length).toBe(3);
+  });
+});
+
+describe('OwnerCombo Escape handling', () => {
+  const props = {
+    mode: 'draft' as const,
+    inputId: 'oc-esc',
+    ariaLabel: '负责人',
+    accounts: [account()],
+    selected: { name: '' },
+    onPick: vi.fn(),
+    onClear: vi.fn(),
+  };
+  const inputOf = (h: { tree: () => TestElement }) =>
+    collectElements(h.tree()).find((el) => el.props.id === 'oc-esc');
+
+  it('closes the open list and swallows Esc', () => {
+    const onCancel = vi.fn();
+    const h = createHookHarness(OwnerCombo, { ...props, onCancel });
+    (inputOf(h)?.props.onClick as () => void)();
+    h.render();
+    expect(inputOf(h)?.props['aria-expanded']).toBe(true);
+    const ev = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    (inputOf(h)?.props.onKeyDown as (e: unknown) => void)(ev);
+    h.render();
+    expect(ev.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ev.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(inputOf(h)?.props['aria-expanded']).toBe(false);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('lets Esc bubble when closed in a dialog and still cancels inline', () => {
+    const closed = createHookHarness(OwnerCombo, props);
+    expect(inputOf(closed)?.props['aria-expanded']).toBe(false);
+    const closedEv = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    (inputOf(closed)?.props.onKeyDown as (e: unknown) => void)(closedEv);
+    expect(closedEv.preventDefault).not.toHaveBeenCalled();
+    expect(closedEv.stopPropagation).not.toHaveBeenCalled();
+
+    const onCancel = vi.fn();
+    const inline = createHookHarness(OwnerCombo, { ...props, mode: 'inline', onCancel });
+    expect(inputOf(inline)?.props['aria-expanded']).toBe(true);
+    const inlineEv = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    (inputOf(inline)?.props.onKeyDown as (e: unknown) => void)(inlineEv);
+    inline.render();
+    expect(inlineEv.preventDefault).toHaveBeenCalledTimes(1);
+    expect(inlineEv.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(inputOf(inline)?.props['aria-expanded']).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
 

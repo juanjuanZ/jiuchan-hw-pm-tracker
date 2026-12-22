@@ -135,6 +135,7 @@ def seed_project(settings):
                     status=spec.get("status", node_status),
                     plan_start_date=spec.get("plan_start_date"),
                     plan_date=spec.get("plan_date"),
+                    actual_start_date=spec.get("actual_start_date"),
                     actual_date=spec.get("actual_date"),
                     node_progress=spec.get("node_progress"),
                 )

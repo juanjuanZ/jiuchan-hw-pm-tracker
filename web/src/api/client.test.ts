@@ -84,6 +84,7 @@ const detail: ProjectDetail = {
       status: '已完成',
       plan_start_date: '2026-11-20',
       plan_date: '2026-12-01',
+      actual_start_date: null,
       actual_date: '2026-11-30',
       node_progress: null,
     },
@@ -494,6 +495,7 @@ describe('patchNode', () => {
       status: '未开始',
       plan_start_date: '2026-12-10',
       plan_date: null,
+      actual_start_date: null,
       actual_date: null,
       node_progress: null,
     };

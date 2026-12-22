@@ -1005,6 +1005,7 @@ describe('S7 export generation', () => {
       '负责人·岗位',
       '状态',
       '计划完成日',
+      '实际开始日期',
       '逾期天数',
     ]);
     expect(overdueData.rows).toHaveLength(3);
@@ -1014,9 +1015,12 @@ describe('S7 export generation', () => {
       '李工 · 硬件开发工程师',
       '未开始',
       '2026-12-01',
+      '',
       17,
     ]);
-    expect(dueSoonTable(computeDueSoonNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)).rows).toHaveLength(2);
+    const dueSoonData = dueSoonTable(computeDueSoonNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY));
+    expect(dueSoonData.headers).toEqual(['项目', '节点', '负责人·岗位', '状态', '计划完成日', '实际开始日期']);
+    expect(dueSoonData.rows).toHaveLength(2);
     expect(laggingTable(computeLaggingProjects(data, DEFAULT_STATS_FILTERS, FIXED_TODAY)).rows).toHaveLength(2);
     const trend = computeTrend(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
     const trendData = trendTable(trend);

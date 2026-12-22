@@ -310,6 +310,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
             "status",
             "plan_start_date",
             "plan_date",
+            "actual_start_date",
             "actual_date",
             "node_progress",
         }
@@ -332,6 +333,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "status": "进行中",
         "plan_start_date": None,
         "plan_date": "2026-12-20",
+        "actual_start_date": None,
         "actual_date": None,
         "node_progress": None,
     }
@@ -688,6 +690,7 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "status": "进行中",
         "plan_start_date": None,
         "plan_date": "2026-12-20",
+        "actual_start_date": None,
         "actual_date": None,
         "node_progress": None,
     }

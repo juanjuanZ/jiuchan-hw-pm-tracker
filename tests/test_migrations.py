@@ -203,6 +203,49 @@ def test_node_progress_migration_upgrade_and_downgrade(tmp_path):
     assert "node_progress" in _columns(db_path, "project_nodes")
 
 
+def test_node_actual_start_migration_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "node_actual_start.db"
+    assert _run_alembic(db_path, "upgrade", "0011_role_template_v15").returncode == 0
+    assert "actual_start_date" not in _columns(db_path, "project_nodes")
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, "
+            "status, created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', "
+            "'张三', '产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status, actual_date) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', "
+            "'张三', '已完成', '2026-12-19')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "0012_node_actual_start")
+    assert up.returncode == 0, up.stderr
+    assert "actual_start_date" in _columns(db_path, "project_nodes")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT status, actual_date, actual_start_date FROM project_nodes WHERE id = 1"
+        ).fetchone() == ("已完成", "2026-12-19", None)
+    finally:
+        conn.close()
+
+    down = _run_alembic(db_path, "downgrade", "0011_role_template_v15")
+    assert down.returncode == 0, down.stderr
+    assert "actual_start_date" not in _columns(db_path, "project_nodes")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT status, actual_date FROM project_nodes WHERE id = 1"
+        ).fetchone() == ("已完成", "2026-12-19")
+    finally:
+        conn.close()
+
+
 def test_migrations_preserve_auth_sessions(tmp_path):
     db_path = tmp_path / "sessions.db"
     assert _run_alembic(db_path, "upgrade", "0001_initial").returncode == 0
@@ -593,7 +636,14 @@ def test_reminders_migration_up_down_up_preserves_existing_data(tmp_path):
 
     def old_tables_unchanged():
         after = _old_tables_snapshot(db_path)
-        return {table: after.get(table) for table in before} == before
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
 
     up = _run_alembic(db_path, "upgrade", "head")
     assert up.returncode == 0, up.stderr
@@ -672,7 +722,14 @@ def test_workbench_migration_up_down_up_preserves_existing_data(tmp_path):
 
     def old_tables_unchanged():
         after = _old_tables_snapshot(db_path)
-        return {table: after.get(table) for table in before} == before
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
 
     new_tables = {"personal_todos", "project_follows"}
     trigger = "trg_personal_todos_clear_project"

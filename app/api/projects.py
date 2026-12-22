@@ -177,6 +177,7 @@ class NodePatch(BaseModel):
     node_progress: int | None = None
     plan_start_date: date | None = None
     plan_date: date | None = None
+    actual_start_date: date | None = None
     actual_date: date | None = None
     owner_account_id: int | None = None
 
@@ -219,7 +220,7 @@ class NodePatch(BaseModel):
         if not self.model_fields_set:
             raise ValueError(
                 "至少提供一个可修改字段：owner_name、owner_role、owner_account_id、"
-                "status、node_progress、plan_start_date、plan_date、actual_date"
+                "status、node_progress、plan_start_date、plan_date、actual_start_date、actual_date"
             )
         return self
 

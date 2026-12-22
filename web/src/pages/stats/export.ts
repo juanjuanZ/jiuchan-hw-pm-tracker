@@ -107,13 +107,14 @@ function projectCell(n: Pick<NodeDetail, 'projectNo' | 'projectName'>): string {
 
 export function overdueTable(items: NodeDetail[]): TableData {
   return {
-    headers: ['项目', '节点', '负责人·岗位', '状态', '计划完成日', '逾期天数'],
+    headers: ['项目', '节点', '负责人·岗位', '状态', '计划完成日', '实际开始日期', '逾期天数'],
     rows: items.map((n) => [
       projectCell(n),
       nodeCell(n),
       n.owner,
       n.status,
       n.planDate || '—',
+      n.actualStartDate,
       n.overdueDays,
     ]),
   };
@@ -121,13 +122,14 @@ export function overdueTable(items: NodeDetail[]): TableData {
 
 export function dueSoonTable(items: NodeDetail[]): TableData {
   return {
-    headers: ['项目', '节点', '负责人·岗位', '状态', '计划完成日'],
+    headers: ['项目', '节点', '负责人·岗位', '状态', '计划完成日', '实际开始日期'],
     rows: items.map((n) => [
       projectCell(n),
       nodeCell(n),
       n.owner,
       n.status,
       n.planDate || '—',
+      n.actualStartDate,
     ]),
   };
 }

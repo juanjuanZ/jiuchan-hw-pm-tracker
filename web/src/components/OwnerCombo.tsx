@@ -185,6 +185,8 @@ export default function OwnerCombo({
       return;
     }
     if (event.key === 'Escape') {
+      // List closed in a dialog: let Esc bubble so the dialog can close.
+      if (!open && mode !== 'inline') return;
       event.preventDefault();
       event.stopPropagation();
       close();
