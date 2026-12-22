@@ -667,7 +667,7 @@ describe('Heatmap day view', () => {
     expect(html).toContain('计划完成 2026-12-10');
     expect(html).toContain('实际完成 2026-12-14');
     expect(html).toContain('class="nbadge nd-done"');
-    expect(html).toContain('已延期（冰冻，历史保留）');
+    expect(html).toContain('已延期（冰冻，历史保留）· 2 条逾期记录');
 
     const noSnap = renderToStaticMarkup(
       createElement(
@@ -678,8 +678,17 @@ describe('Heatmap day view', () => {
         }),
       ),
     );
-    expect(noSnap).toContain('该日无快照（历史逾期自 v0.13.0 起完整记录）');
-    expect(noSnap).not.toMatch(/<button[^>]+data-kind="hist"/);
+    expect(noSnap).not.toContain('该日无快照');
+    expect(noSnap).toContain('已延期（冰冻，历史保留）· 1 条逾期记录');
+    expect(noSnap).toMatch(/<button[^>]+data-kind="hist"/);
+    expect(noSnap).toContain('项目甲');
+    expect(noSnap).toContain('TR-270101');
+    expect(noSnap).toContain('#3');
+    expect(noSnap).toContain('计划完成 2026-12-15');
+    expect(noSnap).toContain('逾期 3 天');
+    expect(noSnap).toContain('负责人 李四');
+    expect(noSnap).toContain('当日无到期节点；以下为该日历史逾期记录（快照）。以下为当时记录，节点后续可能已改期/完成');
+    expect(noSnap).toContain('· 1 条逾期记录');
     expect(noSnap).toContain('按当时记录，不随今天状态变');
 
     const noBack = renderToStaticMarkup(
@@ -689,6 +698,122 @@ describe('Heatmap day view', () => {
       ),
     );
     expect(noBack).not.toContain('曾逾期完成');
+  });
+
+  it('keeps clean past days unfrozen and lists due plus history together', () => {
+    const clean = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          selectedDay: '2026-12-18',
+          day: dayData({
+            date: '2026-12-18',
+            mode: 'history',
+            snapshot_state: 'ok',
+            due_count: 0,
+          }),
+        }),
+      ),
+    );
+    expect(clean).not.toContain('已延期（冰冻，历史保留）');
+    expect(clean).not.toMatch(/<button[^>]+data-kind="hist"/);
+    expect(clean).not.toContain('以下为当时记录，节点后续可能已改期/完成');
+    expect(clean).not.toContain('该日无快照');
+
+    const cleanNoSnap = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          selectedDay: '2026-12-18',
+          day: dayData({
+            date: '2026-12-18',
+            mode: 'history',
+            snapshot_state: 'no_snapshot',
+            due_count: 0,
+          }),
+        }),
+      ),
+    );
+    expect(cleanNoSnap).not.toContain('已延期（冰冻，历史保留）');
+    expect(cleanNoSnap).not.toMatch(/<button[^>]+data-kind="hist"/);
+    expect(cleanNoSnap).toContain('该日无快照（历史逾期自 v0.13.0 起完整记录）');
+
+    const both = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          selectedDay: '2026-12-15',
+          day: dayData({
+            date: '2026-12-15',
+            mode: 'history',
+            snapshot_state: 'ok',
+            due_count: 1,
+            due_items: [dueItem],
+            overdue_items: [overdueItem],
+          }),
+        }),
+      ),
+    );
+    expect(both).toMatch(/<button[^>]+data-kind="due"/);
+    expect(both).toMatch(/<button[^>]+data-kind="hist"/);
+    expect(both).toContain('以下为该日历史逾期记录（快照）');
+    expect(both).not.toContain('当日无到期节点；');
+  });
+
+  it('adds historical counts to aria labels and titles across all four views', () => {
+    const historyDay = dayData({
+      date: '2026-12-15',
+      mode: 'history',
+      snapshot_state: 'no_snapshot',
+      overdue_items: [overdueItem, { ...overdueItem, project_id: 13, node_no: 4 }],
+      backfilled_items: [backItem],
+    });
+    const calendarLabel =
+      '2026-12-15，无到期节点，已延期（冰冻，历史保留）· 3 条逾期记录，工作量 浅灰（无到期）';
+    for (const view of ['year', 'quarter', 'month'] as const) {
+      const html = renderToStaticMarkup(
+        createElement(
+          HeatmapView,
+          props({
+            view,
+            anchor: '2026-12-15',
+            selectedDay: '2026-12-15',
+            day: historyDay,
+          }),
+        ),
+      );
+      expect(html).toContain(`aria-label="${calendarLabel}"`);
+      expect(html).toContain(`title="${calendarLabel}"`);
+    }
+    const dayHtml = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          selectedDay: '2026-12-15',
+          day: historyDay,
+        }),
+      ),
+    );
+    const dayLabel =
+      '当天方块 64px：2026-12-15 Tue，已延期（冰冻，历史保留）· 3 条逾期记录，工作量 浅灰（无到期）';
+    expect(dayHtml).toContain(`aria-label="${dayLabel}"`);
+    expect(dayHtml).toContain(`title="${dayLabel}"`);
+    const overviewOnly = renderToStaticMarkup(
+      createElement(
+        HeatmapView,
+        props({
+          view: 'month',
+          anchor: '2026-12-15',
+          overdueHistory: { '2026-12-10': { snapshot: true, backfilled: false } },
+        }),
+      ),
+    );
+    const fallback =
+      '2026-12-10，无到期节点，已延期（冰冻，历史保留）· 1 条逾期记录，工作量 浅灰（无到期）';
+    expect(overviewOnly).toContain(`aria-label="${fallback}"`);
+    expect(overviewOnly).toContain(`title="${fallback}"`);
   });
 
   it('renders the full live overdue list for today with nullable fields dashed', () => {

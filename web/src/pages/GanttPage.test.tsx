@@ -32,7 +32,11 @@ import {
   ganttEarliestBarLeft,
   ganttFocusBand,
   ganttFocusHit,
+  GANTT_HEAD_PAN_THRESHOLD,
+  ganttHeadPanMove,
+  ganttHeadPanStart,
   ganttJump,
+  ganttProjectAnchor,
   ganttScrollLeft,
   ganttTodayScrollLeft,
   ganttViewForWidth,
@@ -3356,5 +3360,210 @@ describe('切月滚动重置与左表三日期列/收起保留进度%（A4/B/C�
     expect(html).not.toContain('gt-c-pe');
     expect(html).not.toContain('gt-c-ae');
     expect(html).not.toContain('gt-c-st');
+  });
+});
+
+describe('甘特选中项目定位到最早日期前 1 个月 1 日', () => {
+  afterEach(clearGanttUi);
+
+  it('ganttProjectAnchor 取项目级与全部节点日期最早值并回退一个月到 1 日', () => {
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '2026-10-05', planEnd: '2026-11-01', nodes: [] }),
+      ),
+    ).toBe('2026-09-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '', planEnd: '2026-07-09', nodes: [] }),
+      ),
+    ).toBe('2026-06-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ pstart: '2026-10-12' })] }),
+      ),
+    ).toBe('2026-09-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ plan: '2026-10-12' })] }),
+      ),
+    ).toBe('2026-09-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ actual: '2026-10-12' })] }),
+      ),
+    ).toBe('2026-09-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({
+          planStart: '2026-11-20',
+          planEnd: '2026-12-01',
+          nodes: [
+            makeNode({ seq: 1, pstart: '2026-12-03' }),
+            makeNode({ seq: 2, plan: '2026-10-31' }),
+            makeNode({ seq: 3, status: '已完成', actual: '2026-11-15' }),
+          ],
+        }),
+      ),
+    ).toBe('2026-09-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({
+          planStart: '2026-12-01',
+          planEnd: '2026-12-20',
+          nodes: [{ ...makeNode({ seq: 1 }), status: '已完成', pstart: '2026-10-02' }],
+        }),
+      ),
+    ).toBe('2026-09-01');
+  });
+
+  it('ganttProjectAnchor 跨年回退到上一年 12 月，非法与空日期忽略，全部无效返回 null', () => {
+    expect(
+      ganttProjectAnchor(makeProject({ planStart: '2026-01-15', planEnd: '', nodes: [] })),
+    ).toBe('2025-12-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({ planStart: '', planEnd: '', nodes: [makeNode({ pstart: '2025-12-31' })] }),
+      ),
+    ).toBe('2025-11-01');
+    expect(
+      ganttProjectAnchor(
+        makeProject({
+          planStart: '2026-02-30',
+          planEnd: '',
+          nodes: [
+            makeNode({ seq: 1, pstart: 'not-a-date', plan: '2026-13-01', actual: '2026-10-1' }),
+          ],
+        }),
+      ),
+    ).toBeNull();
+    expect(ganttProjectAnchor(makeProject({ planStart: '', planEnd: '', nodes: [] }))).toBeNull();
+  });
+
+  it('reducer：选中项目写入锚点；取消选中/无日期/选节点/恢复快照不改锚点', () => {
+    let st = initGanttUi('2026-12-18', true);
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-09-01' });
+    expect(st.selection).toEqual({ kind: 'project', id: 1 });
+    expect(st.anchor).toBe('2026-09-01');
+
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1, anchor: '2026-09-01' });
+    expect(st.selection).toBeNull();
+    expect(st.anchor).toBe('2026-09-01');
+
+    st = ganttUiReducer(st, { type: 'selectProject', id: 2, anchor: null });
+    expect(st.selection).toEqual({ kind: 'project', id: 2 });
+    expect(st.anchor).toBe('2026-09-01');
+
+    st = ganttUiReducer(st, { type: 'selectProject', id: 3, anchor: '2026-08-01' });
+    expect(st.selection).toEqual({ kind: 'project', id: 3 });
+    expect(st.anchor).toBe('2026-08-01');
+
+    st = ganttUiReducer(st, { type: 'selectNode', projectId: 3, seq: 1 });
+    expect(st.selection).toEqual({ kind: 'node', projectId: 3, seq: 1 });
+    expect(st.anchor).toBe('2026-08-01');
+
+    const restored = initialGanttUi('2026-12-18', {
+      ...st,
+      anchor: '2026-12-01',
+      selection: { kind: 'project', id: 1 },
+    });
+    expect(restored.anchor).toBe('2026-12-01');
+    expect(restored.selection).toEqual({ kind: 'project', id: 1 });
+  });
+
+  it('月/季尺度下视图起点为新锚点，滚动归零；恢复已存选中不重定位', () => {
+    for (const scale of ['month', 'quarter'] as const) {
+      const state = ganttUiReducer(
+        { ...initGanttUi('2026-12-18', true), scale },
+        { type: 'selectProject', id: 1, anchor: '2026-09-01' },
+      );
+      const V = gtView(state.scale, state.anchor!, '2026-10-20');
+      expect(V.first).toBe('2026-09-01');
+      expect(V.start).toBe('2026-09-01');
+      expect(ganttScrollLeft(null, V, 4000, 800)).toBe(0);
+    }
+
+    saveGanttUi({
+      ...initGanttUi('2026-12-18', true),
+      anchor: '2026-12-01',
+      selection: { kind: 'project', id: 1 },
+    });
+    const html = renderToStaticMarkup(
+      <GanttBoard
+        projects={[
+          makeProject({ id: 1, planStart: '2026-10-05', planEnd: '2026-11-20', nodes: [] }),
+        ]}
+        today="2026-12-18"
+        onOpenProject={() => undefined}
+      />,
+    );
+    expect(html).toContain('2026 年 12 月');
+    expect(html).toContain('aria-selected="true"');
+  });
+});
+
+describe('甘特表头按住拖拽横向平移', () => {
+  afterEach(clearGanttUi);
+
+  it('阈值 4px 内不进入拖拽态，不更新滚动也不拦截点击', () => {
+    const pan = ganttHeadPanStart(300, 500);
+    for (const clientX of [300, 296, 304, 300 - GANTT_HEAD_PAN_THRESHOLD, 300 + GANTT_HEAD_PAN_THRESHOLD]) {
+      const r = ganttHeadPanMove(pan, clientX, 3000, 800);
+      expect(r.scrollLeft).toBeNull();
+      expect(r.pan.active).toBe(false);
+    }
+  });
+
+  it('超过阈值进入拖拽态，scrollLeft 跟手并钳制在可滚动范围内', () => {
+    const pan = ganttHeadPanStart(300, 500);
+    const right = ganttHeadPanMove(pan, 290, 3000, 800);
+    expect(right.pan.active).toBe(true);
+    expect(right.scrollLeft).toBe(510);
+    const left = ganttHeadPanMove(pan, 400, 3000, 800);
+    expect(left.pan.active).toBe(true);
+    expect(left.scrollLeft).toBe(400);
+    expect(ganttHeadPanMove(pan, -5000, 3000, 800).scrollLeft).toBe(2200);
+    expect(ganttHeadPanMove(pan, 5000, 3000, 800).scrollLeft).toBe(0);
+    expect(ganttHeadPanMove(pan, 100, 800, 800).scrollLeft).toBe(0);
+    expect(ganttHeadPanMove(pan, -100, 700, 800).scrollLeft).toBe(0);
+  });
+
+  it('进入拖拽后回到阈值内仍连续跟手', () => {
+    const start = ganttHeadPanStart(300, 500);
+    const first = ganttHeadPanMove(start, 320, 3000, 800);
+    expect(first.pan.active).toBe(true);
+    const back = ganttHeadPanMove(first.pan, 302, 3000, 800);
+    expect(back.pan.active).toBe(true);
+    expect(back.scrollLeft).toBe(498);
+  });
+
+  it('表头与条区共用 #gt-scroll，拖拽不改变锚点与选中', () => {
+    saveGanttUi({
+      ...initGanttUi('2026-12-18', true),
+      anchor: '2026-09-01',
+      selection: { kind: 'project', id: 1 },
+    });
+    const html = renderToStaticMarkup(
+      <GanttBoard
+        projects={[
+          makeProject({ id: 1, planStart: '2026-10-05', planEnd: '2026-11-20', nodes: [] }),
+        ]}
+        today="2026-12-18"
+        onOpenProject={() => undefined}
+      />,
+    );
+    const scrollAt = html.indexOf('id="gt-scroll"');
+    const headAt = html.indexOf('class="gt-head"');
+    const rowsAt = html.indexOf('id="gt-rows"');
+    expect(scrollAt).toBeGreaterThan(-1);
+    expect(headAt).toBeGreaterThan(scrollAt);
+    expect(rowsAt).toBeGreaterThan(headAt);
+    expect(html).toContain('id="gt-rhead"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('2026 年 9 月');
+
+    const pan = ganttHeadPanMove(ganttHeadPanStart(300, 500), 200, 3000, 800);
+    expect(pan.scrollLeft).toBe(600);
+    expect(loadGanttUi()?.anchor).toBe('2026-09-01');
+    expect(loadGanttUi()?.selection).toEqual({ kind: 'project', id: 1 });
   });
 });

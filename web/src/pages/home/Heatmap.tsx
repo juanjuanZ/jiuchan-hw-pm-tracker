@@ -23,9 +23,19 @@ import './Heatmap.css';
 
 export type HeatmapViewKind = 'year' | 'quarter' | 'month';
 
-export type CellState = { c: number; t: 0 | 1 | 2 | 3; i: boolean; s: boolean; d: boolean };
+export type CellState = {
+  c: number;
+  t: 0 | 1 | 2 | 3;
+  i: boolean;
+  s: boolean;
+  d: boolean;
+  histCount?: number;
+};
 
-export type OverdueHistory = Record<string, { snapshot: boolean; backfilled: boolean }>;
+export type OverdueHistory = Record<
+  string,
+  { snapshot: boolean; backfilled: boolean; count?: number }
+>;
 
 export type MonthInfo = { from: string; to: string; firstMon: string; weeks: number };
 
@@ -108,17 +118,27 @@ export function cellState(
   return { c, t, i, s, d };
 }
 
-export function stateText(v: CellState): string {
+export function stateText(v: CellState, historyCount = v.histCount ?? 0): string {
   const arr: string[] = [];
-  if (v.i) arr.push('已延期（冰冻，历史保留）');
+  if (v.i) {
+    arr.push(
+      historyCount > 0
+        ? `已延期（冰冻，历史保留）· ${historyCount} 条逾期记录`
+        : '已延期（冰冻，历史保留）',
+    );
+  }
   if (v.s) arr.push('即将延期（7天内到期）');
   if (v.d) arr.push('今天');
   return arr.join('、');
 }
 
-export function cellLabel(iso: string, v: CellState): string {
+export function cellLabel(
+  iso: string,
+  v: CellState,
+  historyCount = v.histCount ?? 0,
+): string {
   const parts = [iso, v.c ? `${v.c} 个到期节点` : '无到期节点'];
-  const st = stateText(v);
+  const st = stateText(v, historyCount);
   if (st) parts.push(st);
   parts.push(`工作量 ${TIERS[v.t]}（${TIERDESC[v.t]}）`);
   return parts.join('，');
@@ -207,8 +227,12 @@ export function dayTitle(iso: string): string {
   return `日视图 · ${iso} ${WD[dowOf(iso)]}`;
 }
 
-export function bigTileLabel(iso: string, v: CellState): string {
-  const st = stateText(v);
+export function bigTileLabel(
+  iso: string,
+  v: CellState,
+  historyCount = v.histCount ?? 0,
+): string {
+  const st = stateText(v, historyCount);
   return `当天方块 64px：${iso} ${WD[dowOf(iso)]}${st ? `，${st}` : ''}，工作量 ${TIERS[v.t]}（${TIERDESC[v.t]}）`;
 }
 
@@ -288,6 +312,7 @@ function YearCell({
       className={cellClass(v)}
       data-day={iso}
       aria-label={cellLabel(iso, v)}
+      title={cellLabel(iso, v)}
       aria-current={v.d ? 'date' : undefined}
       onClick={() => onSelectDay(iso)}
     >
@@ -315,6 +340,7 @@ function BigCell({
       className={bigCellClass(kind, v)}
       data-day={iso}
       aria-label={cellLabel(iso, v)}
+      title={cellLabel(iso, v)}
       aria-current={v.d ? 'date' : undefined}
       onClick={() => onSelectDay(iso)}
     >
@@ -618,7 +644,10 @@ function DayRow({
         <span className={`nbadge ${badge}`}>{status ?? '—'}</span>
       </span>
       <span className="dr-2">
-        <span className="dr-node">
+        <span
+          className="dr-node"
+          style={{ flex: '1 1 140px', overflow: 'visible', textOverflow: 'clip', whiteSpace: 'normal' }}
+        >
           #{row.node_no} {row.node_name ?? '—'} · {row.phase ?? '—'} · {row.owner_role ?? '—'}
         </span>
         <span className="dr-meta">{meta}</span>
@@ -639,6 +668,7 @@ function DaySections({
   const due = day.due_items.map(dueRow);
   const overdue = day.overdue_items.map(overdueRow);
   const back = day.backfilled_items.map(backfillRow);
+  const hasHistory = overdue.length + back.length > 0;
   const backSection =
     back.length > 0 ? (
       <div className="dsec" data-kind="back" key="back">
@@ -674,13 +704,22 @@ function DaySections({
             <span className="dsec-title">当天逾期节点（历史快照）</span>
             <span className="dsec-note">按当时记录，不随今天状态变</span>
           </div>
-          {day.snapshot_state === 'no_snapshot' ? (
+          {hasHistory ? (
+            <>
+              <div className="dempty">
+                {day.due_count === 0 ? '当日无到期节点；' : ''}
+                {overdue.length > 0
+                  ? '以下为该日历史逾期记录（快照）。'
+                  : '历史逾期记录见下方「曾逾期完成」。'}
+                以下为当时记录，节点后续可能已改期/完成
+              </div>
+              {overdue.map((row, idx) => (
+                <DayRow key={`hist-${idx}`} row={row} kind="hist" onOpenProject={onOpenProject} />
+              ))}
+            </>
+          ) : day.snapshot_state === 'no_snapshot' ? (
             <div className="dempty">该日无快照（历史逾期自 v0.13.0 起完整记录）</div>
-          ) : (
-            overdue.map((row, idx) => (
-              <DayRow key={`hist-${idx}`} row={row} kind="hist" onOpenProject={onOpenProject} />
-            ))
-          )}
+          ) : null}
         </div>
       )}
       {day.mode === 'today' && (
@@ -703,6 +742,7 @@ export type HeatmapViewProps = {
   today: string | null;
   calendar: Record<string, HomeCalendarDay>;
   overdueHistory: OverdueHistory;
+  historyCounts?: Record<string, number>;
   runningProjects: number;
   loading: boolean;
   error: boolean;
@@ -727,6 +767,7 @@ export function HeatmapView({
   today,
   calendar,
   overdueHistory,
+  historyCounts = {},
   runningProjects,
   loading,
   error,
@@ -755,7 +796,27 @@ export function HeatmapView({
       : runningProjects === 0
         ? '在跑 0 个项目'
         : `在跑 ${runningProjects} 个项目 · 节点计划完成日`;
-  const stateFor = (iso: string) => cellState(iso, calendar, overdueHistory, T, empty);
+  const dayHistoryCount = day ? day.overdue_items.length + day.backfilled_items.length : 0;
+  const historyCountFor = (iso: string) => {
+    if (day && iso === selectedDay) return dayHistoryCount;
+    const known = historyCounts[iso];
+    if (known != null) return known;
+    const hist = overdueHistory[iso];
+    if (hist?.count != null) return hist.count;
+    // shortcut: overview lacks per-day history counts; non-loaded days fall back to source flags/calendar until overview returns counts
+    const sourceCount = (hist?.snapshot ? 1 : 0) + (hist?.backfilled ? 1 : 0);
+    return sourceCount > 0 ? sourceCount : (calendar[iso]?.overdue ?? 0);
+  };
+  const stateFor = (iso: string) => {
+    const st = cellState(iso, calendar, overdueHistory, T, empty);
+    if (!empty && day?.mode === 'history' && iso === selectedDay) {
+      return dayHistoryCount > 0
+        ? { ...st, i: true, s: false, histCount: dayHistoryCount }
+        : { ...st, i: false };
+    }
+    const n = historyCountFor(iso);
+    return st.i && n > 0 ? { ...st, histCount: n } : st;
+  };
 
   let grid: ReactNode;
   if (forbidden) {
@@ -905,6 +966,7 @@ export function HeatmapView({
                   className={`dbig ${dayState.i ? `i${dayState.t}` : `t${dayState.t}`}`}
                   role="img"
                   aria-label={bigTileLabel(selectedDay, dayState)}
+                  title={bigTileLabel(selectedDay, dayState)}
                 >
                   <i
                     className="ly tile"
@@ -918,7 +980,11 @@ export function HeatmapView({
                     <b>工作量 {dayState.t} 档</b>
                     {TIERS[dayState.t]} · {TIERDESC[dayState.t]}
                   </span>
-                  {dayState.i && <span className="chip br">已延期（冰冻，历史保留）</span>}
+                  {day?.mode === 'history' && dayHistoryCount > 0 && (
+                    <span className="chip br">
+                      已延期（冰冻，历史保留）· {dayHistoryCount} 条逾期记录
+                    </span>
+                  )}
                   {dayState.s && <span className="chip dg">即将延期（7天内到期）</span>}
                   {dayState.d && <span className="chip br">今天</span>}
                   <span className="chip">
@@ -1010,6 +1076,7 @@ export default function Heatmap({
     INITIAL_HEATMAP_UI,
   );
   const [day, setDay] = useState<HeatmapDay | null>(null);
+  const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const [dayLoading, setDayLoading] = useState(false);
   const [dayError, setDayError] = useState(false);
   const effectiveAnchor = ui.anchor ?? today ?? todayShanghai();
@@ -1030,6 +1097,12 @@ export default function Heatmap({
       .then((data) => {
         if (cancelled) return;
         setDay(data);
+        if (data.mode === 'history') {
+          const count = data.overdue_items.length + data.backfilled_items.length;
+          if (count > 0) {
+            setHistoryCounts((prev) => (prev[data.date] === count ? prev : { ...prev, [data.date]: count }));
+          }
+        }
         setDayLoading(false);
       })
       .catch((err: unknown) => {
@@ -1047,6 +1120,7 @@ export default function Heatmap({
       today={today}
       calendar={calendar}
       overdueHistory={overdueHistory}
+      historyCounts={historyCounts}
       runningProjects={runningProjects}
       loading={loading}
       error={error}

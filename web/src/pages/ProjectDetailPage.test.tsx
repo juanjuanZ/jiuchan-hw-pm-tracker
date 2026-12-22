@@ -476,6 +476,9 @@ describe('stopped project owner role readonly', () => {
     expect(html).toContain('>终止<');
     expect(html).not.toContain('>停止<');
     expect(html).not.toContain('<select');
+    expect(html).toContain('class="fld span-full"');
+    expect(html).not.toContain('span2');
+    expect(html).not.toContain('span3');
 
     const empty = renderToStaticMarkup(
       <ProjectStoppedFields project={projectRow({ status: '停止', owner: '', owner_role: '结构' })} />,
@@ -1581,6 +1584,38 @@ function fieldsHtml(overrides: Partial<Parameters<typeof ProjectFields>[0]> = {}
 }
 
 describe('project detail read-only default and edit permissions', () => {
+  it('renders fields in the shared multi-column grid with full-row long fields and empty dashes', () => {
+    const project = projectRow({ actual_finish_date: null, risk_note: '', next_follow_up: null });
+    const props: Parameters<typeof ProjectFields>[0] = {
+      project,
+      draft: draftFromProject(project),
+      editing: false,
+      editableFields: [],
+      saving: false,
+      onFieldChange: noop,
+      onOwnerChange: noop,
+    };
+    const html = renderToStaticMarkup(
+      <div className="detail-fields-wrap">
+        <ProjectFields {...props} />
+      </div>,
+    );
+    expect(html).not.toContain('form-fields');
+    expect(html).not.toContain('field-pair');
+    expect(html).toContain(
+      '<div class="field span-full"><span class="field-label">项目名称</span><div class="ro" title="假项目">假项目</div></div>',
+    );
+    expect(html).toContain(
+      '<div class="field span-full"><span class="field-label">风险备注</span><div class="ro" title="">—</div></div>',
+    );
+    expect(html).toContain(
+      '<div class="field"><span class="field-label">实际完成日</span><div class="ro">—</div></div>',
+    );
+    expect(html).toContain(
+      '<div class="field"><span class="field-label">下次跟进</span><div class="ro">—</div></div>',
+    );
+  });
+
   it('renders all project fields read-only without any form control by default', () => {
     const html = fieldsHtml({
       project: projectRow({ risk_note: '交期风险', next_follow_up: '2026-12-20' }),
@@ -1807,7 +1842,7 @@ describe('project detail field validation, inline errors and 422 display', () =>
     expect(draft.plan_start_date).toBe('2026-12-20');
   });
 
-  it('renders single-column field markup, inline errors and 2-row risk textarea while editing', () => {
+  it('renders grid field markup, inline errors and 2-row risk textarea while editing', () => {
     const project = projectRow();
     const allowed = editableFieldsForUser(project, adminUser());
     const html = fieldsHtml({
@@ -1827,8 +1862,10 @@ describe('project detail field validation, inline errors and 422 display', () =>
         plan_finish_date: '2026-12-18',
       }, allowed),
     });
-    expect(html).toContain('class="form-fields"');
-    expect(html).toContain('class="field-pair"');
+    expect(html).not.toContain('form-fields');
+    expect(html).not.toContain('field-pair');
+    expect(html).toContain('class="field span-full" data-field="d-name"');
+    expect(html).toContain('class="field span-full" data-field="d-risk"');
     expect(html).toMatch(/id="d-name"[^>]*aria-invalid="true"/);
     expect(html).toContain('项目名称不能为空，请填写项目名称（当前为空）');
     expect(html).toMatch(/id="d-name"[^>]*maxlength="60"/i);

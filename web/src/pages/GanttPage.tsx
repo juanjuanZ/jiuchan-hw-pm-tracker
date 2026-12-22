@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ApiError, getProject, listProjects } from '../api/client';
 import type { NodeStatus, ProjectNode, ProjectStatus } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
@@ -29,7 +29,10 @@ import {
   ganttDataRange,
   ganttFocusBand,
   ganttFocusHit,
+  ganttHeadPanMove,
+  ganttHeadPanStart,
   ganttJump,
+  ganttProjectAnchor,
   ganttScrollLeft,
   ganttTodayScrollLeft,
   ganttSelectionVisible,
@@ -1039,9 +1042,76 @@ export function GanttBoard({
       .finally(() => followPendingRef.current.delete(projectId));
   }
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [headPanning, setHeadPanning] = useState(false);
+  const headPanRef = useRef<ReturnType<typeof ganttHeadPanStart> | null>(null);
+  const headPanPointer = useRef<number | null>(null);
+  const onHeadPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (!target?.closest?.('#gt-rhead')) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    headPanRef.current = ganttHeadPanStart(e.clientX, el.scrollLeft);
+    headPanPointer.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // pointer capture unavailable; moves over the body still track the drag
+    }
+  };
+  const onHeadPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const pan = headPanRef.current;
+    const el = scrollRef.current;
+    if (!pan || headPanPointer.current !== e.pointerId || !el) return;
+    if (e.buttons === 0) {
+      headPanRef.current = null;
+      headPanPointer.current = null;
+      return;
+    }
+    const next = ganttHeadPanMove(pan, e.clientX, el.scrollWidth, el.clientWidth);
+    if (next.scrollLeft === null) return;
+    e.preventDefault();
+    if (!pan.active) {
+      pendingScroll.current = false;
+      if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+        window.getSelection()?.removeAllRanges();
+      }
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // pointer capture unavailable; window drag still works while over header
+      }
+      setHeadPanning(true);
+    }
+    headPanRef.current = next.pan;
+    el.scrollLeft = next.scrollLeft;
+  };
+  const endHeadPan = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (headPanPointer.current !== e.pointerId) return;
+    const active = headPanRef.current?.active === true;
+    headPanRef.current = null;
+    headPanPointer.current = null;
+    if (active) setHeadPanning(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // pointer capture unavailable
+    }
+  };
   const toggleProject = (id: number) => dispatch({ type: 'project', id });
   const toggleGroup = (key: string) => dispatch({ type: 'group', key });
-  const selectProject = (id: number) => dispatch({ type: 'selectProject', id });
+  const selectProject = (id: number) => {
+    const project = projects.find((p) => p.id === id);
+    const anchor = project ? ganttProjectAnchor(project) : null;
+    const deselect = selection?.kind === 'project' && selection.id === id;
+    if (anchor && !deselect) {
+      setFocus(null);
+      pendingScroll.current = true;
+    }
+    dispatch({ type: 'selectProject', id, anchor });
+  };
   const selectNode = (projectId: number, seq: number) =>
     dispatch({ type: 'selectNode', projectId, seq });
   const visibleSelection =
@@ -1113,7 +1183,7 @@ export function GanttBoard({
     const el = scrollRef.current;
     if (!el) return;
     el.scrollLeft = ganttScrollLeft(focus, V, el.scrollWidth, el.clientWidth);
-  }, [focus, V.start, V.scale, V.px, leftHidden]);
+  }, [focus, V.start, V.scale, V.px, leftHidden, selection]);
 
   const todayShown = today >= V.clipStart && today <= V.clipEnd;
   const todayLeft = leftOff + Math.round((dayNum(today) - dayNum(V.start)) * V.px + V.px / 2);
@@ -1288,14 +1358,22 @@ export function GanttBoard({
           </li>
         </ul>
       </div>
-      <div className="gt-body">
+      <div
+        className="gt-body"
+        onPointerMove={onHeadPointerMove}
+        onPointerUp={endHeadPan}
+        onPointerCancel={endHeadPan}
+      >
         <div id="gt-scroll" className="gt-scroll" ref={scrollRef}>
         <div
           id="gt-grid"
           className={`gt-grid${leftHidden ? ' is-lhide' : ''}`}
           style={gridStyle}
         >
-          <div className="gt-head">
+          <div
+            className={`gt-head${headPanning ? ' is-panning' : ''}`}
+            onPointerDown={onHeadPointerDown}
+          >
             <div className="gt-lhead">
               <span className="gt-c gt-c-arrow" />
               <span className="gt-c gt-c-seq">序号</span>

@@ -950,6 +950,15 @@ export function WorkbenchView({
                 选项
                 {CHEV}
               </button>
+              <button
+                id="quick-add-btn"
+                className="btn btn-primary"
+                type="button"
+                disabled={ui.quickBusy}
+                onClick={actions.onQuickSubmit}
+              >
+                添加
+              </button>
             </div>
             <div id="opt-row" className={ui.quick.open ? 'opt-row' : 'opt-row hidden'}>
               <Field

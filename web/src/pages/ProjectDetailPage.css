@@ -71,22 +71,19 @@
   font-size: 13px;
 }
 
-.fields-grid {
+.fields-grid,
+.detail-fields-wrap {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 12px;
-  padding: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 14px;
+  padding: 8px 16px;
   border: 0;
   border-radius: 6px;
   background: var(--card);
 }
 
-.fld.span2 {
-  grid-column: span 2;
-}
-
-.fld.span3 {
-  grid-column: span 3;
+.span-full {
+  grid-column: 1 / -1;
 }
 
 .fld .fld-k {
@@ -103,6 +100,15 @@
 
 .fld .ro .badge {
   flex: none;
+}
+
+.fields-grid .fld .fld-k {
+  margin-bottom: 2px;
+  line-height: 1.3;
+}
+
+.fields-grid .fld .ro {
+  height: 26px;
 }
 
 .auto-strip {
@@ -495,13 +501,9 @@
 }
 
 @media (max-width: 960px) {
-  .fields-grid {
+  .fields-grid,
+  .detail-fields-wrap {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fld.span2,
-  .fld.span3 {
-    grid-column: span 2;
   }
 
   .d-name-title {
@@ -595,21 +597,24 @@
   }
 }
 
-.detail-fields-wrap {
-  padding: 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--card);
+.detail-fields-wrap .field .field-label {
+  margin-bottom: 2px;
 }
 
 .detail-fields-wrap .field .ro {
-  min-height: 34px;
-  padding: 7px 0;
+  min-height: 26px;
+  padding: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
   font-size: 13px;
+  line-height: 26px;
+}
+
+.detail-fields-wrap .field input:not([type='checkbox']),
+.detail-fields-wrap .field select {
+  height: 26px;
 }
 
 .detail-fields-wrap .ro .badge {
@@ -617,8 +622,10 @@
 }
 
 .detail-fields-wrap .field textarea.risk-note {
-  height: 58px;
-  min-height: 58px;
+  height: 36px;
+  min-height: 36px;
+  padding: 1px 8px;
+  line-height: 1.2;
   resize: none;
   overflow-y: auto;
 }

@@ -433,6 +433,12 @@
   font-family: inherit;
 }
 
+.workbench-page #quick-add-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  margin-top: 20px;
+}
+
 .workbench-page #opt-toggle:hover {
   background: var(--bg);
   color: var(--ink);
