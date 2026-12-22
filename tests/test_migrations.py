@@ -130,9 +130,9 @@ def test_owner_columns_migration_backfills_and_preserves_rows(tmp_path):
     assert project == ("OLD-1", "旧项目")
     assert rows == [
         (1, "产品立项", "产品经理", ""),
-        (7, "设计图纸", "结构", ""),
-        (17, "测试验证", "测试", ""),
-        (28, "项目复盘", "研发经理", ""),
+        (7, "设计图纸", "结构工程师", ""),
+        (17, "测试验证", "品质主管", ""),
+        (28, "项目复盘", "部门经理", ""),
     ]
 
     down = _run_alembic(db_path, "downgrade", "0001_initial")
@@ -160,9 +160,9 @@ def test_owner_columns_migration_backfills_and_preserves_rows(tmp_path):
             "SELECT node_no, owner_role FROM project_nodes ORDER BY node_no"
         ).fetchall() == [
             (1, "产品经理"),
-            (7, "结构"),
-            (17, "测试"),
-            (28, "研发经理"),
+            (7, "结构工程师"),
+            (17, "品质主管"),
+            (28, "部门经理"),
         ]
     finally:
         conn.close()
@@ -287,7 +287,7 @@ def test_project_owner_role_migration_upgrade_and_downgrade(tmp_path):
     finally:
         conn.close()
     assert project == ("OLD-1", "张三", "产品经理")
-    assert nodes == [(1, "产品经理"), (7, "结构"), (26, "软件PM")]
+    assert nodes == [(1, "产品经理"), (7, "结构工程师"), (26, "项目经理")]
     assert admin == ("admin", 0)
     assert sessions == [("hash-1",)]
 
@@ -301,7 +301,7 @@ def test_project_owner_role_migration_upgrade_and_downgrade(tmp_path):
         ).fetchone() == ("OLD-1", "旧项目", "张三")
         assert conn.execute(
             "SELECT node_no, owner_role FROM project_nodes ORDER BY node_no"
-        ).fetchall() == [(1, "产品经理"), (7, "结构"), (26, "软件PM")]
+        ).fetchall() == [(1, "产品经理"), (7, "结构"), (26, "PM")]
         assert conn.execute("SELECT username FROM admin WHERE id = 1").fetchone() == ("admin",)
         assert conn.execute("SELECT token_hash FROM sessions").fetchall() == [("hash-1",)]
     finally:
@@ -317,6 +317,164 @@ def test_project_owner_role_migration_upgrade_and_downgrade(tmp_path):
         ).fetchone() == ("产品经理",)
     finally:
         conn.close()
+
+
+OLD_ROLES = [
+    "产品经理",
+    "研发经理",
+    "PM",
+    "软件PM",
+    "ID",
+    "结构",
+    "硬件",
+    "嵌入式",
+    "测试",
+    "生产总监",
+]
+UPGRADED_ROLES = [
+    "产品经理",
+    "部门经理",
+    "项目经理",
+    "项目经理",
+    "产品经理",
+    "结构工程师",
+    "硬件开发工程师",
+    "嵌入式软件工程师",
+    "品质主管",
+    "生产总监",
+]
+DOWNGRADED_ROLES = [
+    "产品经理",
+    "研发经理",
+    "PM",
+    "PM",
+    "产品经理",
+    "结构",
+    "硬件",
+    "嵌入式",
+    "品质主管",
+    "生产总监",
+]
+ROLE_COLUMNS = [
+    ("admin", "job_role"),
+    ("projects", "owner_role"),
+    ("project_nodes", "owner_role"),
+    ("overdue_snapshots", "owner_role"),
+    ("overdue_backfills", "owner_role"),
+    ("reminders", "owner_role"),
+]
+
+
+def _role_rows(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        return {
+            table: conn.execute(
+                f"SELECT id, {column} FROM {table} ORDER BY id"
+            ).fetchall()
+            for table, column in ROLE_COLUMNS
+        }
+    finally:
+        conn.close()
+
+
+def test_role_template_v15_migration_maps_six_tables_and_downgrade(tmp_path):
+    db_path = tmp_path / "role_template_v15.db"
+    base = _run_alembic(db_path, "upgrade", "0010_workbench")
+    assert base.returncode == 0, base.stderr
+    roles = [*OLD_ROLES, "历史岗位"]
+    conn = sqlite3.connect(db_path)
+    try:
+        for index, role in enumerate(roles, start=1):
+            conn.execute(
+                "INSERT INTO admin (id, username, password_hash, must_change_password, "
+                "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+                "VALUES (?, ?, 'hash', 0, 0, '用户', ?, 'member', 1, "
+                "'2026-12-20 00:00:00')",
+                (index, f"user-{index}", role),
+            )
+            conn.execute(
+                "INSERT INTO projects (id, project_no, model, name, owner, owner_role, "
+                "status, created_at, updated_at) VALUES (?, ?, 'M-1', '项目', '张三', ?, "
+                "'进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')",
+                (index, f"P-{index}", role),
+            )
+            conn.execute(
+                "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+                "owner_name, status) VALUES (?, 1, ?, 'PRD/MRD', ?, '张三', '未开始')",
+                (index, index, role),
+            )
+            conn.execute(
+                "INSERT INTO overdue_snapshots (id, snapshot_date, project_id, node_id, "
+                "node_no, node_name, phase, owner_role, owner_name, status, "
+                "plan_finish_date, overdue_days) VALUES (?, '2026-12-17', 1, ?, ?, "
+                "'PRD/MRD', '立项', ?, '张三', '未开始', '2026-12-20', 1)",
+                (index, index, index, role),
+            )
+            conn.execute(
+                "INSERT INTO overdue_backfills (id, project_id, node_id, node_no, "
+                "node_name, phase, owner_role, owner_name, plan_finish_date, "
+                "actual_finish_date, overdue_days, created_at) VALUES (?, 1, ?, ?, "
+                "'PRD/MRD', '立项', ?, '张三', '2026-12-20', '2026-12-21', 1, "
+                "'2026-12-21 00:00:00')",
+                (index, index, index, role),
+            )
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, "
+                "reminder_type, plan_date, period_key, days, project_no, project_name, "
+                "project_model, node_no, node_name, phase, owner_role, owner_name, "
+                "created_at) VALUES (?, ?, 1, ?, 'today', '2026-12-20', '', 0, 'P-1', "
+                "'项目', 'M-1', ?, 'PRD/MRD', '立项', ?, '张三', "
+                "'2026-12-20 00:00:00')",
+                (index, index, index, index, role),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    def expected(values):
+        return {
+            table: [(index, value) for index, value in enumerate(values, start=1)]
+            + [(len(values) + 1, "历史岗位")]
+            for table, _ in ROLE_COLUMNS
+        }
+
+    def table_counts():
+        conn = sqlite3.connect(db_path)
+        try:
+            return {
+                table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table, _ in ROLE_COLUMNS
+            }
+        finally:
+            conn.close()
+
+    counts = table_counts()
+    assert counts == {table: len(roles) for table, _ in ROLE_COLUMNS}
+    assert _role_rows(db_path) == {
+        table: [(index, role) for index, role in enumerate(roles, start=1)]
+        for table, _ in ROLE_COLUMNS
+    }
+
+    up = _run_alembic(db_path, "upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    assert table_counts() == counts
+    assert _role_rows(db_path) == expected(UPGRADED_ROLES)
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    assert table_counts() == counts
+    assert _role_rows(db_path) == expected(UPGRADED_ROLES)
+
+    down = _run_alembic(db_path, "downgrade", "0010_workbench")
+    assert down.returncode == 0, down.stderr
+    assert table_counts() == counts
+    assert _role_rows(db_path) == expected(DOWNGRADED_ROLES)
+
+    reup = _run_alembic(db_path, "upgrade", "head")
+    assert reup.returncode == 0, reup.stderr
+    assert table_counts() == counts
+    assert _role_rows(db_path) == expected(UPGRADED_ROLES)
 
 
 def test_overdue_history_migration_upgrade_downgrade_preserves_rows(tmp_path):

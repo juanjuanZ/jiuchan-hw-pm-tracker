@@ -46,16 +46,16 @@ def test_reminder_api_list_pagination_read_only_and_mark_read(
     app, settings, ready_client
 ):
     alice_client, alice = _make_member(
-        ready_client, app, "alice", "李四", "结构"
+        ready_client, app, "alice", "李四", "结构工程师"
     )
-    bob_client, bob = _make_member(ready_client, app, "bob", "王五", "软件PM")
+    bob_client, bob = _make_member(ready_client, app, "bob", "王五", "项目经理")
     nodes = [
         {
             "node_no": node_no,
             "plan_date": TODAY,
             "owner_account_id": alice["id"],
             "owner_name": "李四",
-            "owner_role": "结构",
+            "owner_role": "结构工程师",
         }
         for node_no in range(1, 53)
     ]
@@ -122,7 +122,7 @@ def test_reminder_api_list_pagination_read_only_and_mark_read(
     assert item["node_no"] == 1
     assert item["node_name"] == template.name
     assert item["phase"] == template.phase
-    assert item["owner_role"] == "结构"
+    assert item["owner_role"] == "结构工程师"
     assert item["owner_name"] == "李四"
     assert item["plan_date"] == TODAY.isoformat()
     assert isinstance(item["created_at"], str)
@@ -195,7 +195,7 @@ def test_api_hides_invalid_unread_read_only_and_mark_all_valid_only(
     app, settings, ready_client
 ):
     alice_client, alice = _make_member(
-        ready_client, app, "alice", "李四", "结构"
+        ready_client, app, "alice", "李四", "结构工程师"
     )
     _, node_ids = _add_project(
         settings,
@@ -206,7 +206,7 @@ def test_api_hides_invalid_unread_read_only_and_mark_all_valid_only(
                 "plan_date": TODAY,
                 "owner_account_id": alice["id"],
                 "owner_name": "李四",
-                "owner_role": "结构",
+                "owner_role": "结构工程师",
             }
             for node_no in (1, 2, 3)
         ],
@@ -261,9 +261,9 @@ def test_reminder_settings_api_defaults_patch_validation_and_isolation(
     app, settings, ready_client
 ):
     alice_client, alice = _make_member(
-        ready_client, app, "alice", "李四", "结构"
+        ready_client, app, "alice", "李四", "结构工程师"
     )
-    bob_client, _ = _make_member(ready_client, app, "bob", "王五", "软件PM")
+    bob_client, _ = _make_member(ready_client, app, "bob", "王五", "项目经理")
 
     assert alice_client.get("/api/reminders/settings").json() == {
         "advance_days": 3,
@@ -337,7 +337,7 @@ def test_reminder_settings_api_defaults_patch_validation_and_isolation(
     )
 
     created = _create_account(
-        ready_client, "newbie", "新人", "测试"
+        ready_client, "newbie", "新人", "品质主管"
     )
     assert created.status_code == 201
     newbie = TestClient(app)

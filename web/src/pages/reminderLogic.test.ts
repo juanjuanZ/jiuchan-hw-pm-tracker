@@ -62,15 +62,15 @@ describe('提醒展示纯函数', () => {
       reminderProjectText({ project_name: '示例项目', project_no: 'P-001', project_model: 'M-1' }),
     ).toBe('示例项目（P-001·M-1）');
     expect(reminderNodeText({ node_no: 5, node_name: 'EVT 样机' })).toBe('#5 EVT 样机');
-    expect(reminderStageText({ phase: 'EVT', owner_role: '硬件' })).toBe('EVT · 硬件');
+    expect(reminderStageText({ phase: 'EVT', owner_role: '硬件开发工程师' })).toBe('EVT · 硬件开发工程师');
   });
 
   it('负责人为空显示未指派，否则姓名·岗位', () => {
-    expect(reminderOwnerText({ owner_name: '', owner_role: '硬件' })).toBe('未指派');
+    expect(reminderOwnerText({ owner_name: '', owner_role: '硬件开发工程师' })).toBe('未指派');
     expect(reminderOwnerText({ owner_name: '   ', owner_role: '' })).toBe('未指派');
-    expect(reminderOwnerText({ owner_name: '张三', owner_role: '硬件' })).toBe('张三 · 硬件');
+    expect(reminderOwnerText({ owner_name: '张三', owner_role: '硬件开发工程师' })).toBe('张三 · 硬件开发工程师');
     expect(reminderOwnerText({ owner_name: '张三', owner_role: '' })).toBe('张三 · —');
-    expect(reminderOwnerText({ owner_name: '—', owner_role: '硬件' })).toBe('未指派');
+    expect(reminderOwnerText({ owner_name: '—', owner_role: '硬件开发工程师' })).toBe('未指派');
   });
 
   it('时间按 UTC 解析并显示上海时间 YYYY-MM-DD HH:mm', () => {

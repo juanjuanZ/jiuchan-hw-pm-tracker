@@ -681,7 +681,7 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "node_no": 7,
         "name": "设计图纸",
         "phase": "EVT",
-        "owner_role": "结构",
+        "owner_role": "结构工程师",
         "owner_name": "张三",
         "owner_account_id": None,
         "updated_by": "admin",
@@ -710,8 +710,8 @@ def test_patch_node_owner_same_role_nodes_independent(ready_client, seed_project
         assert resp.status_code == 200, resp.text
     detail = ready_client.get(f"/api/projects/{project_id}").json()
     by_no = {node["node_no"]: node for node in detail["nodes"]}
-    assert by_no[7]["owner_role"] == "结构"
-    assert by_no[8]["owner_role"] == "结构"
+    assert by_no[7]["owner_role"] == "结构工程师"
+    assert by_no[8]["owner_role"] == "结构工程师"
     assert by_no[7]["owner_name"] == "张三"
     assert by_no[8]["owner_name"] == "李四"
 

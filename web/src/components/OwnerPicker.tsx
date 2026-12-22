@@ -152,9 +152,7 @@ export default function OwnerPicker({
   const active =
     listOptions.length > 0 ? Math.min(activeIndex, listOptions.length - 1) : -1;
   const hasValue = value.owner.trim() !== '' || value.owner_account_id !== null;
-  const roleOptions: string[] = OWNER_ROLES.includes(value.owner_role as (typeof OWNER_ROLES)[number])
-    ? [...OWNER_ROLES]
-    : [value.owner_role, ...OWNER_ROLES];
+  const roleOptions: string[] = [...OWNER_ROLES];
 
   useEffect(() => {
     if (!open) return;

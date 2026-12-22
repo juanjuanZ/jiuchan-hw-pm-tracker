@@ -996,10 +996,10 @@ def test_project_status_accepts_terminated_and_legacy_stopped(settings, ready_cl
 
 ROLE_EXPECTED_OWNER = {
     "产品经理": "产品甲",
-    "结构": "结构乙",
-    "硬件": "硬件丙",
-    "嵌入式": "嵌入丁",
-    "测试": "测试戊",
+    "结构工程师": "结构乙",
+    "硬件开发工程师": "硬件丙",
+    "嵌入式软件工程师": "嵌入丁",
+    "品质主管": "测试戊",
 }
 
 
@@ -1035,7 +1035,7 @@ def test_import_prefills_owner_name_and_role_for_all_nodes(settings, ready_clien
         assert node["owner_role"] == template.role
         assert node["owner_name"] == ROLE_EXPECTED_OWNER.get(template.role, "")
     by_no = {n["node_no"]: n for n in nodes}
-    for node_no in (1, 4, 6):
+    for node_no in (1, 4, 5, 6):
         assert by_no[node_no]["owner_name"] == "产品甲"
     for node_no in (7, 8, 9, 10):
         assert by_no[node_no]["owner_name"] == "结构乙"
@@ -1045,7 +1045,7 @@ def test_import_prefills_owner_name_and_role_for_all_nodes(settings, ready_clien
         assert by_no[node_no]["owner_name"] == "嵌入丁"
     for node_no in (17, 27):
         assert by_no[node_no]["owner_name"] == "测试戊"
-    for node_no in (2, 3, 5, 12, 19, 20, 21, 22, 23, 25, 26, 28):
+    for node_no in (2, 3, 12, 19, 20, 21, 22, 23, 25, 26, 28):
         assert by_no[node_no]["owner_name"] == ""
 
     second = by_project["DEMO-002"]
@@ -1168,21 +1168,102 @@ def test_reimport_overwrites_mapped_owner_names_and_keeps_other_roles(
     }
     project = _snapshot(settings)["projects"][0]
     by_no = {node["node_no"]: node for node in project["nodes"]}
-    assert by_no[2]["owner_role"] == "研发经理"
+    assert by_no[2]["owner_role"] == "部门经理"
     assert by_no[2]["owner_name"] == "人工甲"
     for node_no in (7, 8, 9, 10):
-        assert by_no[node_no]["owner_role"] == "结构"
+        assert by_no[node_no]["owner_role"] == "结构工程师"
         assert by_no[node_no]["owner_name"] == "结构丙"
     for node_no in (17, 27):
-        assert by_no[node_no]["owner_role"] == "测试"
+        assert by_no[node_no]["owner_role"] == "品质主管"
         assert by_no[node_no]["owner_name"] == ""
-    for node_no in (1, 4, 6):
+    for node_no in (1, 4, 5, 6):
         assert by_no[node_no]["owner_name"] == "产品甲"
 
 
 @pytest.mark.parametrize(
+    ("headers", "owner"),
+    [
+        (
+            {
+                7: "产品经理",
+                8: "结构工程师",
+                9: "硬件开发工程师",
+                10: "嵌入式软件工程师",
+                11: "品质主管",
+            },
+            "新表头甲",
+        ),
+        (
+            {
+                7: "产品经理",
+                8: "结构",
+                9: "硬件开发工程师",
+                10: "嵌入式",
+                11: "测试",
+            },
+            "混用乙",
+        ),
+    ],
+)
+def test_import_accepts_new_and_mixed_role_headers(
+    settings, ready_client, headers, owner
+):
+    data = build_workbook(
+        [
+            {
+                "project_no": "DEMO-HDR",
+                "name": "示例项目",
+                "model": "M-100",
+                "owner": owner,
+                "status_text": "进行中",
+                "role_names": {
+                    8: "结构甲",
+                    9: "硬件乙",
+                    10: "嵌入丙",
+                    11: "品质丁",
+                },
+            }
+        ],
+        project_headers=headers,
+    )
+    resp = _upload(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["inserted"] == 1
+    nodes = {n["node_no"]: n for n in _snapshot(settings)["projects"][0]["nodes"]}
+    assert nodes[1]["owner_role"] == "产品经理"
+    assert nodes[1]["owner_name"] == owner
+    assert nodes[5]["owner_role"] == "产品经理"
+    assert nodes[5]["owner_name"] == owner
+    for node_no in (7, 8, 9, 10):
+        assert (nodes[node_no]["owner_role"], nodes[node_no]["owner_name"]) == (
+            "结构工程师",
+            "结构甲",
+        )
+    for node_no in (11, 13, 14):
+        assert (nodes[node_no]["owner_role"], nodes[node_no]["owner_name"]) == (
+            "硬件开发工程师",
+            "硬件乙",
+        )
+    for node_no in (15, 16, 18, 24):
+        assert (nodes[node_no]["owner_role"], nodes[node_no]["owner_name"]) == (
+            "嵌入式软件工程师",
+            "嵌入丙",
+        )
+    for node_no in (17, 27):
+        assert (nodes[node_no]["owner_role"], nodes[node_no]["owner_name"]) == (
+            "品质主管",
+            "品质丁",
+        )
+
+
+@pytest.mark.parametrize(
     ("col", "expected_label"),
-    [(8, "结构"), (9, "硬件"), (10, "嵌入式"), (11, "测试")],
+    [
+        (8, "结构工程师"),
+        (9, "硬件开发工程师"),
+        (10, "嵌入式软件工程师"),
+        (11, "品质主管"),
+    ],
 )
 @pytest.mark.parametrize("value", ["", "错误列"])
 def test_missing_or_wrong_owner_role_header_rejected(

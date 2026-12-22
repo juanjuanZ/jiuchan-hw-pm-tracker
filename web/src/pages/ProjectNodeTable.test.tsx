@@ -38,12 +38,12 @@ const otherMember: AuthUser = { ...member, id: 2, username: 'lisi', display_name
 
 const accounts: Account[] = [
   { id: 1, username: 'zhangsan', display_name: '张三', job_role: '产品经理', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
-  { id: 2, username: 'lisi', display_name: '李四', job_role: '测试', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
+  { id: 2, username: 'lisi', display_name: '李四', job_role: '品质主管', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
   ...Array.from({ length: 8 }, (_, i) => ({
     id: 10 + i,
     username: `user${i}`,
     display_name: `用户${i}`,
-    job_role: '研发经理',
+    job_role: '部门经理',
     role: 'member' as const,
     is_active: true,
     must_change_password: false,
@@ -319,7 +319,7 @@ describe('ProjectNodeTable layout and permissions', () => {
 
 describe('ProjectNodeTable inline editing', () => {
   it('owner inline constructs OwnerCombo with immediate open/prefill and saves account pick/clear/manual with toast', async () => {
-    const updated = node({ owner_name: '李四', owner_role: '测试', owner_account_id: 2 });
+    const updated = node({ owner_name: '李四', owner_role: '品质主管', owner_account_id: 2 });
     mockedPatchNode.mockResolvedValue(updated);
     const h = tableHarness();
     click(byId(h.tree(), 'nf-p7-n1-owner'));
@@ -329,12 +329,12 @@ describe('ProjectNodeTable inline editing', () => {
     expect(combo?.props.mode).toBe('inline');
     expect(combo?.props.ariaLabel).toBe('节点负责人');
     expect(combo?.props.selected).toEqual({ name: '张三', role: '产品经理', isAccount: true });
-    (combo?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('李四', '测试', true);
+    (combo?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('李四', '品质主管', true);
     await flush();
     h.render();
     expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
       owner_name: '李四',
-      owner_role: '测试',
+      owner_role: '品质主管',
       owner_account_id: 2,
     });
     expect(h.showToast).toHaveBeenCalledWith('已保存');
@@ -755,7 +755,7 @@ describe('ProjectNodeTable inline editing', () => {
     click(byId(h.tree(), 'nf-p7-n1-owner'));
     h.render();
     let combo = collectElements(h.tree()).find((el) => el.props.inputId === 'node-inline-owner');
-    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '测试', true);
+    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '品质主管', true);
     await flush();
     h.render();
     expect(h.showToast).not.toHaveBeenCalled();
@@ -770,13 +770,13 @@ describe('ProjectNodeTable inline editing', () => {
     ).toBe(true);
 
     mockedPatchNode.mockReset();
-    mockedPatchNode.mockResolvedValue(node({ owner_name: '李四', owner_role: '测试', owner_account_id: 2 }));
-    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '测试', true);
+    mockedPatchNode.mockResolvedValue(node({ owner_name: '李四', owner_role: '品质主管', owner_account_id: 2 }));
+    (combo?.props.onPick as (n: string, r: string | null, a: boolean) => void)('李四', '品质主管', true);
     await flush();
     h.render();
     expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
       owner_name: '李四',
-      owner_role: '测试',
+      owner_role: '品质主管',
       owner_account_id: 2,
     });
     expect(h.showToast).toHaveBeenCalledWith('已保存');

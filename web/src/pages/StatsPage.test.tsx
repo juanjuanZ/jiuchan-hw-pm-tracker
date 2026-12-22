@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listProjects } from '../api/client';
-import { stageLabel, statusLabel, type OverdueHistoryItem } from '../api/types';
+import { OWNER_ROLES, stageLabel, statusLabel, type OverdueHistoryItem } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
 import Select from '../components/Select';
@@ -375,18 +375,18 @@ describe('S1 filters, ranges and options', () => {
     expect(owners).not.toContain('');
     expect(owners).not.toContain('—');
     expect(roleOptions(data)).toContain('产品经理');
-    expect(roleOptions(data)).toContain('软件PM');
-    expect(roleOptions(data)).toHaveLength(10);
+    expect(roleOptions(data)).toContain('项目经理');
+    expect(roleOptions(data)).toHaveLength(15);
   });
 });
 
 describe('stats read-only blank role labels', () => {
   it('uses raw owner_role so blank role renders 姓名 · — without changing edit defaults', () => {
     expect(nodeRole({ owner_role: '' })).toBe('');
-    expect(nodeRole({ owner_role: '  结构 ' })).toBe('结构');
+    expect(nodeRole({ owner_role: '  结构工程师 ' })).toBe('结构工程师');
     expect(projectRole({ owner_role: ' ' })).toBe('');
     expect(ownerLabel('张三', '')).toBe('张三 · —');
-    expect(ownerLabel('张三', '结构')).toBe('张三 · 结构');
+    expect(ownerLabel('张三', '结构工程师')).toBe('张三 · 结构工程师');
 
     const source = makeStatsProjects()[0];
     const blankRole = {
@@ -537,7 +537,7 @@ describe('S2 project progress block', () => {
     expect(li.drillIds).toEqual([3]);
     expect(li.lagging.map((p) => [p.projectNo, p.laggingCount])).toEqual([['DEMO-003', 1]]);
 
-    const hardware = check({ ...DEFAULT_STATS_FILTERS, role: '硬件' });
+    const hardware = check({ ...DEFAULT_STATS_FILTERS, role: '硬件开发工程师' });
     expect(hardware.progress.laggingProjects).toBe(2);
     expect(hardware.progress.laggingNodes).toBe(2);
     expect(hardware.drillIds).toEqual([1, 3]);
@@ -623,7 +623,7 @@ describe('S3 risk lists and sorting', () => {
     expect(
       lagging.map((p) => [p.projectNo, p.laggingCount, p.maxOverdueDays, p.owner]),
     ).toEqual([
-      ['DEMO-003', 2, 17, '赵工 · 硬件'],
+      ['DEMO-003', 2, 17, '赵工 · 硬件开发工程师'],
       ['DEMO-001', 1, 8, '王工 · 产品经理'],
     ]);
   });
@@ -698,12 +698,12 @@ describe('S4 human stats by person', () => {
 
   it('excludes unassigned applicable nodes from person rows but keeps role unassigned counts', () => {
     const data = makeStatsProjects();
-    const filters = { ...DEFAULT_STATS_FILTERS, role: '嵌入式' };
+    const filters = { ...DEFAULT_STATS_FILTERS, role: '嵌入式软件工程师' };
     expect(computeHumanByPerson(data, filters, FIXED_TODAY)).toEqual([]);
     const role = computeHumanByRole(data, filters, FIXED_TODAY);
     expect(role).toHaveLength(1);
     expect(role[0]).toMatchObject({
-      role: '嵌入式',
+      role: '嵌入式软件工程师',
       nodeCount: 1,
       unassigned: 1,
       peopleCount: 0,
@@ -732,7 +732,7 @@ describe('S4 human stats by person', () => {
 
     const byRole = computeHumanByPerson(
       data,
-      { ...DEFAULT_STATS_FILTERS, role: '硬件' },
+      { ...DEFAULT_STATS_FILTERS, role: '硬件开发工程师' },
       FIXED_TODAY,
     );
     expect(byRole.map((r) => [r.name, r.nodeCount, r.overdue])).toEqual([
@@ -741,7 +741,7 @@ describe('S4 human stats by person', () => {
     ]);
 
     const roleRows = computeHumanByRole(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
-    expect(roleRows).toHaveLength(10);
+    expect(roleRows).toHaveLength(15);
     const find = (role: string) => roleRows.find((r) => r.role === role)!;
     expect(find('产品经理')).toMatchObject({
       nodeCount: 2,
@@ -751,36 +751,36 @@ describe('S4 human stats by person', () => {
       unassigned: 0,
       peopleCount: 2,
     });
-    expect(find('结构')).toMatchObject({
+    expect(find('结构工程师')).toMatchObject({
       nodeCount: 2,
       done: 2,
       notStarted: 0,
       overdue: 0,
       peopleCount: 1,
     });
-    expect(find('嵌入式')).toMatchObject({
+    expect(find('嵌入式软件工程师')).toMatchObject({
       nodeCount: 1,
       notStarted: 1,
       dueSoon: 1,
       unassigned: 1,
       peopleCount: 0,
     });
-    expect(find('软件PM')).toMatchObject({
+    expect(find('项目经理')).toMatchObject({
       nodeCount: 1,
       done: 1,
       unassigned: 1,
       peopleCount: 0,
     });
-    expect(find('测试').nodeCount).toBe(0);
+    expect(find('品质主管').nodeCount).toBe(0);
 
     const onlyHardware = computeHumanByRole(
       data,
-      { ...DEFAULT_STATS_FILTERS, role: '硬件' },
+      { ...DEFAULT_STATS_FILTERS, role: '硬件开发工程师' },
       FIXED_TODAY,
     );
     expect(onlyHardware).toHaveLength(1);
     expect(onlyHardware[0]).toMatchObject({
-      role: '硬件',
+      role: '硬件开发工程师',
       nodeCount: 2,
       running: 1,
       notStarted: 1,
@@ -993,7 +993,9 @@ describe('S7 export generation', () => {
     expect(person.rows[0][8]).toContain('DEMO-003 智能水杯C · #1 立项评审');
 
     const roles = computeHumanByRole(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
-    expect(roleTable(roles).rows).toHaveLength(10);
+    const roleData = roleTable(roles);
+    expect(roleData.rows).toHaveLength(15);
+    expect(roleData.rows.map((r) => r[0])).toEqual([...OWNER_ROLES]);
 
     const overdue = computeOverdueNodes(data, DEFAULT_STATS_FILTERS, FIXED_TODAY);
     const overdueData = overdueTable(overdue);
@@ -1008,8 +1010,8 @@ describe('S7 export generation', () => {
     expect(overdueData.rows).toHaveLength(3);
     expect(overdueData.rows[0]).toEqual([
       'DEMO-003 智能水杯C',
-      '#2 样机 · 立项 · 硬件',
-      '李工 · 硬件',
+      '#2 样机 · 立项 · 硬件开发工程师',
+      '李工 · 硬件开发工程师',
       '未开始',
       '2026-12-01',
       17,
@@ -1372,8 +1374,8 @@ describe('S9-S10 page rendering, empty states and dialogs', () => {
     const roleHuman = section(roleHtml, '人力统计');
     expect(roleHuman).toContain('未指派节点数');
     expect(roleHuman).toContain('涉及人数');
-    expect(roleHuman).toContain('嵌入式');
-    expect(roleHuman).toContain('测试');
+    expect(roleHuman).toContain('嵌入式软件工程师');
+    expect(roleHuman).toContain('品质主管');
     expect(roleHtml).toContain('aria-pressed="true">按岗位</button>');
 
     const quarterHtml = renderToStaticMarkup(
@@ -1884,7 +1886,7 @@ describe('v0.13.0 overdue history trend metric', () => {
     // owner 李工 matches projects 1, 2, 3 via projectMatchesFilters (project-level backtrace)
     expect(ever({ owner: '李工' })).toBe(4);
     // role 结构 matches projects 1 (node #2) and 2
-    expect(ever({ role: '结构' })).toBe(3);
+    expect(ever({ role: '结构工程师' })).toBe(3);
   });
 
   it('exports the new trend column last', () => {

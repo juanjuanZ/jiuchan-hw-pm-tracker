@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app.auth import verify_password
 from app.db import create_engine_for, utcnow
 from app.models import AccountLog, Admin, AuthSession
+from app.nodes import ROLE_MIGRATION
 
 
 def _db(settings):
@@ -166,7 +167,7 @@ def test_create_account_validation_list_and_audit(settings, ready_client):
         ready_client,
         username="  alice  ",
         display_name="  Alice  ",
-        job_role="测试",
+        job_role="品质主管",
         role="member",
     )
     assert created.status_code == 201, created.text
@@ -176,7 +177,7 @@ def test_create_account_validation_list_and_audit(settings, ready_client):
     assert len(password) >= 8
     assert account["username"] == "alice"
     assert account["display_name"] == "Alice"
-    assert account["job_role"] == "测试"
+    assert account["job_role"] == "品质主管"
     assert account["role"] == "member"
     assert account["is_active"] is True
     assert account["must_change_password"] is True
@@ -189,6 +190,11 @@ def test_create_account_validation_list_and_audit(settings, ready_client):
     for payload in (
         {"username": "bob", "display_name": "Bob", "extra": 1},
         {"username": "bob", "display_name": "Bob", "job_role": "不存在"},
+        *(
+            {"username": "bob", "display_name": "Bob", "job_role": old}
+            for old in ROLE_MIGRATION
+            if old not in ("产品经理", "生产总监")
+        ),
         {"username": "bob", "display_name": "Bob", "role": "owner"},
         {"username": "   ", "display_name": "Bob"},
         {"username": "bob", "display_name": "   "},
@@ -249,11 +255,11 @@ def test_patch_account_audit_disable_enable_and_role_sessions(app, settings, rea
 
     changed = ready_client.patch(
         f"/api/accounts/{member_account['id']}",
-        json={"display_name": "Alice New", "job_role": "结构"},
+        json={"display_name": "Alice New", "job_role": "结构工程师"},
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["account"]["display_name"] == "Alice New"
-    assert changed.json()["account"]["job_role"] == "结构"
+    assert changed.json()["account"]["job_role"] == "结构工程师"
 
     engine, db = _db(settings)
     try:
@@ -428,6 +434,11 @@ def test_patch_account_not_found_validation_and_password_reset_revokes_target(
         {"is_active": None},
         {"display_name": "  "},
         {"job_role": "不存在"},
+        *(
+            {"job_role": old}
+            for old in ROLE_MIGRATION
+            if old not in ("产品经理", "生产总监")
+        ),
         {"role": "owner"},
         {"is_active": "yes"},
     ):

@@ -68,7 +68,7 @@ function account(overrides: Partial<Account> = {}): Account {
     id: 2,
     username: 'bob',
     display_name: '鲍勃',
-    job_role: '测试',
+    job_role: '品质主管',
     role: 'member',
     is_active: true,
     must_change_password: false,
@@ -188,7 +188,7 @@ describe('account form helpers', () => {
     expect(accountFormFrom(account({ role: 'admin' }))).toEqual({
       username: 'bob',
       display_name: '鲍勃',
-      job_role: '测试',
+      job_role: '品质主管',
       role: 'admin',
       is_active: true,
     });
@@ -224,7 +224,7 @@ describe('account form helpers', () => {
       error: '显示名不能超过 64 个字符，当前 65 个',
     });
     expect(buildAccountUpdate(base, false)).toEqual({
-      body: { display_name: name64, job_role: '测试', role: 'member', is_active: true },
+      body: { display_name: name64, job_role: '品质主管', role: 'member', is_active: true },
     });
     expect(buildAccountUpdate({ ...base, display_name: name65 }, false)).toEqual({
       error: '显示名不能超过 64 个字符，当前 65 个',
@@ -254,7 +254,7 @@ describe('account form helpers', () => {
     ).toEqual({ ok: true });
     expect(mockedUpdate).toHaveBeenCalledWith(2, {
       display_name: name64,
-      job_role: '测试',
+      job_role: '品质主管',
       role: 'member',
       is_active: true,
     });
@@ -272,10 +272,10 @@ describe('account form helpers', () => {
       error: '不能停用自己，请保留启用状态（当前选择停用）',
     });
     expect(buildAccountUpdate({ ...values, display_name: ' 新名字 ', is_active: false }, false)).toEqual({
-      body: { display_name: '新名字', job_role: '测试', role: 'admin', is_active: false },
+      body: { display_name: '新名字', job_role: '品质主管', role: 'admin', is_active: false },
     });
     expect(buildAccountUpdate({ ...values, display_name: ' 新名字 ' }, true)).toEqual({
-      body: { display_name: '新名字', job_role: '测试', role: 'admin', is_active: true },
+      body: { display_name: '新名字', job_role: '品质主管', role: 'admin', is_active: true },
     });
   });
 
@@ -388,6 +388,27 @@ describe('account dialogs markup', () => {
     expect(html).not.toContain('>保存</button>');
     expect(html).not.toMatch(/class="steps/);
     expect(html).not.toMatch(new RegExp(['输入有误，' + '请检查', '保存失败，' + '请检查填写内容'].join('|')));
+  });
+
+  it('job options are strictly the 15 roles in grouped order and exclude old residual values', () => {
+    const expected = [
+      '产品经理', '产品总监', '项目经理', '项目经理助理', '交付经理',
+      '部门经理', '结构工程师', '硬件开发工程师', '嵌入式软件工程师', '嵌入式开发工程师', 'PCB工程师',
+      '生产总监', '生产经理', '品质主管', '仓库主管',
+    ];
+    expect(OWNER_ROLES).toEqual(expected);
+    const residual = account({ id: 9, job_role: '结构' });
+    const props = {
+      mode: 'edit' as const,
+      account: residual,
+      values: accountFormFrom(residual),
+      onChange: () => {},
+      onCancel: () => {},
+      onSubmit: () => {},
+    };
+    const values = dialogSelectOptions(props, 'acct-job').map((o) => o.value);
+    expect(values).toEqual(['', ...expected]);
+    expect(values).not.toContain('结构');
   });
 
   it('edit dialog shows readonly username, status field and disables self member/disable options', () => {
@@ -654,7 +675,7 @@ describe('account actions', () => {
     const result = await createAccountAction({
       username: ' dave ',
       display_name: ' 戴夫 ',
-      job_role: '测试',
+      job_role: '品质主管',
       role: 'member',
       is_active: true,
     });
@@ -662,7 +683,7 @@ describe('account actions', () => {
     expect(mockedCreate).toHaveBeenCalledWith({
       username: 'dave',
       display_name: '戴夫',
-      job_role: '测试',
+      job_role: '品质主管',
       role: 'member',
     });
   });

@@ -12,7 +12,7 @@ const user: AuthUser = {
   id: 1,
   username: 'zhangsan',
   display_name: '张三',
-  job_role: '硬件',
+  job_role: '硬件开发工程师',
   role: 'admin',
   must_change_password: false,
   onboarding_completed: true,

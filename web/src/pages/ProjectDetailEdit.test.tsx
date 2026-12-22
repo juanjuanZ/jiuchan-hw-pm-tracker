@@ -79,7 +79,7 @@ const otherMember: AuthUser = { ...ownerMember, id: 2, username: 'other', displa
 
 const accounts: Account[] = [
   { id: 1, username: 'zhangsan', display_name: '张三', job_role: '产品经理', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
-  { id: 2, username: 'lisi', display_name: '李四', job_role: '测试', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
+  { id: 2, username: 'lisi', display_name: '李四', job_role: '品质主管', role: 'member', is_active: true, must_change_password: false, last_login_at: null },
 ];
 
 function detailRow(project: ProjectRow): ProjectDetail {
@@ -649,7 +649,7 @@ describe('ProjectDetailHeader inline editing', () => {
   });
 
   it('role inline saves changed value once with toast', async () => {
-    mockedPatchProject.mockResolvedValue(detailRow(projectRow({ owner_role: '测试' })));
+    mockedPatchProject.mockResolvedValue(detailRow(projectRow({ owner_role: '品质主管' })));
     const h = headerHarness();
     click(byId(h.tree(), 'f-role'));
     h.render();
@@ -667,7 +667,7 @@ describe('ProjectDetailHeader inline editing', () => {
   });
 
   it('owner inline picks account and clears with 产品经理 default via OwnerCombo props', async () => {
-    mockedPatchProject.mockResolvedValue(detailRow(projectRow({ owner: '李四', owner_role: '测试', owner_account_id: 2 })));
+    mockedPatchProject.mockResolvedValue(detailRow(projectRow({ owner: '李四', owner_role: '品质主管', owner_account_id: 2 })));
     const h = headerHarness();
     click(byId(h.tree(), 'f-owner'));
     h.render();
@@ -675,11 +675,11 @@ describe('ProjectDetailHeader inline editing', () => {
     expect(combo?.props.mode).toBe('inline');
     expect(combo?.props.ariaLabel).toBe('项目负责人');
     expect(combo?.props.defaultRole).toBe('产品经理');
-    (combo?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('李四', '测试', true);
+    (combo?.props.onPick as (name: string, role: string | null, isAccount: boolean) => void)('李四', '品质主管', true);
     await flush();
     expect(mockedPatchProject).toHaveBeenCalledWith(
       7,
-      { owner: '李四', owner_role: '测试', owner_account_id: 2 },
+      { owner: '李四', owner_role: '品质主管', owner_account_id: 2 },
       undefined,
     );
     expect(h.showToast).toHaveBeenCalledWith('已保存');

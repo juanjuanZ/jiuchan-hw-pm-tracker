@@ -33,8 +33,8 @@ function account(overrides: Partial<Account> = {}): Account {
 
 const accounts: Account[] = [
   account(),
-  account({ id: 3, username: 'bob', display_name: '鲍勃', job_role: '测试', is_active: false }),
-  account({ id: 4, username: 'carol', display_name: '卡罗尔', job_role: '结构' }),
+  account({ id: 3, username: 'bob', display_name: '鲍勃', job_role: '品质主管', is_active: false }),
+  account({ id: 4, username: 'carol', display_name: '卡罗尔', job_role: '结构工程师' }),
 ];
 
 const active = activeOwnerOptions(accounts);
@@ -76,7 +76,7 @@ describe('OwnerPicker pure helpers', () => {
 
     const duplicated = [
       ...active,
-      account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构' }),
+      account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构工程师' }),
     ];
     expect(ownerOptionLabel(duplicated[0], duplicated)).toBe('爱丽丝（alice）');
     expect(ownerOptionLabel(duplicated[2], duplicated)).toBe('爱丽丝（alice2）');
@@ -97,7 +97,7 @@ describe('OwnerPicker pure helpers', () => {
     expect(byUsername.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
     const byFullWidth = ownerOptionsFor(accounts, 'ＡＬＩＣＥ');
     expect(byFullWidth.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([2]);
-    const byRole = ownerOptionsFor(accounts, '结构');
+    const byRole = ownerOptionsFor(accounts, '结构工程师');
     expect(byRole.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
     const inactive = ownerOptionsFor(accounts, '鲍勃');
     expect(inactive).toHaveLength(1);
@@ -126,30 +126,30 @@ describe('OwnerPicker pure helpers', () => {
     expect(selectOwnerOption(value, option)).toEqual({
       owner_account_id: 4,
       owner: '卡罗尔',
-      owner_role: '结构',
+      owner_role: '结构工程师',
     });
   });
 
   it('manual selection trims the name, clears account id and keeps current or default role', () => {
     const option = ownerOptionsFor(accounts, '外部人员')[0];
-    const value: OwnerFields = { owner: '', owner_role: '测试', owner_account_id: 2 };
+    const value: OwnerFields = { owner: '', owner_role: '品质主管', owner_account_id: 2 };
     expect(selectOwnerOption(value, option)).toEqual({
       owner_account_id: null,
       owner: '外部人员',
-      owner_role: '测试',
+      owner_role: '品质主管',
     });
     const emptyRole: OwnerFields = { owner: '', owner_role: '', owner_account_id: null };
-    expect(selectOwnerOption(emptyRole, option, '结构')).toEqual({
+    expect(selectOwnerOption(emptyRole, option, '结构工程师')).toEqual({
       owner_account_id: null,
       owner: '外部人员',
-      owner_role: '结构',
+      owner_role: '结构工程师',
     });
   });
 
   it('clearing resets owner fields and restores the default role', () => {
-    expect(clearOwner('结构')).toEqual({
+    expect(clearOwner('结构工程师')).toEqual({
       owner: '',
-      owner_role: '结构',
+      owner_role: '结构工程师',
       owner_account_id: null,
     });
     expect(clearOwner('')).toEqual({
@@ -165,14 +165,14 @@ describe('OwnerPicker pure helpers', () => {
     expect(
       ownerInputLabel(value, [
         ...active,
-        account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构' }),
+        account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构工程师' }),
       ]),
     ).toBe('爱丽丝（alice）');
     expect(
-      ownerInputLabel({ owner: '外部人员', owner_role: '结构', owner_account_id: null }, accounts),
+      ownerInputLabel({ owner: '外部人员', owner_role: '结构工程师', owner_account_id: null }, accounts),
     ).toBe('外部人员');
     expect(
-      ownerInputLabel({ owner: '老王', owner_role: '硬件', owner_account_id: 99 }, accounts),
+      ownerInputLabel({ owner: '老王', owner_role: '硬件开发工程师', owner_account_id: 99 }, accounts),
     ).toBe('老王');
   });
 
@@ -242,6 +242,19 @@ describe('OwnerPicker markup', () => {
     expect(roleSelectOptions().every((o) => o.label === o.value)).toBe(true);
   });
 
+  it('exposes exactly the 15 owner roles in grouped order and no old residual option', () => {
+    const expected = [
+      '产品经理', '产品总监', '项目经理', '项目经理助理', '交付经理',
+      '部门经理', '结构工程师', '硬件开发工程师', '嵌入式软件工程师', '嵌入式开发工程师', 'PCB工程师',
+      '生产总监', '生产经理', '品质主管', '仓库主管',
+    ];
+    expect(OWNER_ROLES).toEqual(expected);
+    expect(roleSelectOptions().map((o) => o.value)).toEqual(expected);
+    const residual = { owner: '外部人员', owner_role: '结构', owner_account_id: null };
+    expect(roleSelectOptions({ value: residual }).map((o) => o.value)).toEqual(expected);
+    expect(roleSelectOptions({ value: residual }).some((o) => o.value === '结构')).toBe(false);
+  });
+
   it('shows only the selected name in the input for an account, without role text', () => {
     const out = html({
       value: { owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 },
@@ -258,7 +271,7 @@ describe('OwnerPicker markup', () => {
     const out = html({
       accounts: [
         ...accounts,
-        account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构' }),
+        account({ id: 5, username: 'alice2', display_name: '爱丽丝', job_role: '结构工程师' }),
       ],
       value: { owner: '爱丽丝', owner_role: '产品经理', owner_account_id: 2 },
     });
@@ -269,20 +282,20 @@ describe('OwnerPicker markup', () => {
   it('prefills manual owner text up to 64 chars and keeps the role select editable', () => {
     const name = '人'.repeat(64);
     const out = html({
-      value: { owner: name, owner_role: '结构', owner_account_id: null },
+      value: { owner: name, owner_role: '结构工程师', owner_account_id: null },
     });
     expect(out).toMatch(/maxlength="64"/i);
     expect(out).toContain(`value="${name}"`);
     expect(out).toContain('aria-label="清空负责人"');
-    expect(out).toContain('<span class="sel-txt">结构</span>');
-    expect(out).toMatch(/id="owner-role-value"[^>]*value="结构"/);
+    expect(out).toContain('<span class="sel-txt">结构工程师</span>');
+    expect(out).toMatch(/id="owner-role-value"[^>]*value="结构工程师"/);
     expect(out).not.toMatch(/id="owner-role"[^>]*disabled/);
-    expect(roleSelectOptions({ value: { owner: name, owner_role: '结构', owner_account_id: null } }).map((o) => o.value)).toEqual([...OWNER_ROLES]);
+    expect(roleSelectOptions({ value: { owner: name, owner_role: '结构工程师', owner_account_id: null } }).map((o) => o.value)).toEqual([...OWNER_ROLES]);
   });
 
   it('shows a missing selected account fallback and retryable accounts error', () => {
     const out = html({
-      value: { owner: '老王', owner_role: '硬件', owner_account_id: 99 },
+      value: { owner: '老王', owner_role: '硬件开发工程师', owner_account_id: 99 },
       accountsError: '账号列表加载失败，请重试',
       onRetryAccounts: () => {},
     });

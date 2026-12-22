@@ -88,7 +88,7 @@ def _add_project(
                 ),
                 owner_role=spec.get(
                     "owner_role",
-                    template.role if template is not None else "测试",
+                    template.role if template is not None else "品质主管",
                 ),
                 owner_name=spec.get("owner_name", ""),
                 status=spec.get("status", "未开始"),
@@ -185,20 +185,20 @@ def _view(settings, account_id, *, filter="all", today=TODAY):
 
 
 def test_cli_generates_three_types_and_is_idempotent(settings, monkeypatch, capsys):
-    alice = _add_account(settings, "alice", "李四", "结构")
-    bob = _add_account(settings, "bob", "王五", "软件PM")
+    alice = _add_account(settings, "alice", "李四", "结构工程师")
+    bob = _add_account(settings, "bob", "王五", "项目经理")
     _add_project(
         settings,
         "P-1",
         [
             {"node_no": 1, "plan_date": date(2026, 12, 23), "owner_account_id": alice,
-             "owner_name": "李四", "owner_role": "结构"},
+             "owner_name": "李四", "owner_role": "结构工程师"},
             {"node_no": 2, "plan_date": TODAY, "status": "进行中",
-             "owner_account_id": alice, "owner_name": "李四", "owner_role": "结构"},
+             "owner_account_id": alice, "owner_name": "李四", "owner_role": "结构工程师"},
             {"node_no": 3, "plan_date": date(2026, 12, 19), "owner_account_id": alice,
-             "owner_name": "李四", "owner_role": "结构"},
+             "owner_name": "李四", "owner_role": "结构工程师"},
             {"node_no": 4, "plan_date": TODAY, "status": "已完成",
-             "owner_account_id": alice, "owner_name": "李四", "owner_role": "结构"},
+             "owner_account_id": alice, "owner_name": "李四", "owner_role": "结构工程师"},
         ],
         name="旧例项目",
         model="SCC-800",
@@ -238,7 +238,7 @@ def test_cli_generates_three_types_and_is_idempotent(settings, monkeypatch, caps
     assert due["node_no"] == 1
     assert due["node_name"] == TEMPLATES[1].name
     assert due["phase"] == TEMPLATES[1].phase
-    assert due["owner_role"] == "结构"
+    assert due["owner_role"] == "结构工程师"
     assert due["owner_name"] == "李四"
     assert due["created_at"] is not None
     assert due["read_at"] is None
@@ -354,7 +354,7 @@ def test_recipients_dedupe_fallback_external_and_inactive(settings):
         [
             {"node_no": 1, "plan_date": TODAY, "owner_account_id": None},
             {"node_no": 2, "plan_date": TODAY, "owner_account_id": None,
-             "owner_role": "结构", "owner_name": "手写负责"},
+             "owner_role": "结构工程师", "owner_name": "手写负责"},
         ],
         owner_account_id=None,
         model="M-2",
@@ -404,7 +404,7 @@ def test_recipients_dedupe_fallback_external_and_inactive(settings):
         row for row in rows if row["project_no"] == "P-2" and row["node_no"] == 2
     )
     assert external["owner_name"] == "手写负责"
-    assert external["owner_role"] == "结构"
+    assert external["owner_role"] == "结构工程师"
 
 
 def test_overdue_first_then_weekly_monday_across_year(settings):
@@ -555,12 +555,12 @@ def test_invalidation_read_only_filter_cli_invalidation_and_reactivation(setting
 
 
 def test_snapshot_display_names_remain_after_rename(settings):
-    alice = _add_account(settings, "alice", "旧显示名", "结构")
+    alice = _add_account(settings, "alice", "旧显示名", "结构工程师")
     project_id, node_ids = _add_project(
         settings,
         "P-1",
         [{"node_no": 1, "plan_date": TODAY, "owner_account_id": alice,
-          "owner_role": "结构", "owner_name": "旧显示名"}],
+          "owner_role": "结构工程师", "owner_name": "旧显示名"}],
         name="旧项目名",
         model="M-1",
     )
@@ -579,7 +579,7 @@ def test_snapshot_display_names_remain_after_rename(settings):
     assert len(rows) == 1
     row = rows[0]
     assert row["owner_name"] == "旧显示名"
-    assert row["owner_role"] == "结构"
+    assert row["owner_role"] == "结构工程师"
     assert row["project_name"] == "旧项目名"
     assert row["node_name"] == TEMPLATES[1].name
     assert _settings_count(settings) == 0
