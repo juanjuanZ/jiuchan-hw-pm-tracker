@@ -1457,7 +1457,7 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
         <span className="fld-k">型号</span>
         <div className="ro">{displayText(project.model)}</div>
       </div>
-      <div className="fld span2">
+      <div className="fld span-full">
         <span className="fld-k">项目名称</span>
         <div className="ro" title={project.name}>
           {displayText(project.name)}
@@ -1487,7 +1487,7 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
         <span className="fld-k">实际完成日</span>
         <div className="ro">{displayText(project.actual_finish_date)}</div>
       </div>
-      <div className="fld span3">
+      <div className="fld span-full">
         <span className="fld-k">风险备注</span>
         <div className="ro" title={project.risk_note ?? ''}>
           {displayText(project.risk_note)}
@@ -1574,8 +1574,13 @@ export function ProjectFields({
   onFieldBlur?: (field: ProjectFieldKey) => void;
 }) {
   const canEdit = (field: ProjectFieldKey) => editing && editableFields.includes(field);
-  const readOnly = (label: string, value: string | null | undefined, title?: string) => (
-    <div className="field">
+  const readOnly = (
+    label: string,
+    value: string | null | undefined,
+    title?: string,
+    wide = false,
+  ) => (
+    <div className={wide ? 'field span-full' : 'field'}>
       <span className="field-label">{label}</span>
       <div className="ro" title={title}>
         {displayText(value)}
@@ -1583,11 +1588,11 @@ export function ProjectFields({
     </div>
   );
   return (
-    <FormFields>
+    <>
       {readOnly('项目编号', project.project_no)}
       {readOnly('型号', project.model)}
       {canEdit('name') ? (
-        <Field label="项目名称" htmlFor="d-name" required error={errors.name}>
+        <Field label="项目名称" htmlFor="d-name" required error={errors.name} className="span-full">
           <input
             id="d-name"
             type="text"
@@ -1599,7 +1604,7 @@ export function ProjectFields({
           />
         </Field>
       ) : (
-        readOnly('项目名称', project.name, project.name)
+        readOnly('项目名称', project.name, project.name, true)
       )}
       {canEdit('owner') || canEdit('owner_role') ? (
         <OwnerPicker
@@ -1646,48 +1651,46 @@ export function ProjectFields({
           </div>
         </div>
       )}
-      <FieldPair>
-        {canEdit('plan_start_date') ? (
-          <Field
-            label={NODE_PLAN_LABEL}
-            htmlFor="d-plan-start"
-            optional
+      {canEdit('plan_start_date') ? (
+        <Field
+          label={NODE_PLAN_LABEL}
+          htmlFor="d-plan-start"
+          optional
+          error={errors.plan_start_date}
+          errorRenderedByChild
+        >
+          <DateField
+            id="d-plan-start"
+            value={draft.plan_start_date}
+            disabled={saving}
             error={errors.plan_start_date}
-            errorRenderedByChild
-          >
-            <DateField
-              id="d-plan-start"
-              value={draft.plan_start_date}
-              disabled={saving}
-              error={errors.plan_start_date}
-              onBlur={() => onFieldBlur?.('plan_start_date')}
-              onChange={(value) => onFieldChange('plan_start_date', value)}
-            />
-          </Field>
-        ) : (
-          readOnly(NODE_PLAN_LABEL, project.plan_start_date)
-        )}
-        {canEdit('plan_finish_date') ? (
-          <Field
-            label="计划完成日"
-            htmlFor="d-plan"
-            optional
+            onBlur={() => onFieldBlur?.('plan_start_date')}
+            onChange={(value) => onFieldChange('plan_start_date', value)}
+          />
+        </Field>
+      ) : (
+        readOnly(NODE_PLAN_LABEL, project.plan_start_date)
+      )}
+      {canEdit('plan_finish_date') ? (
+        <Field
+          label="计划完成日"
+          htmlFor="d-plan"
+          optional
+          error={errors.plan_finish_date}
+          errorRenderedByChild
+        >
+          <DateField
+            id="d-plan"
+            value={draft.plan_finish_date}
+            disabled={saving}
             error={errors.plan_finish_date}
-            errorRenderedByChild
-          >
-            <DateField
-              id="d-plan"
-              value={draft.plan_finish_date}
-              disabled={saving}
-              error={errors.plan_finish_date}
-              onBlur={() => onFieldBlur?.('plan_finish_date')}
-              onChange={(value) => onFieldChange('plan_finish_date', value)}
-            />
-          </Field>
-        ) : (
-          readOnly('计划完成日', project.plan_finish_date)
-        )}
-      </FieldPair>
+            onBlur={() => onFieldBlur?.('plan_finish_date')}
+            onChange={(value) => onFieldChange('plan_finish_date', value)}
+          />
+        </Field>
+      ) : (
+        readOnly('计划完成日', project.plan_finish_date)
+      )}
       {canEdit('actual_finish_date') ? (
         <Field
           label="实际完成日"
@@ -1709,7 +1712,7 @@ export function ProjectFields({
         readOnly('实际完成日', project.actual_finish_date)
       )}
       {canEdit('risk_note') ? (
-        <Field label="风险备注" htmlFor="d-risk" optional error={errors.risk_note}>
+        <Field label="风险备注" htmlFor="d-risk" optional error={errors.risk_note} className="span-full">
           <textarea
             id="d-risk"
             className="risk-note d-risk-note"
@@ -1722,7 +1725,7 @@ export function ProjectFields({
           />
         </Field>
       ) : (
-        <div className="field">
+        <div className="field span-full">
           <span className="field-label">风险备注</span>
           <div className="ro" title={project.risk_note ?? ''}>
             {displayText(project.risk_note)}
@@ -1749,7 +1752,7 @@ export function ProjectFields({
       ) : (
         readOnly('下次跟进', project.next_follow_up)
       )}
-    </FormFields>
+    </>
   );
 }
 

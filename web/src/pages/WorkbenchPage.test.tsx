@@ -664,6 +664,19 @@ describe('WorkbenchPage view', () => {
     expect(html).toContain('请先选择截止日');
   });
 
+  it('renders visible 添加 button beside quick input, disabled while busy, Enter placeholder kept', () => {
+    const base = initialWorkbenchUi();
+    const html = renderView(overview(), 9, base);
+    expect(html).toContain('placeholder="添加待办，按回车创建"');
+    expect(html).toMatch(/<button id="quick-add-btn" class="btn btn-primary" type="button">添加<\/button>/);
+    const row = html.slice(html.indexOf('class="quick-row"'), html.indexOf('id="opt-row"'));
+    expect(row.indexOf('id="quick-input"')).toBeLessThan(row.indexOf('id="quick-add-btn"'));
+    expect(row.indexOf('id="opt-toggle"')).toBeLessThan(row.indexOf('id="quick-add-btn"'));
+
+    const busy = renderView(overview(), 9, { ...base, quickBusy: true });
+    expect(busy).toMatch(/<button id="quick-add-btn"[^>]*disabled=""/);
+  });
+
   it('renders edit and delete dialogs with field errors and busy state', () => {
     const base = initialWorkbenchUi();
     const editHtml = renderView(overview(), 9, {
@@ -1071,5 +1084,135 @@ describe('WorkbenchPage today todo edit and delete', () => {
     expect(html).not.toContain('要删除的待办');
     expect(html).toContain('id="toast"');
     expect(html).toContain('已删除');
+  });
+});
+
+describe('WorkbenchPage quick add button submission', () => {
+  it('clicks 添加 to create a todo, keeps Enter submit and reports empty title inline', async () => {
+    let current = overview();
+    let postCount = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(current);
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/workbench/todos') && method === 'POST') {
+        postCount += 1;
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const todo = makeTodo({
+          id: 20 + postCount,
+          title: body.title,
+          due_date: body.due_date,
+          due_time: body.due_time,
+        });
+        current = overview({
+          counts: { today: 0, todos: current.todos.length + 1, followed_projects: 0 },
+          todos: [...current.todos, todo],
+        });
+        return jsonResponse({ todo });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    let viewProps = wb.render()!;
+
+    const addBtn = findButton(viewTree(viewProps), (el) => el.props?.id === 'quick-add-btn');
+    expect(textOfEl(addBtn.props?.children).trim()).toBe('添加');
+    expect(addBtn.props?.type).toBe('button');
+
+    await addBtn.props?.onClick?.();
+    viewProps = wb.render()!;
+    expect(postCount).toBe(0);
+    expect(viewProps.ui.quick.errors.title).toBeTruthy();
+    expect(markupOf(viewProps)).toContain('标题不能为空');
+
+    const input = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'quick-input' && typeof el.props?.onChange === 'function',
+    );
+    expect(input, 'missing quick input').toBeTruthy();
+    input!.props!.onChange({ target: { value: '按钮添加待办' } });
+    viewProps = wb.render()!;
+    const addBtn2 = findButton(viewTree(viewProps), (el) => el.props?.id === 'quick-add-btn');
+    await addBtn2.props?.onClick?.();
+    await flushPromises();
+    viewProps = wb.render()!;
+    expect(postCount).toBe(1);
+    expect(viewProps.ui.toast).toBe('已添加');
+    expect(viewProps.ui.quickBusy).toBe(false);
+    expect(viewProps.ui.quick.title).toBe('');
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith('/api/workbench/todos') &&
+        (init as RequestInit)?.method === 'POST',
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toMatchObject({
+      title: '按钮添加待办',
+      due_date: null,
+      due_time: null,
+    });
+
+    const input2 = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'quick-input' && typeof el.props?.onChange === 'function',
+    );
+    input2!.props!.onChange({ target: { value: '回车添加待办' } });
+    viewProps = wb.render()!;
+    const input3 = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'quick-input' && typeof el.props?.onKeyDown === 'function',
+    );
+    const preventDefault = vi.fn();
+    input3!.props!.onKeyDown({
+      key: 'Enter',
+      keyCode: 13,
+      preventDefault,
+      nativeEvent: { isComposing: false, keyCode: 13 },
+    });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    await flushPromises();
+    viewProps = wb.render()!;
+    expect(postCount).toBe(2);
+    expect(viewProps.ui.toast).toBe('已添加');
+  });
+
+  it('disables 添加 while quickBusy and ignores disabled submission', async () => {
+    const deferred: { resolve?: () => void } = {};
+    let postCount = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(overview());
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/workbench/todos') && method === 'POST') {
+        postCount += 1;
+        return await new Promise((resolve) => {
+          deferred.resolve = () =>
+            resolve(jsonResponse({ todo: makeTodo({ id: 30, title: '忙时待办' }) }));
+        });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    let viewProps = wb.render()!;
+    const input = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'quick-input' && typeof el.props?.onChange === 'function',
+    );
+    input!.props!.onChange({ target: { value: '忙时待办' } });
+    viewProps = wb.render()!;
+    const addBtn = findButton(viewTree(viewProps), (el) => el.props?.id === 'quick-add-btn');
+    addBtn.props?.onClick?.();
+    addBtn.props?.onClick?.();
+    viewProps = wb.render()!;
+    expect(viewProps.ui.quickBusy).toBe(true);
+    const busyHtml = markupOf(viewProps);
+    expect(busyHtml).toMatch(/<button id="quick-add-btn"[^>]*disabled=""/);
+    expect(busyHtml).toMatch(/id="quick-input"[^>]*disabled=""/);
+    deferred.resolve?.();
+    await flushPromises();
+    expect(postCount).toBe(1);
   });
 });

@@ -285,6 +285,22 @@ export function ganttDataRange(projects: GanttProject[], hideDone: boolean): Gan
   return { first, last };
 }
 
+export function ganttProjectAnchor(project: GanttProject): string | null {
+  let first: string | null = null;
+  const take = (date: string) => {
+    if (isIsoDate(date) && (!first || date < first)) first = date;
+  };
+  take(project.planStart);
+  take(project.planEnd);
+  project.nodes.forEach((n) => {
+    take(n.pstart);
+    take(n.plan);
+    take(n.actual);
+  });
+  if (!first) return null;
+  return addDays(first, -3);
+}
+
 export type GanttSelection =
   | { kind: 'project'; id: number }
   | { kind: 'node'; projectId: number; seq: number };
@@ -310,7 +326,7 @@ export type GanttUiAction =
   | { type: 'project'; id: number }
   | { type: 'group'; key: string }
   | { type: 'panel' }
-  | { type: 'selectProject'; id: number }
+  | { type: 'selectProject'; id: number; anchor?: string | null }
   | { type: 'selectNode'; projectId: number; seq: number }
   | { type: 'clearSelection' };
 
@@ -463,12 +479,13 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
     case 'panel':
       return { ...state, panelOpen: !state.panelOpen };
     case 'selectProject':
+      if (state.selection?.kind === 'project' && state.selection.id === action.id) {
+        return { ...state, selection: null };
+      }
       return {
         ...state,
-        selection:
-          state.selection?.kind === 'project' && state.selection.id === action.id
-            ? null
-            : { kind: 'project', id: action.id },
+        selection: { kind: 'project', id: action.id },
+        anchor: action.anchor ?? state.anchor,
       };
     case 'selectNode':
       return {
@@ -782,4 +799,33 @@ export function ganttTodayScrollLeft(
   const target = Math.max(0, Math.min(max, Math.round(todayLeft - rightLimit)));
   if (earliestBarLeft === null) return target;
   return Math.max(0, Math.min(target, earliestBarLeft));
+}
+
+export const GANTT_HEAD_PAN_THRESHOLD = 4;
+
+export type GanttHeadPan = {
+  startX: number;
+  startLeft: number;
+  active: boolean;
+};
+
+export function ganttHeadPanStart(startX: number, startLeft: number): GanttHeadPan {
+  return { startX, startLeft, active: false };
+}
+
+export function ganttHeadPanMove(
+  pan: GanttHeadPan,
+  clientX: number,
+  scrollWidth: number,
+  clientWidth: number,
+): { pan: GanttHeadPan; scrollLeft: number | null } {
+  const dx = clientX - pan.startX;
+  if (!pan.active && Math.abs(dx) <= GANTT_HEAD_PAN_THRESHOLD) {
+    return { pan, scrollLeft: null };
+  }
+  const max = Math.max(0, scrollWidth - clientWidth);
+  return {
+    pan: pan.active ? pan : { ...pan, active: true },
+    scrollLeft: Math.max(0, Math.min(max, Math.round(pan.startLeft - dx))),
+  };
 }
