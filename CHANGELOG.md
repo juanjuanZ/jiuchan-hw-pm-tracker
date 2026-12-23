@@ -9,8 +9,8 @@
 ## v0.17.8 — 2026-12-23
 
 - 日期：2026-12-23
-- Commit：`（发布后回填）`
-- PR：（发布后回填）
+- Commit：`7cd70e8f6ee9d794e543eeb653019500dbfadd9f`
+- PR：#75
 - 上线地址：<https://juanai.com.cn/tracker/>
 
 ### 人员管理与负责人选择器
