@@ -13,7 +13,7 @@ import type {
 import Collapse from '../components/Collapse';
 import DateBox from '../components/DateBox';
 import OwnerCombo from '../components/OwnerCombo';
-import { placePop } from '../components/popPosition';
+import { placePop, portalToBody } from '../components/popPosition';
 import { dateFormatError } from '../components/formValidation';
 import {
   NODE_DATE_API,
@@ -495,7 +495,10 @@ export default function ProjectNodeTable({
     const cellField = inline.field === 'status' ? 'status' : 'owner';
     const onDoc = (event: MouseEvent) => {
       const cell = cellRefs.current[`${inline.nodeId}:${cellField}`];
-      if (cell && !cell.contains(event.target as Node)) closeInline(true);
+      const target = event.target as Node;
+      if (cell && !cell.contains(target) && !popRef.current?.contains(target)) {
+        closeInline(true);
+      }
     };
     document.addEventListener('mousedown', onDoc, true);
     return () => document.removeEventListener('mousedown', onDoc, true);
@@ -697,7 +700,7 @@ export default function ProjectNodeTable({
                 />
               </div>
             )}
-            {editingField === 'role' && inline && (
+            {editingField === 'role' && inline && portalToBody(
               <div
                 ref={popRef}
                 className="pop"
@@ -740,7 +743,7 @@ export default function ProjectNodeTable({
               haspopup: 'listbox',
               controls: statusPopId,
             })}
-            {editingField === 'status' && inline && (
+            {editingField === 'status' && inline && portalToBody(
               <div
                 ref={popRef}
                 className="pop"

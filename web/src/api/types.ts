@@ -521,6 +521,25 @@ export type WorkbenchTodayItem =
   | WorkbenchTodayProjectFollowItem
   | WorkbenchTodayNodeItem;
 
+export type WorkbenchOverdueTodoItem = WorkbenchTodayTodoItem & {
+  due_date: string;
+  overdue_days: number;
+};
+
+export type WorkbenchOverdueProjectFollowItem = WorkbenchTodayProjectFollowItem & {
+  overdue_days: number;
+};
+
+export type WorkbenchOverdueNodeItem = WorkbenchTodayNodeItem & {
+  plan_date: string;
+  overdue_days: number;
+};
+
+export type WorkbenchOverdueItem =
+  | WorkbenchOverdueTodoItem
+  | WorkbenchOverdueProjectFollowItem
+  | WorkbenchOverdueNodeItem;
+
 export type TodoPayload = {
   id: number;
   title: string;
@@ -544,10 +563,12 @@ export type WorkbenchOverview = {
   today: string;
   counts: {
     today: number;
+    overdue: number;
     todos: number;
     followed_projects: number;
   };
   today_items: WorkbenchTodayItem[];
+  overdue_items: WorkbenchOverdueItem[];
   todos: TodoPayload[];
   followed_projects: FollowedProject[];
 };

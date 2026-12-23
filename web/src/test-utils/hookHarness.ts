@@ -59,6 +59,15 @@ function makeHookDispatcher(frame: HookFrame) {
       }
       return entry;
     },
+    useId(): string {
+      const index = frame.slot++;
+      let entry = frame.values[index] as { value: string } | undefined;
+      if (!entry) {
+        entry = { value: `:r${index}:` };
+        frame.values[index] = entry;
+      }
+      return entry.value;
+    },
     useEffect,
     useLayoutEffect: useEffect,
   };
@@ -71,6 +80,8 @@ export function collectElements(node: ReactNode, out: TestElement[] = []): TestE
     const el = node as TestElement;
     out.push(el);
     collectElements(el.props.children as ReactNode, out);
+  } else if (node && typeof node === 'object' && 'containerInfo' in node) {
+    collectElements((node as { children?: ReactNode }).children, out);
   }
   return out;
 }

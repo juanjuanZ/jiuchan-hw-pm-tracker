@@ -54,7 +54,7 @@ export const STATUS_BADGE_CLASS: Record<ProjectStatus, string> = {
   停止: 'st-stop',
 };
 
-const COLUMN_WIDTHS = [34, 92, 140, 64, 84, 84, 82, 88, 88, 56, 78, 110, 88, 88];
+const COLUMN_WIDTHS = [34, 92, 140, 64, 84, 84, 82, 96, 96, 56, 78, 110, 96, 88];
 
 const TABLE_HEADERS = [
   '项目编号',
@@ -440,10 +440,10 @@ export function ProjectRowView({
       <td title={titleOf(formatOwnerDisplay(row.owner, row.owner_role))}>
         {formatOwnerDisplay(row.owner, row.owner_role)}
       </td>
-      <td title={titleOf(row.plan_finish_date)}>
+      <td className="c-date" title={titleOf(row.plan_finish_date)}>
         <DateCell value={row.plan_finish_date} flag={planFlag} />
       </td>
-      <td title={titleOf(row.actual_finish_date)}>
+      <td className="c-date" title={titleOf(row.actual_finish_date)}>
         <DateCell value={row.actual_finish_date} />
       </td>
       <td className="c-progress num">{formatProgress(row.progress_pct)}</td>
@@ -463,7 +463,7 @@ export function ProjectRowView({
           </span>
         )}
       </td>
-      <td title={titleOf(row.next_follow_up)}>
+      <td className="c-date" title={titleOf(row.next_follow_up)}>
         {follow === '—' ? <span className="muted">—</span> : follow}
       </td>
       <td className="c-ops">

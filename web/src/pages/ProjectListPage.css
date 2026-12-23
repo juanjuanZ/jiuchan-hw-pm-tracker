@@ -125,5 +125,9 @@
 }
 
 #ledger-table {
-  min-width: 1176px;
+  min-width: 1200px;
+}
+
+.c-date {
+  padding: 0 4px;
 }

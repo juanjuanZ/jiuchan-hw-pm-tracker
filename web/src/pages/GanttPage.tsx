@@ -105,6 +105,25 @@ export function GanttDateCell({
   return <>{value}</>;
 }
 
+const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+const pctW = (text: string, fs: 11 | 9 = 11) =>
+  fs === 9
+    ? text === '100%'
+      ? 25
+      : text.length >= 3
+        ? 20
+        : 14
+    : text === '100%'
+      ? 34
+      : text.length >= 3
+        ? 27
+        : 19;
+function fitPct(text: string, avail: number, startX: number, compact: boolean) {
+  if (!compact && avail >= startX + pctW(text, 11) + 6) return { fs: 11 as const, left: startX };
+  if (avail >= startX + pctW(text, 9) + (compact ? 4 : 6)) return { fs: 9 as const, left: startX };
+  return null;
+}
+
 export function GanttBar({
   placement,
   cls,
@@ -127,10 +146,8 @@ export function GanttBar({
     event.stopPropagation();
     onOpen?.();
   };
-  const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
   if (placement.kind === 'bar') {
     const isNode = cls.includes('gt-nbar');
-    const pctW = (text: string) => (text === '100%' ? 34 : text.length >= 3 ? 27 : 19);
     const startX = placement.contL ? 16 : 8;
     const innerW = Math.max(placement.width - 2, 0);
     if (isNode) {
@@ -140,17 +157,13 @@ export function GanttBar({
       const isRun = cls.includes('is-run');
       const isIdle = cls.includes('is-idle');
       const pct = isDone ? 100 : progress != null ? clampPct(progress) : 0;
-      const label = isLate
-        ? '已延期'
-        : isSoon
-          ? '快延期'
-          : isDone
-            ? '100%'
-            : isRun
-              ? pct > 0
-                ? `${pct}%`
-                : ''
-              : '';
+      const label = isLate ? '已延期' : isSoon ? '快延期' : '';
+      const pctTxt = `${pct}%`;
+      const fillPx = Math.round((innerW * pct) / 100);
+      const pctFit =
+        pct > 0 && !label && (isDone || (isRun && !isIdle))
+          ? fitPct(pctTxt, fillPx, placement.contL ? 14 : 4, true)
+          : null;
       const labelLeft = gw !== undefined && placement.left + placement.width > gw - 84;
       return (
         <button
@@ -161,6 +174,11 @@ export function GanttBar({
           onClick={handleClick}
         >
           {!isIdle && pct > 0 && <i className="gt-fill" style={{ width: `${pct}%` }} />}
+          {pctFit && (
+            <span className="gt-pct is-sm" style={{ left: pctFit.left }}>
+              {pctTxt}
+            </span>
+          )}
           {label && (
             <span className={`gt-nlabel${labelLeft ? ' is-left' : ''}`}>{label}</span>
           )}
@@ -173,36 +191,21 @@ export function GanttBar({
     if (cls.includes('is-done')) pct = 100;
     const fillPx = pct != null ? Math.round((innerW * pct) / 100) : 0;
     const pctTxt = pct != null ? `${pct}%` : '—';
-    const pctTextW = pctW(pctTxt);
-    const pctInside = pct != null && pct > 0 && fillPx >= startX + pctTextW + 6;
-    let pctOut = false;
-    let pctHtml: ReactNode = null;
-    if (pct != null) {
-      if (pctInside) {
-        pctHtml = (
-          <span className="gt-pct" style={{ left: startX }}>
-            {pctTxt}
-          </span>
-        );
-      } else {
-        pctOut = true;
-        pctHtml = (
-          <span
-            className={`gt-pct is-out${pct === 0 ? ' is-zero' : ''}`}
-            style={{ left: 'calc(100% + 8px)' }}
-          >
-            {pctTxt}
-          </span>
-        );
-      }
-    } else {
-      pctOut = true;
-      pctHtml = (
-        <span className="gt-pct is-out" style={{ left: 'calc(100% + 8px)' }}>
-          {pctTxt}
-        </span>
-      );
-    }
+    const pctFit =
+      pct == null
+        ? fitPct('—', innerW, startX, false)
+        : pct > 0
+          ? fitPct(pctTxt, fillPx, startX, false)
+          : null;
+    const pctInside = pctFit != null && pct != null && pct > 0;
+    const pctHtml: ReactNode = pctFit ? (
+      <span
+        className={`gt-pct${pctFit.fs === 9 ? ' is-sm' : ''}${pct == null ? ' is-muted' : ''}`}
+        style={{ left: pctFit.left }}
+      >
+        {pctTxt}
+      </span>
+    ) : null;
     const isAlert = cls.includes('is-alert');
     const isSoon = cls.includes('is-soon');
     const tagTxt = isAlert ? '已延期' : isSoon ? '快延期' : '';
@@ -218,8 +221,9 @@ export function GanttBar({
         );
       } else if (
         pctInside &&
+        pctFit &&
         pct != null &&
-        fillPx >= startX + pctTextW + 6 + tagW + 8
+        fillPx >= startX + pctW(pctTxt, pctFit.fs) + 6 + tagW + 8
       ) {
         tagHtml = (
           <span className="gt-lagt in-fill" style={{ right: 8 }}>
@@ -230,11 +234,7 @@ export function GanttBar({
         tagHtml = (
           <span
             className={`gt-lagt is-out${tagCls}`}
-            style={{
-              left: pctOut
-                ? `calc(100% + ${8 + pctTextW + 7}px)`
-                : 'calc(100% + 8px)',
-            }}
+            style={{ left: 'calc(100% + 8px)' }}
           >
             {tagTxt}
           </span>
@@ -259,24 +259,12 @@ export function GanttBar({
       </button>
     );
   }
-  const isProject = cls.includes('gt-pbar');
-  const mPct = progress != null ? clampPct(progress) : null;
   const markLabel =
     cls.includes('is-late') || cls.includes('is-alert')
       ? '已延期'
       : cls.includes('is-soon')
         ? '快延期'
-        : cls.includes('is-done')
-          ? '100%'
-          : isProject
-            ? mPct != null
-              ? `${mPct}%`
-              : '—'
-            : cls.includes('is-run')
-              ? mPct != null && mPct > 0
-                ? `${mPct}%`
-                : ''
-              : '';
+        : '';
   const markLeft = gw !== undefined && placement.left + 16 > gw - 84;
   return (
     <button
@@ -336,20 +324,12 @@ export function GanttDoneNode({
       </span>
     );
   }
-  const rightEdge = Math.max(
-    actR ? actR.left + actR.width : 0,
-    planR ? planR.left + planR.width : 0,
-    dayX !== null ? dayX + 8 : 0,
-  );
-  const labLeft = rightEdge > V.gw - 84;
-  const lab = (
-    <span className={`gt-nlabel gt-done-lab${labLeft ? ' is-left' : ''}`}>100%</span>
-  );
   const handleClick = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
     onOpen?.();
   };
   const solo = !actR && dayX === null;
+  const doneFit = actR ? fitPct('100%', actR.width, 4, true) : null;
   return (
     <>
       {planR && (
@@ -361,9 +341,7 @@ export function GanttDoneNode({
           style={{ left: planR.left, width: planR.width }}
           aria-label={`计划条 ${node.pstart} 至 ${node.plan}`}
           onClick={handleClick}
-        >
-          {solo && lab}
-        </button>
+        />
       )}
       {actR ? (
         <button
@@ -376,7 +354,11 @@ export function GanttDoneNode({
           aria-label={`实际条 ${as} 至 ${ad}`}
           onClick={handleClick}
         >
-          {lab}
+          {doneFit && (
+            <span className="gt-pct is-sm" style={{ left: doneFit.left }}>
+              100%
+            </span>
+          )}
         </button>
       ) : dayX !== null ? (
         <button
@@ -390,7 +372,6 @@ export function GanttDoneNode({
           onClick={handleClick}
         >
           <i />
-          {lab}
         </button>
       ) : null}
     </>
@@ -429,15 +410,32 @@ function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: Ga
   const x = (iso: string) => Math.round((dayNum(iso) - dayNum(V.first)) * V.px);
   const w = (s: string, e: string) => Math.round((dayNum(e) - dayNum(s) + 1) * V.px);
   const months = ganttMonths(V.first, V.last);
-  const monthHeads = months.map((mo) => (
-    <div
-      key={mo.key}
-      className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}`}
-      style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
-    >
-      {mo.y} 年 {mo.m} 月
-    </div>
-  ));
+  const labelW = (s: string, fs: number) =>
+    [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 127 ? fs : fs * 0.6), 0);
+  const edgeCls = (mo: GanttMonthSeg, label: string, fs: number, cw: number, pad: number) => {
+    if (cw >= labelW(label, fs) + pad) return '';
+    const ms = gtDate(mo.y, mo.m, 1);
+    const me = gtDate(mo.y, mo.m, daysInMonth(mo.y, mo.m));
+    return `${mo.start > ms ? ' is-lclip' : ''}${mo.end < me ? ' is-rclip' : ''}`;
+  };
+  const monthHeads = months.map((mo) => {
+    const label = `${mo.y} 年 ${mo.m} 月`;
+    return (
+      <div
+        key={mo.key}
+        className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}${edgeCls(
+          mo,
+          label,
+          12,
+          w(mo.start, mo.end),
+          18,
+        )}`}
+        style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
+      >
+        {label}
+      </div>
+    );
+  });
   if (V.scale === 'month') {
     const days: ReactNode[] = [];
     for (let i = 0; i < V.span; i++) {
@@ -485,15 +483,16 @@ function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: Ga
   }
   const cells: ReactNode[] = months.map((mo) => {
     const isTm = mo.key === today.slice(0, 7);
+    const label = `${mo.m} 月`;
     return (
       <div
         key={mo.key}
         className={`gt-rh-mo2${isTm ? ' is-today' : ''}${
           ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''
-        }`}
+        }${edgeCls(mo, label, 11, w(mo.start, mo.end), 6)}`}
         style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
       >
-        {mo.m} 月
+        {label}
       </div>
     );
   });
@@ -700,7 +699,7 @@ export function GanttRows({
         <div className="gt-r">
           {pDoneOut ? (
             <span className="gt-doneout" data-code={p.code}>
-              已完成 100%
+              已完成
             </span>
           ) : (
             <GanttBar

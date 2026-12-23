@@ -304,6 +304,7 @@ def test_workbench_requires_auth_and_todo_crud_lifecycle(app, settings, ready_cl
         "today",
         "counts",
         "today_items",
+        "overdue_items",
         "todos",
         "followed_projects",
     }
@@ -312,8 +313,10 @@ def test_workbench_requires_auth_and_todo_crud_lifecycle(app, settings, ready_cl
         "today": 0,
         "todos": 0,
         "followed_projects": 0,
+        "overdue": 0,
     }
     assert initial_body["today_items"] == []
+    assert initial_body["overdue_items"] == []
     assert initial_body["todos"] == []
     assert initial_body["followed_projects"] == []
 
@@ -713,6 +716,7 @@ def test_workbench_today_aggregation_order_counts_and_running_filter(settings):
         "today",
         "counts",
         "today_items",
+        "overdue_items",
         "todos",
         "followed_projects",
     }
@@ -720,6 +724,7 @@ def test_workbench_today_aggregation_order_counts_and_running_filter(settings):
         "today": 10,
         "todos": 3,
         "followed_projects": 3,
+        "overdue": 2,
     }
 
     items = data["today_items"]
@@ -1038,7 +1043,13 @@ def test_workbench_privacy_across_members_and_admin_role(app, settings, ready_cl
         assert body["today_items"] == []
         assert body["todos"] == []
         assert body["followed_projects"] == []
-        assert body["counts"] == {"today": 0, "todos": 0, "followed_projects": 0}
+        assert body["counts"] == {
+            "today": 0,
+            "todos": 0,
+            "followed_projects": 0,
+            "overdue": 0,
+        }
+        assert body["overdue_items"] == []
         assert client.get("/api/workbench/follows").json() == {"items": []}
         assert client.patch(
             f"/api/workbench/todos/{alice_todo_id}", json={"title": "越权"}
@@ -1113,7 +1124,12 @@ def test_workbench_privacy_across_members_and_admin_role(app, settings, ready_cl
     restored = new_device.get("/api/workbench").json()
     assert [todo["id"] for todo in restored["todos"]] == [alice_todo_id]
     assert [row["id"] for row in restored["followed_projects"]] == [project_id]
-    assert restored["counts"] == {"today": 1, "todos": 0, "followed_projects": 1}
+    assert restored["counts"] == {
+        "today": 1,
+        "todos": 0,
+        "followed_projects": 1,
+        "overdue": 0,
+    }
     assert new_device.get("/api/workbench/follows").json()["items"] == [
         {"project_id": project_id, "pinned": False}
     ]
@@ -1264,6 +1280,7 @@ def test_today_items_boundary_triggers_and_dedupe(settings):
         "today": 6,
         "todos": 0,
         "followed_projects": 3,
+        "overdue": 0,
     }
     assert [row["id"] for row in data["followed_projects"]] == [p_c, p_b, p_a]
     todo_item = data["today_items"][0]
@@ -1421,3 +1438,221 @@ def test_readonly_workbench_endpoints_do_not_write(settings, ready_client):
     finally:
         db.close()
         engine.dispose()
+
+
+def test_overdue_items_sources_boundaries_dedupe_and_sort(settings):
+    alice_id = _add_account(settings, "alice")
+    other_id = _add_account(settings, "other")
+    admin_id = _admin_id(settings)
+    p1, _ = _add_project(
+        settings,
+        "OV-1",
+        owner_account_id=alice_id,
+        next_follow_up=TODAY - timedelta(days=3),
+        nodes=[
+            {"node_no": 1, "status": "进行中", "plan_date": TODAY - timedelta(days=3)},
+            {"node_no": 2, "status": "未开始", "plan_date": TODAY - timedelta(days=1)},
+            {"node_no": 3, "status": "未开始", "plan_date": TODAY},
+            {"node_no": 4, "status": "已完成", "plan_date": TODAY - timedelta(days=2)},
+            {"node_no": 5, "status": "不适用", "plan_date": TODAY - timedelta(days=2)},
+            {"node_no": 6, "status": "未开始", "plan_date": None},
+        ],
+    )
+    _add_follow(settings, alice_id, p1)
+    p2, _ = _add_project(
+        settings,
+        "OV-2",
+        status="暂停中",
+        owner_account_id=other_id,
+        next_follow_up=TODAY - timedelta(days=3),
+        nodes=[
+            {"node_no": 1, "status": "未开始", "plan_date": TODAY - timedelta(days=3)}
+        ],
+    )
+    _add_follow(settings, alice_id, p2)
+    p3, _ = _add_project(
+        settings,
+        "OV-3",
+        owner_account_id=alice_id,
+        next_follow_up=TODAY,
+        nodes=[
+            {"node_no": 1, "status": "未开始", "plan_date": TODAY + timedelta(days=2)}
+        ],
+    )
+    _add_project(
+        settings,
+        "OV-4",
+        status="后续工作",
+        owner_account_id=alice_id,
+        next_follow_up=TODAY - timedelta(days=2),
+        nodes=[
+            {"node_no": 1, "status": "未开始", "plan_date": TODAY - timedelta(days=2)}
+        ],
+    )
+    p5, _ = _add_project(
+        settings,
+        "OV-5",
+        status="已完成",
+        owner_account_id=other_id,
+        next_follow_up=TODAY - timedelta(days=2),
+        nodes=[
+            {"node_no": 1, "status": "未开始", "plan_date": TODAY - timedelta(days=2)}
+        ],
+    )
+    _add_follow(settings, alice_id, p5)
+    _add_project(
+        settings,
+        "OV-6",
+        owner_account_id=other_id,
+        next_follow_up=TODAY - timedelta(days=2),
+        nodes=[
+            {"node_no": 1, "status": "未开始", "plan_date": TODAY - timedelta(days=2)}
+        ],
+    )
+    t5 = _add_todo(
+        settings, alice_id, "五天前待办", due_date=TODAY - timedelta(days=5)
+    )
+    t3 = _add_todo(
+        settings, alice_id, "三天前待办", due_date=TODAY - timedelta(days=3)
+    )
+    t1a = _add_todo(
+        settings, alice_id, "一天前待办甲", due_date=TODAY - timedelta(days=1)
+    )
+    t1b = _add_todo(
+        settings, alice_id, "一天前待办乙", due_date=TODAY - timedelta(days=1)
+    )
+    t_today = _add_todo(settings, alice_id, "今天待办", due_date=TODAY)
+    _add_todo(
+        settings,
+        alice_id,
+        "昨天已完成待办",
+        due_date=TODAY - timedelta(days=1),
+        completed_at=datetime(2026, 12, 19, 3, 0, 0),
+    )
+    _add_todo(settings, alice_id, "无截止日", due_date=None)
+    _add_todo(
+        settings, other_id, "别人的逾期待办", due_date=TODAY - timedelta(days=4)
+    )
+
+    data = _workbench(settings, alice_id)
+    items = data["overdue_items"]
+    assert [item["key"] for item in items] == [
+        f"todo-{t5}",
+        f"node-{p1}-1",
+        f"node-{p2}-1",
+        f"project-{p1}",
+        f"project-{p2}",
+        f"todo-{t3}",
+        f"node-{p1}-2",
+        f"todo-{t1a}",
+        f"todo-{t1b}",
+    ]
+    assert len({item["key"] for item in items}) == 9
+    assert data["counts"]["overdue"] == 9
+
+    assert items[0] == {
+        "kind": "todo",
+        "key": f"todo-{t5}",
+        "todo_id": t5,
+        "time": None,
+        "title": "五天前待办",
+        "project_id": None,
+        "project_no": None,
+        "project_name": None,
+        "project_model": None,
+        "node_no": None,
+        "node_name": None,
+        "completed": False,
+        "due_date": "2026-12-15",
+        "overdue_days": 5,
+    }
+    node_item = items[1]
+    assert node_item["kind"] == "node"
+    assert node_item["project_id"] == p1
+    assert node_item["project_no"] == "OV-1"
+    assert node_item["project_name"] == "项目OV-1"
+    assert node_item["project_model"] == "M-1"
+    assert node_item["node_no"] == 1
+    assert node_item["node_name"] == TEMPLATES[1].name
+    assert node_item["phase"] == "立项"
+    assert node_item["status"] == "进行中"
+    assert node_item["plan_date"] == "2026-12-17"
+    assert node_item["overdue_days"] == 3
+    follow_item = items[3]
+    assert follow_item["kind"] == "project_follow"
+    assert follow_item["project_no"] == "OV-1"
+    assert follow_item["next_follow_up"] == "2026-12-17"
+    assert follow_item["overdue_days"] == 3
+    assert items[6]["overdue_days"] == 1
+
+    # 原三块口径不变：今天到期/今天跟进仍在今天的事，逾期待办仍留在我的待办
+    assert [item["key"] for item in data["today_items"]] == [
+        f"todo-{t_today}",
+        f"project-{p3}",
+        f"node-{p1}-3",
+    ]
+    assert {row["id"] for row in data["todos"]} >= {t5, t3, t1a, t1b}
+    assert data["counts"]["today"] == 3
+
+    # 管理员也只看到自己的范围
+    admin_data = _workbench(settings, admin_id)
+    assert admin_data["overdue_items"] == []
+    assert admin_data["counts"]["overdue"] == 0
+
+
+def test_overdue_todo_patch_and_readonly_get(settings, ready_client):
+    today = metrics.today_shanghai()
+    yesterday = today - timedelta(days=1)
+    admin_id = _admin_id(settings)
+    project_id, _ = _add_project(
+        settings,
+        "OV-API",
+        owner_account_id=admin_id,
+        next_follow_up=yesterday,
+        nodes=[{"node_no": 1, "status": "进行中", "plan_date": yesterday}],
+    )
+    assert ready_client.put(f"/api/workbench/follows/{project_id}").status_code == 200
+    created = ready_client.post(
+        "/api/workbench/todos",
+        json={
+            "title": "逾期待办完成",
+            "due_date": yesterday.isoformat(),
+            "project_id": project_id,
+            "node_no": 1,
+        },
+    )
+    assert created.status_code == 201, created.text
+    todo_id = created.json()["todo"]["id"]
+    todo_key = f"todo-{todo_id}"
+
+    audit_before = _audit_counts(settings)
+    tables_before = _table_counts(settings)
+    reminders_before = _model_rows(settings, Reminder)
+    first = ready_client.get("/api/workbench")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert [item["key"] for item in body["overdue_items"]] == [
+        f"node-{project_id}-1",
+        f"project-{project_id}",
+        todo_key,
+    ]
+    assert body["overdue_items"][2]["project_no"] == "OV-API"
+    assert body["overdue_items"][2]["overdue_days"] == 1
+    assert body["counts"]["overdue"] == 3
+    assert body["counts"]["todos"] == 1
+    assert _audit_counts(settings) == audit_before
+    assert _table_counts(settings) == tables_before
+    assert _model_rows(settings, Reminder) == reminders_before
+
+    patched = ready_client.patch(
+        f"/api/workbench/todos/{todo_id}", json={"completed": True}
+    )
+    assert patched.status_code == 200, patched.text
+    after = ready_client.get("/api/workbench").json()
+    assert [item["key"] for item in after["overdue_items"]] == [
+        f"node-{project_id}-1",
+        f"project-{project_id}",
+    ]
+    assert after["counts"]["overdue"] == 2
+    assert after["counts"]["todos"] == 0
+    assert next(row for row in after["todos"] if row["id"] == todo_id)["completed"] is True

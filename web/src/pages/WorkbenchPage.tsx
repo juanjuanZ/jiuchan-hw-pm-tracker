@@ -18,6 +18,10 @@ import type {
   ProjectRow,
   TodoPayload,
   WorkbenchOverview,
+  WorkbenchOverdueItem,
+  WorkbenchOverdueNodeItem,
+  WorkbenchOverdueProjectFollowItem,
+  WorkbenchOverdueTodoItem,
   WorkbenchTodayItem,
   WorkbenchTodayNodeItem,
   WorkbenchTodayProjectFollowItem,
@@ -186,7 +190,7 @@ export function dueHint(
   return { text: `逾期 ${-d} 天`, cls: 'overdue' };
 }
 
-export type WorkbenchBlockKey = 'today' | 'todo' | 'projects';
+export type WorkbenchBlockKey = 'today' | 'overdue' | 'todo' | 'projects';
 
 export type TodoFieldKey = 'title' | 'due' | 'time';
 export type TodoFieldErrors = Partial<Record<TodoFieldKey, string>>;
@@ -279,6 +283,7 @@ export type EditTodoState = {
 
 export type WorkbenchUiState = {
   todayExpanded: boolean;
+  overdueExpanded: boolean;
   doneOpen: boolean;
   projExpanded: boolean;
   flashBlock: WorkbenchBlockKey | null;
@@ -296,6 +301,7 @@ export type WorkbenchActions = {
   onNavigate: (name: 'list') => void;
   onStatClick: (target: WorkbenchBlockKey) => void;
   onToggleTodayExpand: () => void;
+  onToggleOverdueExpand: () => void;
   onAddFromEmpty: () => void;
   onToggleTodo: (todoId: number, completed: boolean) => void;
   onQuickTitleChange: (title: string) => void;
@@ -330,6 +336,7 @@ function initialQuick(): QuickState {
 export function initialWorkbenchUi(): WorkbenchUiState {
   return {
     todayExpanded: false,
+    overdueExpanded: false,
     doneOpen: false,
     projExpanded: false,
     flashBlock: null,
@@ -352,6 +359,7 @@ const DEFAULT_ACTIONS: WorkbenchActions = {
   onNavigate: noop,
   onStatClick: noop,
   onToggleTodayExpand: noop,
+  onToggleOverdueExpand: noop,
   onAddFromEmpty: noop,
   onToggleTodo: noop,
   onQuickTitleChange: noop,
@@ -562,6 +570,163 @@ function TodayRow({
   );
 }
 
+function OverdueRow({
+  item,
+  onOpenProject,
+  onToggleTodo,
+}: {
+  item: WorkbenchOverdueItem;
+  onOpenProject: WorkbenchActions['onOpenProject'];
+  onToggleTodo: WorkbenchActions['onToggleTodo'];
+}) {
+  const days = <span className="t-days">{`迟 ${item.overdue_days} 天`}</span>;
+  if (item.kind === 'todo') {
+    const t: WorkbenchOverdueTodoItem = item;
+    const hasProject = t.project_id !== null;
+    return (
+      <div
+        className="today-row"
+        data-kind="todo"
+        data-id={t.todo_id}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('.t-check')) return;
+          if (hasProject) onOpenProject(t.project_id as number, t.node_no ?? undefined);
+        }}
+      >
+        <span className="t-time">逾期</span>
+        <span className="t-rail">
+          <span className="t-dot todo" />
+        </span>
+        <span className="t-body">
+          <span className="t-type">逾期待办</span>
+          {hasProject ? (
+            <button
+              className="t-title"
+              type="button"
+              title={t.title}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProject(t.project_id as number, t.node_no ?? undefined);
+              }}
+            >
+              {t.title}
+            </button>
+          ) : (
+            <span className="t-title" title={t.title}>
+              {t.title}
+            </span>
+          )}
+          {hasProject && t.project_name && (
+            <button
+              className="t-proj"
+              type="button"
+              title={t.project_name}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProject(t.project_id as number, t.node_no ?? undefined);
+              }}
+            >
+              {t.project_name}
+            </button>
+          )}
+        </span>
+        {days}
+        <input
+          type="checkbox"
+          className="t-check"
+          checked={t.completed}
+          onChange={(e) => onToggleTodo(t.todo_id, e.target.checked)}
+          aria-label="完成待办"
+        />
+      </div>
+    );
+  }
+  if (item.kind === 'project_follow') {
+    const f: WorkbenchOverdueProjectFollowItem = item;
+    const title = `跟进 ${f.project_name}`;
+    return (
+      <div
+        className="today-row"
+        data-kind="follow"
+        data-id={f.project_id}
+        onClick={() => onOpenProject(f.project_id)}
+      >
+        <span className="t-time">逾期</span>
+        <span className="t-rail">
+          <span className="t-dot follow" />
+        </span>
+        <span className="t-body">
+          <span className="t-type">逾期跟进</span>
+          <button
+            className="t-title"
+            type="button"
+            title={title}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProject(f.project_id);
+            }}
+          >
+            {title}
+          </button>
+          <button
+            className="t-proj"
+            type="button"
+            title={f.project_name}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProject(f.project_id);
+            }}
+          >
+            {f.project_name}
+          </button>
+        </span>
+        {days}
+      </div>
+    );
+  }
+  const n: WorkbenchOverdueNodeItem = item;
+  return (
+    <div
+      className="today-row"
+      data-kind="node"
+      data-id={n.key}
+      data-open-nid={n.node_no}
+      onClick={() => onOpenProject(n.project_id, n.node_no)}
+    >
+      <span className="t-time">逾期</span>
+      <span className="t-rail">
+        <span className="t-dot node" />
+      </span>
+      <span className="t-body">
+        <span className="t-type">逾期节点</span>
+        <button
+          className="t-title"
+          type="button"
+          title={n.node_name}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenProject(n.project_id, n.node_no);
+          }}
+        >
+          {n.node_name}
+        </button>
+        <button
+          className="t-proj"
+          type="button"
+          title={n.project_name}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenProject(n.project_id, n.node_no);
+          }}
+        >
+          {n.project_name}
+        </button>
+      </span>
+      {days}
+    </div>
+  );
+}
+
 export type TodoCardViewProps = {
   todo: TodoPayload;
   group: TodoGroupKey;
@@ -754,6 +919,10 @@ export function WorkbenchView({
   const name = user.display_name || user.username;
   const items = overview.today_items;
   const visibleToday = ui.todayExpanded ? items : items.slice(0, 4);
+  const overdueItems = overview.overdue_items;
+  const visibleOverdue = ui.overdueExpanded
+    ? overdueItems
+    : overdueItems.slice(0, 4);
   const groups = groupTodos(overview.todos, overview.today);
   const defs: Array<[Exclude<TodoGroupKey, 'done'>, string]> = [
     ['overdue', '逾期'],
@@ -840,6 +1009,17 @@ export function WorkbenchView({
         </button>
         <button
           className="stat"
+          data-target="overdue"
+          type="button"
+          onClick={() => actions.onStatClick('overdue')}
+        >
+          <span className="stat-num" id="stat-overdue">
+            {overview.counts.overdue}
+          </span>
+          <span className="stat-label">逾期未处理</span>
+        </button>
+        <button
+          className="stat"
           data-target="todo"
           type="button"
           onClick={() => actions.onStatClick('todo')}
@@ -904,6 +1084,42 @@ export function WorkbenchView({
             onClick={actions.onToggleTodayExpand}
           >
             {items.length > 4 ? (ui.todayExpanded ? '收起' : `展开全部（${items.length}）`) : ''}
+          </button>
+        </section>
+
+        <section
+          className={`card block${ui.flashBlock === 'overdue' ? ' flash' : ''}`}
+          id="block-overdue"
+          data-block="overdue"
+        >
+          <div className="card-head">
+            <h2>逾期未处理的事</h2>
+          </div>
+          <div id="overdue-list" className="today-list">
+            {overdueItems.length === 0 ? (
+              <div className="empty">没有逾期未处理的事</div>
+            ) : (
+              visibleOverdue.map((item) => (
+                <OverdueRow
+                  key={item.key}
+                  item={item}
+                  onOpenProject={actions.onOpenProject}
+                  onToggleTodo={actions.onToggleTodo}
+                />
+              ))
+            )}
+          </div>
+          <button
+            id="overdue-toggle"
+            className={`more-btn${overdueItems.length <= 4 ? ' hidden' : ''}`}
+            type="button"
+            onClick={actions.onToggleOverdueExpand}
+          >
+            {overdueItems.length > 4
+              ? ui.overdueExpanded
+                ? '收起'
+                : `展开全部（${overdueItems.length}）`
+              : ''}
           </button>
         </section>
 
@@ -1706,6 +1922,8 @@ export default function WorkbenchPage({
     onStatClick: handleStatClick,
     onToggleTodayExpand: () =>
       setUi((prev) => ({ ...prev, todayExpanded: !prev.todayExpanded })),
+    onToggleOverdueExpand: () =>
+      setUi((prev) => ({ ...prev, overdueExpanded: !prev.overdueExpanded })),
     onAddFromEmpty: handleAddFromEmpty,
     onToggleTodo: handleToggleTodo,
     onQuickTitleChange: handleQuickTitleChange,

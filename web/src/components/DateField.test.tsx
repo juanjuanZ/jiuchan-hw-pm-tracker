@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 import { isValidElement } from 'react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import DateField, {
   DateCalendar,
   DateCalendarFooter,
@@ -362,5 +363,67 @@ describe('DateField keyboard focus traversal', () => {
     expect(nextTabIndex(0, 5, true)).toBe(4);
     expect(nextTabIndex(2, 5, true)).toBe(1);
     expect(nextTabIndex(0, 0, false)).toBe(-1);
+  });
+});
+
+
+describe('DateField portal positioning regression', () => {
+  const g = globalThis as unknown as { window?: unknown; document?: unknown };
+  const savedWindow = g.window;
+  const savedDocument = g.document;
+  afterEach(() => {
+    g.window = savedWindow;
+    g.document = savedDocument;
+  });
+
+  function applyRef(el: TestElement | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (typeof ref === 'function') (ref as (next: unknown) => void)(value);
+    else if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+  }
+
+  function findPortalContainerFor(tree: TestElement, className: string): unknown[] {
+    const out: unknown[] = [];
+    const visit = (node: unknown) => {
+      if (Array.isArray(node)) {
+        node.forEach(visit);
+      } else if (node && typeof node === 'object') {
+        if ('containerInfo' in node) {
+          const portal = node as { containerInfo: unknown; children?: unknown };
+          if (collectElements(portal.children as never).some((el) => el.props.className === className)) {
+            out.push(portal.containerInfo);
+          }
+          visit(portal.children);
+        } else if ('props' in node) {
+          visit((node as TestElement).props.children);
+        }
+      }
+    };
+    visit(tree);
+    return out;
+  }
+
+  it('portals the calendar to body with fixed viewport-clamped coordinates', () => {
+    const body = { nodeType: 1 };
+    g.document = { body, getElementById: () => null };
+    g.window = { innerWidth: 1200, innerHeight: 800 };
+    const h = createHookHarness(DateField, {
+      id: 'df-portal',
+      value: '2026-12-01',
+      onChange: vi.fn(),
+    });
+    const input = collectElements(h.tree()).find((el) => el.props.id === 'df-portal');
+    applyRef(input, {
+      focus: vi.fn(),
+      getBoundingClientRect: () => ({ left: 1000, right: 1080, bottom: 40, width: 80, height: 32 }),
+    });
+    (input?.props.onFocus as (() => void) | undefined)?.();
+    const tree = h.render();
+    expect(findPortalContainerFor(tree, 'date-cal')).toEqual([body]);
+    const panel = collectElements(tree).find((el) => el.props.className === 'date-cal');
+    expect(panel?.props.style).toEqual({ left: 832, top: 44 });
   });
 });

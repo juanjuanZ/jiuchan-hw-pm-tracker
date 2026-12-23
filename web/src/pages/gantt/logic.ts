@@ -11,7 +11,7 @@ import type {
 export type GanttScale = 'month' | 'quarter' | 'year';
 
 export const DUE_SOON_DAYS = 7;
-export const GT_LW = 554;
+export const GT_LW = 578;
 export const GT_LW_NARROW = 220;
 export const GT_DW = 30;
 export const GT_PANEL_W = 280;

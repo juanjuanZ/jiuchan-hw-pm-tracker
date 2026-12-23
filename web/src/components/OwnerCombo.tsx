@@ -7,7 +7,7 @@ import {
   ownerOptionLabel,
   scrollOwnerOptionIntoView,
 } from './OwnerPicker';
-import { placePop } from './popPosition';
+import { placePop, portalToBody } from './popPosition';
 import './OwnerPicker.css';
 
 export type OwnerComboSelected = { name: string; role?: string; isAccount?: boolean };
@@ -100,7 +100,9 @@ export default function OwnerCombo({
   useEffect(() => {
     if (!open || !popRef.current || !inputRef.current) return;
     const place = () => {
-      if (popRef.current && inputRef.current) placePop(popRef.current, inputRef.current);
+      if (popRef.current && inputRef.current) {
+        placePop(popRef.current, inputRef.current, mode === 'inline');
+      }
     };
     place();
     window.addEventListener('scroll', place, true);
@@ -109,12 +111,17 @@ export default function OwnerCombo({
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [open, options.length, more]);
+  }, [open, options.length, more, mode]);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        wrapRef.current &&
+        !wrapRef.current.contains(target) &&
+        !popRef.current?.contains(target)
+      ) {
         setOpen(false);
         setFilterText('');
         setText(selectedLabel);
@@ -244,57 +251,111 @@ export default function OwnerCombo({
       >
         ×
       </button>
-      <div
-        ref={popRef}
-        id={listId}
-        className="op-list"
-        role="listbox"
-        hidden={!open}
-      >
-        {open && (
-          <>
-            {options.length === 0 && <div className="op-empty">无可选项</div>}
-            {options.map((option, index) => {
-              const selectedAccount =
-                option.kind === 'account' &&
-                option.account.display_name === selected.name &&
-                selected.isAccount !== false;
-              const selectedManual =
-                option.kind === 'manual' &&
-                option.name === selected.name &&
-                selected.isAccount !== false
-                  ? false
-                  : option.kind === 'manual' &&
-                    option.name === selected.name &&
-                    selected.isAccount === false;
-              const isSelected = option.kind === 'account' ? selectedAccount : selectedManual;
-              return (
-                <div
-                  key={option.key}
-                  id={`${inputId}-opt-${index}`}
-                  className={`op-opt${index === activeIdx ? ' is-active' : ''}${
-                    option.kind === 'manual' ? ' handfill' : ''
-                  }`}
-                  role="option"
-                  data-idx={index}
-                  data-kind={option.kind}
-                  data-name={option.kind === 'account' ? option.account.display_name : option.name}
-                  aria-selected={isSelected}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setActiveIdx(index)}
-                  onClick={() => pick(option)}
-                >
-                  <span className="op-main">{option.label}</span>
-                  <span className="chk" aria-hidden="true">✓</span>
-                </div>
-              );
-            })}
-            {more > 0 && (
-              <div className="op-hint">还有 {more} 条，请继续输入缩小范围</div>
-            )}
-          </>
-        )}
-      </div>
+      {mode === 'inline' ? portalToBody(
+        <div
+          ref={popRef}
+          id={listId}
+          className="op-list"
+          role="listbox"
+          hidden={!open}
+        >
+          {open && (
+            <>
+              {options.length === 0 && <div className="op-empty">无可选项</div>}
+              {options.map((option, index) => {
+                const selectedAccount =
+                  option.kind === 'account' &&
+                  option.account.display_name === selected.name &&
+                  selected.isAccount !== false;
+                const selectedManual =
+                  option.kind === 'manual' &&
+                  option.name === selected.name &&
+                  selected.isAccount !== false
+                    ? false
+                    : option.kind === 'manual' &&
+                      option.name === selected.name &&
+                      selected.isAccount === false;
+                const isSelected = option.kind === 'account' ? selectedAccount : selectedManual;
+                return (
+                  <div
+                    key={option.key}
+                    id={`${inputId}-opt-${index}`}
+                    className={`op-opt${index === activeIdx ? ' is-active' : ''}${
+                      option.kind === 'manual' ? ' handfill' : ''
+                    }`}
+                    role="option"
+                    data-idx={index}
+                    data-kind={option.kind}
+                    data-name={option.kind === 'account' ? option.account.display_name : option.name}
+                    aria-selected={isSelected}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActiveIdx(index)}
+                    onClick={() => pick(option)}
+                  >
+                    <span className="op-main">{option.label}</span>
+                    <span className="chk" aria-hidden="true">✓</span>
+                  </div>
+                );
+              })}
+              {more > 0 && (
+                <div className="op-hint">还有 {more} 条，请继续输入缩小范围</div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div
+          ref={popRef}
+          id={listId}
+          className="op-list"
+          role="listbox"
+          hidden={!open}
+        >
+          {open && (
+            <>
+              {options.length === 0 && <div className="op-empty">无可选项</div>}
+              {options.map((option, index) => {
+                const selectedAccount =
+                  option.kind === 'account' &&
+                  option.account.display_name === selected.name &&
+                  selected.isAccount !== false;
+                const selectedManual =
+                  option.kind === 'manual' &&
+                  option.name === selected.name &&
+                  selected.isAccount !== false
+                    ? false
+                    : option.kind === 'manual' &&
+                      option.name === selected.name &&
+                      selected.isAccount === false;
+                const isSelected = option.kind === 'account' ? selectedAccount : selectedManual;
+                return (
+                  <div
+                    key={option.key}
+                    id={`${inputId}-opt-${index}`}
+                    className={`op-opt${index === activeIdx ? ' is-active' : ''}${
+                      option.kind === 'manual' ? ' handfill' : ''
+                    }`}
+                    role="option"
+                    data-idx={index}
+                    data-kind={option.kind}
+                    data-name={option.kind === 'account' ? option.account.display_name : option.name}
+                    aria-selected={isSelected}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActiveIdx(index)}
+                    onClick={() => pick(option)}
+                  >
+                    <span className="op-main">{option.label}</span>
+                    <span className="chk" aria-hidden="true">✓</span>
+                  </div>
+                );
+              })}
+              {more > 0 && (
+                <div className="op-hint">还有 {more} 条，请继续输入缩小范围</div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
