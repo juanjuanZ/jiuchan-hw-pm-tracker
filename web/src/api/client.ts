@@ -15,6 +15,9 @@ import type {
   LoginRequest,
   LogoutResponse,
   NodePatch,
+  OperationLogExportPayload,
+  OperationLogListResponse,
+  OperationLogOperatorsResponse,
   OverdueHistoryResponse,
   ProjectCreate,
   ProjectDetail,
@@ -383,6 +386,38 @@ export function getOperationLogs(
   return request<OperationLogsResponse>(
     `/api/projects/${projectId}/operation-logs?limit=${limit}&offset=${offset}`,
   );
+}
+
+export type OperationLogQuery = {
+  start?: string;
+  end?: string;
+  module?: string;
+  action?: string;
+  operator?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export function listOperationLogs(
+  query: OperationLogQuery = {},
+): Promise<OperationLogListResponse> {
+  const params = new URLSearchParams();
+  for (const key of ['start', 'end', 'module', 'action', 'operator', 'q'] as const) {
+    const value = query[key];
+    if (value) params.set(key, value);
+  }
+  params.set('limit', String(query.limit ?? 50));
+  params.set('offset', String(query.offset ?? 0));
+  return request<OperationLogListResponse>(`/api/operation-logs?${params.toString()}`);
+}
+
+export function listOperationLogOperators(): Promise<OperationLogOperatorsResponse> {
+  return request<OperationLogOperatorsResponse>('/api/operation-logs/operators');
+}
+
+export function logOperationExport(payload: OperationLogExportPayload): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>('/api/operation-logs/export', jsonInit('POST', payload));
 }
 
 export function getOverdueHistory(): Promise<OverdueHistoryResponse> {

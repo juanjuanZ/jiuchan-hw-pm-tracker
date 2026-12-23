@@ -263,9 +263,15 @@ def test_account_settings_advance_days_and_disabled_switch(settings):
     erin = _add_account(settings, "erin")
     engine, db = _open(settings)
     try:
-        reminder_service.update_account_settings(db, alice, advance_days=1)
-        reminder_service.update_account_settings(db, carol, advance_days=7)
-        reminder_service.update_account_settings(db, dave, in_app_enabled=False)
+        reminder_service.update_account_settings(
+            db, alice, advance_days=1, operator="管理员"
+        )
+        reminder_service.update_account_settings(
+            db, carol, advance_days=7, operator="管理员"
+        )
+        reminder_service.update_account_settings(
+            db, dave, in_app_enabled=False, operator="管理员"
+        )
     finally:
         db.close()
         engine.dispose()
@@ -307,7 +313,7 @@ def test_account_settings_advance_days_and_disabled_switch(settings):
     engine, db = _open(settings)
     try:
         assert reminder_service.unread_count(db, alice, today=TODAY) == 2
-        reminder_service.update_account_settings(db, alice, in_app_enabled=False)
+        reminder_service.update_account_settings(db, alice, in_app_enabled=False, operator="管理员")
         assert reminder_service.unread_count(db, alice, today=TODAY) == 0
         _add_project(
             settings,
@@ -323,7 +329,7 @@ def test_account_settings_advance_days_and_disabled_switch(settings):
     engine, db = _open(settings)
     try:
         assert reminder_service.unread_count(db, alice, today=TODAY) == 0
-        reminder_service.update_account_settings(db, alice, in_app_enabled=True)
+        reminder_service.update_account_settings(db, alice, in_app_enabled=True, operator="管理员")
         assert reminder_service.unread_count(db, alice, today=TODAY) == 2
     finally:
         db.close()

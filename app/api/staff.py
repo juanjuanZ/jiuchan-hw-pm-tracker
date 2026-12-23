@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.accounts import _account_out, _add_log
+from app.api.accounts import _account_out, _account_target_name
 from app.auth import (
     AuthContext,
     generate_password,
@@ -23,6 +23,7 @@ from app.auth import (
 from app.db import utcnow
 from app.models import Admin, Staff
 from app.nodes import NODE_ROLES, normalize_system_role
+from app.services.operation_logs import actor_name, record_operation
 
 router = APIRouter()
 
@@ -68,6 +69,13 @@ def _staff_out(staff: Staff, account: Admin | None = None) -> dict:
 
 def _account_for_staff(db: Session, staff_id: int) -> Admin | None:
     return db.scalar(select(Admin).where(Admin.staff_id == staff_id))
+
+
+_STAFF_STATUS_LABELS = {"active": "在职", "left": "离职", "disabled": "停用"}
+
+
+def _staff_status_label(value: str) -> str:
+    return _STAFF_STATUS_LABELS.get(value, value)
 
 
 def _validate_name(value: str | None) -> str:
@@ -297,6 +305,18 @@ def create_staff(
     )
     db.add(staff)
     try:
+        db.flush()
+        record_operation(
+            db,
+            module="人员",
+            action="新增",
+            target_type="staff",
+            target_id=staff.id,
+            target_name=staff.name,
+            operator=actor_name(auth.admin),
+            operator_account_id=auth.admin.id,
+            created_at=now,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -317,9 +337,18 @@ def patch_staff(
         raise HTTPException(status_code=404, detail="staff_not_found")
     changes = payload.model_dump(exclude_unset=True)
     now = utcnow()
+    log_changes: list[tuple[str, str | None, str | None]] = []
     changed = False
-    for field in ("name", "department", "job_role", "status"):
+    labels = (("name", "姓名"), ("department", "部门"), ("job_role", "岗位"), ("status", "状态"))
+    for field, label in labels:
         if field in changes and changes[field] != getattr(staff, field):
+            old_value = getattr(staff, field)
+            if field == "status":
+                old_value = _staff_status_label(old_value)
+                new_value = _staff_status_label(changes[field])
+            else:
+                new_value = changes[field]
+            log_changes.append((label, old_value, new_value))
             setattr(staff, field, changes[field])
             changed = True
     if "job_role" in changes:
@@ -329,6 +358,21 @@ def patch_staff(
             changed = True
     if changed:
         staff.updated_at = now
+        for field, old_value, new_value in log_changes:
+            record_operation(
+                db,
+                module="人员",
+                action="编辑",
+                target_type="staff",
+                target_id=staff.id,
+                target_name=staff.name,
+                operator=actor_name(auth.admin),
+                operator_account_id=auth.admin.id,
+                field=field,
+                old_value=old_value,
+                new_value=new_value,
+                created_at=now,
+            )
         try:
             db.commit()
         except Exception:
@@ -382,7 +426,18 @@ def create_staff_account(
     db.add(account)
     try:
         db.flush()
-        _add_log(db, auth.admin, account, "create", "人员管理开通", now)
+        record_operation(
+            db,
+            module="账号",
+            action="新增",
+            target_type="account",
+            target_id=account.id,
+            target_name=_account_target_name(account),
+            operator=actor_name(auth.admin),
+            operator_account_id=auth.admin.id,
+            detail="人员管理开通",
+            created_at=now,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -420,12 +475,38 @@ def link_staff_account(
     if old is not None:
         old.staff_id = None
         old.updated_at = now
-        _add_log(db, auth.admin, old, "update", f"解除人员关联：{staff.name}", now)
+        record_operation(
+            db,
+            module="人员",
+            action="编辑",
+            target_type="staff",
+            target_id=staff.id,
+            target_name=staff.name,
+            operator=actor_name(auth.admin),
+            operator_account_id=auth.admin.id,
+            field="关联账号",
+            old_value=_account_target_name(old),
+            new_value=None,
+            created_at=now,
+        )
         db.flush()
     if target.staff_id != staff.id:
         target.staff_id = staff.id
         target.updated_at = now
-        _add_log(db, auth.admin, target, "update", f"关联人员：{staff.name}", now)
+        record_operation(
+            db,
+            module="人员",
+            action="编辑",
+            target_type="staff",
+            target_id=staff.id,
+            target_name=staff.name,
+            operator=actor_name(auth.admin),
+            operator_account_id=auth.admin.id,
+            field="关联账号",
+            old_value=None,
+            new_value=_account_target_name(target),
+            created_at=now,
+        )
     try:
         db.commit()
     except Exception:
@@ -558,6 +639,13 @@ def _plan_import(db: Session, parsed: list[dict], invalid: list[dict]) -> dict:
             "system_role": row.system_role,
             "status": row.status,
             "dingtalk_userid": row.dingtalk_userid,
+            "before": {
+                "name": row.name,
+                "department": row.department,
+                "job_role": row.job_role,
+                "status": row.status,
+                "dingtalk_userid": row.dingtalk_userid,
+            },
             "is_new": False,
             "dirty": False,
         }
@@ -701,22 +789,35 @@ async def import_staff(
     except _FileError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     now = utcnow()
+    operator = actor_name(auth.admin)
     for entity in plan["entities"]:
         if entity["staff"] is None:
-            db.add(
-                Staff(
-                    name=entity["name"],
-                    department=entity["department"],
-                    job_role=entity["job_role"],
-                    system_role=entity["system_role"],
-                    status=entity["status"],
-                    dingtalk_userid=entity["dingtalk_userid"],
-                    created_at=now,
-                    updated_at=now,
-                )
+            staff_row = Staff(
+                name=entity["name"],
+                department=entity["department"],
+                job_role=entity["job_role"],
+                system_role=entity["system_role"],
+                status=entity["status"],
+                dingtalk_userid=entity["dingtalk_userid"],
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(staff_row)
+            db.flush()
+            record_operation(
+                db,
+                module="人员",
+                action="新增",
+                target_type="staff",
+                target_id=staff_row.id,
+                target_name=staff_row.name,
+                operator=operator,
+                operator_account_id=auth.admin.id,
+                created_at=now,
             )
         elif entity["dirty"]:
             row = entity["staff"]
+            before = entity.get("before") or {}
             row.name = entity["name"]
             row.department = entity["department"]
             row.job_role = entity["job_role"]
@@ -724,6 +825,49 @@ async def import_staff(
             row.status = entity["status"]
             row.dingtalk_userid = entity["dingtalk_userid"]
             row.updated_at = now
+            for key, label in (
+                ("name", "姓名"),
+                ("department", "部门"),
+                ("job_role", "岗位"),
+                ("status", "状态"),
+                ("dingtalk_userid", "钉钉 userid"),
+            ):
+                old_value = before.get(key)
+                new_value = entity[key]
+                if key == "status":
+                    old_value = _staff_status_label(old_value) if old_value else None
+                    new_value = _staff_status_label(new_value) if new_value else None
+                if old_value == new_value:
+                    continue
+                record_operation(
+                    db,
+                    module="人员",
+                    action="编辑",
+                    target_type="staff",
+                    target_id=row.id,
+                    target_name=row.name,
+                    operator=operator,
+                    operator_account_id=auth.admin.id,
+                    field=label,
+                    old_value=old_value,
+                    new_value=new_value,
+                    created_at=now,
+                )
+    invalid_count = len(plan["invalid"])
+    record_operation(
+        db,
+        module="导入",
+        action="导入",
+        target_type="import",
+        target_name=file.filename or "人员名单导入",
+        operator=operator,
+        operator_account_id=auth.admin.id,
+        detail=(
+            f"文件：{file.filename or '—'}；行数：{plan['total']}；"
+            f"新增：{plan['created']}；更新：{plan['updated']}；失败：{invalid_count}"
+        ),
+        created_at=now,
+    )
     try:
         db.commit()
     except Exception:

@@ -258,7 +258,12 @@ def batch_delete_projects(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_admin),
 ):
-    return project_service.delete_projects(db, payload.ids)
+    return project_service.delete_projects(
+        db,
+        payload.ids,
+        operator=actor_label(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.delete("/api/projects/{project_id}")
@@ -267,7 +272,12 @@ def delete_project(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_admin),
 ):
-    return project_service.delete_project(db, project_id)
+    return project_service.delete_project(
+        db,
+        project_id,
+        operator=actor_label(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.get("/api/projects/{project_id}/operation-logs")

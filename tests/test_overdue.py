@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from app import cli
 from app.db import create_engine_for, utcnow
 from app.models import (
-    NodeChangeLog,
+    OperationLog,
     OverdueBackfill,
     OverdueSnapshot,
     OverdueSnapshotRun,
@@ -128,7 +128,7 @@ def _table_counts(settings):
                 OverdueSnapshot,
                 OverdueBackfill,
                 OverdueSnapshotRun,
-                NodeChangeLog,
+                OperationLog,
             )
         }
     finally:
@@ -934,15 +934,18 @@ def test_cli_snapshot_catch_up_changed_fields_writes_no_snapshot(
         db.get(Project, p).created_at = datetime(2026, 12, 1, 0, 0, 0)
         _add_run(db, date(2026, 12, 15), state="ok", node_count=0)
         db.add(
-            NodeChangeLog(
+            OperationLog(
                 project_id=p,
                 node_no=1,
-                node_name=TEMPLATE_BY_NO[1].name,
+                target_type="node",
+                target_name=f"#1 {TEMPLATE_BY_NO[1].name}",
+                module="节点",
+                action="编辑",
                 field="状态",
                 old_value="未开始",
                 new_value="进行中",
                 source="手动",
-                operator="admin",
+                operator_name="admin",
                 operator_account_id=None,
                 created_at=datetime(2026, 12, 16, 16, 30, 0),
             )

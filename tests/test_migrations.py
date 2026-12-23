@@ -22,6 +22,7 @@ EXPECTED_TABLES = {
     "reminder_settings",
     "personal_todos",
     "project_follows",
+    "operation_logs",
 }
 
 

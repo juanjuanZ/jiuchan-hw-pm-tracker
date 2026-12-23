@@ -418,3 +418,40 @@ class ProjectFollow(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class OperationLog(Base):
+    __tablename__ = "operation_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "module IN ('登录','账号','人员','项目','节点','导入','导出','提醒与工作台')",
+            name="ck_operation_logs_module",
+        ),
+        CheckConstraint(
+            "action IN ('登录成功','登录失败','登出','改密','重置口令','新增','编辑',"
+            "'删除','状态变更','导入','导出','其他')",
+            name="ck_operation_logs_action",
+        ),
+        Index("ix_operation_logs_created_id", desc("created_at"), desc("id")),
+        Index("ix_operation_logs_project_created_id", "project_id", desc("created_at"), desc("id")),
+        Index("ix_operation_logs_module", "module"),
+        Index("ix_operation_logs_action", "action"),
+        Index("ix_operation_logs_operator_account_id", "operator_account_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    operator_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    operator_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    module: Mapped[str] = mapped_column(String(16), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    node_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    field: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    new_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)

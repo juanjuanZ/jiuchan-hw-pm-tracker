@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.auth import verify_password
 from app.db import create_engine_for, utcnow
-from app.models import AccountLog, Admin, AuthSession
+from app.models import Admin, AuthSession, OperationLog
 from app.nodes import ROLE_MIGRATION
 
 
@@ -231,15 +231,22 @@ def test_create_account_validation_list_and_audit(settings, ready_client):
         row = db.get(Admin, account["id"])
         assert verify_password(password, row.password_hash)
         logs = db.scalars(
-            select(AccountLog).order_by(AccountLog.id)
+            select(OperationLog)
+            .where(OperationLog.module == "账号", OperationLog.target_id == account["id"])
+            .order_by(OperationLog.id)
         ).all()
-        create_logs = [log for log in logs if log.action == "create"]
-        assert create_logs[0].actor_id == 1
-        assert create_logs[0].actor_name == "admin"
-        assert create_logs[0].target_id == account["id"]
-        assert create_logs[0].target_username == "alice"
-        assert create_logs[0].detail == ""
-        assert password not in "".join(log.detail for log in logs)
+        create_logs = [log for log in logs if log.action == "新增"]
+        assert len(create_logs) == 1
+        assert create_logs[0].operator_account_id == 1
+        assert create_logs[0].operator_name == "admin"
+        assert create_logs[0].target_type == "account"
+        assert create_logs[0].target_name == "alice Alice"
+        assert create_logs[0].detail is None
+        text = "".join(
+            f"{log.target_name}{log.detail or ''}{log.old_value or ''}{log.new_value or ''}"
+            for log in db.scalars(select(OperationLog)).all()
+        )
+        assert password not in text
     finally:
         db.close()
         engine.dispose()
@@ -349,30 +356,41 @@ def test_patch_account_audit_disable_enable_and_role_sessions(app, settings, rea
     engine, db = _db(settings)
     try:
         logs = db.scalars(
-            select(AccountLog).where(AccountLog.target_id == member_account["id"])
+            select(OperationLog)
+            .where(
+                OperationLog.module == "账号",
+                OperationLog.target_id == member_account["id"],
+            )
+            .order_by(OperationLog.id)
         ).all()
-        actions = [log.action for log in logs[1:]]
-        assert actions == [
-            "update",
-            "change_role",
-            "disable",
-            "enable",
+        assert logs[0].action == "新增"
+        rows = [
+            (log.action, log.field, log.old_value, log.new_value)
+            for log in logs[1:]
         ]
-        assert logs[1].actor_id == 1
-        assert logs[1].actor_name == "admin"
-        assert "display_name" in logs[1].detail
-        assert "job_role" in logs[1].detail
-        assert logs[2].detail == "role: member→admin"
-        assert logs[3].detail == "is_active: true→false"
-        assert logs[4].detail == "is_active: false→true"
+        assert rows == [
+            ("编辑", "显示名", "Alice", "Alice New"),
+            ("编辑", "岗位", "产品经理", "结构工程师"),
+            ("编辑", "角色", "成员", "管理员"),
+            ("编辑", "启用状态", "启用", "停用"),
+            ("编辑", "启用状态", "停用", "启用"),
+        ]
+        assert all(log.operator_account_id == 1 for log in logs)
+        assert all(log.operator_name == "admin" for log in logs)
+        assert all(log.target_name == "alice Alice New" for log in logs[2:])
         reset_log = db.scalar(
-            select(AccountLog)
-            .where(AccountLog.target_id == admin_account["id"])
-            .where(AccountLog.action == "reset_password")
+            select(OperationLog)
+            .where(
+                OperationLog.module == "账号",
+                OperationLog.target_id == admin_account["id"],
+                OperationLog.action == "重置口令",
+            )
         )
-        assert reset_log.actor_name == "admin"
-        assert reset_log.detail == ""
-        assert new_password not in reset_log.detail
+        assert reset_log.operator_name == "admin"
+        assert reset_log.operator_account_id == 1
+        assert reset_log.target_name == "dave Dave"
+        assert reset_log.detail is None
+        assert new_password not in (reset_log.detail or "")
     finally:
         db.close()
         engine.dispose()

@@ -2466,6 +2466,20 @@ describe('operation log display helpers', () => {
     ).toBe('计划完成日：— → —');
   });
 
+  it('renders detail for events without field changes', () => {
+    const createLog = {
+      ...projectStatusLog,
+      id: 'status-13',
+      field: '',
+      field_key: '',
+      old_value: null,
+      new_value: null,
+      detail: '新增项目，编号：DEMO-001',
+    };
+    expect(operationLogChange(createLog)).toBe('新增项目，编号：DEMO-001');
+    expect(operationLogChange({ ...createLog, detail: null })).toBe('—');
+  });
+
   it('prefers backend field name and falls back to field_key mapping', () => {
     expect(operationFieldLabel({ field: '节点进度', field_key: 'node_progress' })).toBe('节点进度');
     expect(operationFieldLabel({ field: '', field_key: 'status' })).toBe('状态');
@@ -2595,6 +2609,29 @@ describe('OperationLogSection', () => {
     );
     expect(collapsed).not.toContain('op-log-list');
     expect(mockedGetOperationLogs).not.toHaveBeenCalled();
+  });
+
+  it('renders detail text for project rows without field changes', () => {
+    const html = renderToStaticMarkup(
+      <OperationLogSection
+        {...sectionProps({
+          open: true,
+          items: [
+            {
+              ...projectStatusLog,
+              id: 'status-13',
+              field: '',
+              field_key: '',
+              old_value: null,
+              new_value: null,
+              detail: '新增项目，编号：DEMO-001',
+            },
+          ],
+        })}
+      />,
+    );
+    expect(html).toContain('新增项目，编号：DEMO-001');
+    expect(html).not.toContain('：— → —');
   });
 
   it('renders empty state and loading state', () => {

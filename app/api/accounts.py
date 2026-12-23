@@ -8,15 +8,15 @@ from sqlalchemy.orm import Session
 
 from app.auth import (
     AuthContext,
-    actor_label,
     generate_password,
     get_db,
     hash_password,
     require_admin,
 )
 from app.db import utcnow
-from app.models import AccountLog, Admin, AuthSession
+from app.models import Admin, AuthSession
 from app.nodes import NODE_ROLES
+from app.services.operation_logs import actor_name, record_operation
 
 router = APIRouter()
 
@@ -36,25 +36,11 @@ def _account_out(account: Admin) -> dict:
     }
 
 
-def _add_log(
-    db: Session,
-    actor: Admin,
-    target: Admin,
-    action: str,
-    detail: str,
-    now,
-) -> None:
-    db.add(
-        AccountLog(
-            actor_id=actor.id,
-            actor_name=actor_label(actor),
-            target_id=target.id,
-            target_username=target.username,
-            action=action,
-            detail=detail[:255],
-            created_at=now,
-        )
-    )
+def _account_target_name(target: Admin) -> str:
+    display = (target.display_name or "").strip()
+    if display and display != target.username:
+        return f"{target.username} {display}"
+    return target.username
 
 
 def _validate_display_name(value: str | None) -> str:
@@ -183,7 +169,17 @@ def create_account(
     db.add(account)
     try:
         db.flush()
-        _add_log(db, auth.admin, account, "create", "", now)
+        record_operation(
+            db,
+            module="账号",
+            action="新增",
+            target_type="account",
+            target_name=_account_target_name(account),
+            operator=actor_name(auth.admin),
+            operator_account_id=auth.admin.id,
+            target_id=account.id,
+            created_at=now,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -231,38 +227,55 @@ def patch_account(
             raise HTTPException(status_code=409, detail="last_admin_required")
 
     now = utcnow()
-    audit: list[tuple[str, str]] = []
-    update_details: list[str] = []
+    changes_log: list[tuple[str, str | None, str | None]] = []
     changed = False
+    role_labels = {"admin": "管理员", "member": "成员"}
 
     if "display_name" in changes and changes["display_name"] != target.display_name:
-        update_details.append(f"display_name: {target.display_name}→{changes['display_name']}")
+        changes_log.append(("显示名", target.display_name, changes["display_name"]))
         target.display_name = changes["display_name"]
         changed = True
     if "job_role" in changes and changes["job_role"] != target.job_role:
-        update_details.append(f"job_role: {target.job_role}→{changes['job_role']}")
+        changes_log.append(("岗位", target.job_role, changes["job_role"]))
         target.job_role = changes["job_role"]
         changed = True
-    if update_details:
-        audit.append(("update", "; ".join(update_details)))
     if "role" in changes and changes["role"] != target.role:
-        audit.append(("change_role", f"role: {target.role}→{changes['role']}"))
+        changes_log.append(
+            (
+                "角色",
+                role_labels.get(target.role, target.role),
+                role_labels.get(changes["role"], changes["role"]),
+            )
+        )
         target.role = changes["role"]
         changed = True
     if "is_active" in changes and changes["is_active"] != target.is_active:
         old_active = target.is_active
         target.is_active = changes["is_active"]
         changed = True
+        changes_log.append(
+            ("启用状态", "启用" if old_active else "停用", "启用" if target.is_active else "停用")
+        )
         if old_active and not target.is_active:
-            audit.append(("disable", "is_active: true→false"))
             db.execute(delete(AuthSession).where(AuthSession.admin_id == target.id))
-        else:
-            audit.append(("enable", "is_active: false→true"))
 
     if changed:
         target.updated_at = now
-        for action, detail in audit:
-            _add_log(db, actor, target, action, detail, now)
+        for field, old_value, new_value in changes_log:
+            record_operation(
+                db,
+                module="账号",
+                action="编辑",
+                target_type="account",
+                target_name=_account_target_name(target),
+                operator=actor_name(actor),
+                operator_account_id=actor.id,
+                target_id=target.id,
+                field=field,
+                old_value=old_value,
+                new_value=new_value,
+                created_at=now,
+            )
     try:
         db.commit()
     except Exception:
@@ -288,7 +301,17 @@ def reset_account_password(
     target.must_change_password = True
     target.updated_at = now
     db.execute(delete(AuthSession).where(AuthSession.admin_id == target.id))
-    _add_log(db, auth.admin, target, "reset_password", "", now)
+    record_operation(
+        db,
+        module="账号",
+        action="重置口令",
+        target_type="account",
+        target_name=_account_target_name(target),
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+        target_id=target.id,
+        created_at=now,
+    )
     try:
         db.commit()
     except Exception:

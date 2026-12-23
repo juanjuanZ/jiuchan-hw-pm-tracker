@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { getOverdueHistory, getProject, listProjects } from '../api/client';
+import { getOverdueHistory, getProject, listProjects, logOperationExport } from '../api/client';
 import type { NodeStatus, OverdueHistoryResponse, ProjectRow } from '../api/types';
 import { stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
@@ -468,6 +468,33 @@ export type StatsContentProps = {
   onOpenProject?: (projectId: number) => void;
 };
 
+export function statsExportSummary(
+  filters: StatsFilters,
+  projectOpts: { id: number; label: string }[] = [],
+): string {
+  const parts: string[] = [];
+  if (filters.range !== 'all') {
+    parts.push(statsRangeLabel(filters.range, filters.customStart, filters.customEnd));
+  }
+  if (filters.projectId != null) {
+    const project = projectOpts.find((item) => item.id === filters.projectId);
+    parts.push(`项目：${project?.label ?? filters.projectId}`);
+  }
+  if (filters.owner) parts.push(`负责人：${filters.owner}`);
+  if (filters.role) parts.push(`岗位：${filters.role}`);
+  if (filters.status) parts.push(`状态：${filters.status}`);
+  return parts.length ? parts.join('；') : '全部';
+}
+
+export function statsExportDetail(
+  filters: StatsFilters,
+  projectOpts: { id: number; label: string }[],
+  rowCount: number,
+  format: ExportFileFormat,
+): string {
+  return `筛选：${statsExportSummary(filters, projectOpts)}；行数：${rowCount}；格式：${format}`;
+}
+
 export function StatsContent({
   data,
   today = todayShanghai(),
@@ -528,6 +555,10 @@ export function StatsContent({
     format: ExportFileFormat,
   ) {
     exportTableFile(table, sheetName, label, format, today);
+    void logOperationExport({
+      target_name: label,
+      detail: statsExportDetail(filters, projectOpts, table.rows.length, format),
+    }).catch(() => {});
   }
 
   function exportButtons(

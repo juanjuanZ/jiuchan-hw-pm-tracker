@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models import (
-    NodeChangeLog,
+    OperationLog,
     OverdueBackfill,
     OverdueSnapshot,
     OverdueSnapshotRun,
@@ -295,7 +295,9 @@ def _utc_to_shanghai_date(value: datetime) -> date:
 def _has_uncertain_change_after(db: Session, day: date) -> bool:
     # 项目删除无墓碑可查；能查询到的保守信号是变更记录里改过 status/plan_date。
     timestamps = db.scalars(
-        select(NodeChangeLog.created_at).where(NodeChangeLog.field.in_(CHANGE_FIELDS))
+        select(OperationLog.created_at).where(
+            OperationLog.module == "节点", OperationLog.field.in_(CHANGE_FIELDS)
+        )
     ).all()
     return any(_utc_to_shanghai_date(stamp) > day for stamp in timestamps)
 

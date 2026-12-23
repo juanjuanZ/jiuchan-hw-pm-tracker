@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import create_engine_for
-from app.models import Project, ProjectNode, StatusLog
+from app.models import OperationLog, Project, ProjectNode
 from app.nodes import NODE_TEMPLATE
 from app.services import projects as project_service
 
@@ -25,7 +25,11 @@ def _counts(settings):
             return (
                 db.scalar(select(func.count()).select_from(Project)),
                 db.scalar(select(func.count()).select_from(ProjectNode)),
-                db.scalar(select(func.count()).select_from(StatusLog)),
+                db.scalar(
+                    select(func.count())
+                    .select_from(OperationLog)
+                    .where(OperationLog.action == "状态变更")
+                ),
             )
     finally:
         engine.dispose()
@@ -45,7 +49,7 @@ def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
 def test_health_reports_version_0_12_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.17.8"
+    assert resp.json()["version"] == "0.18.0"
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):
     resp = _create(ready_client)
@@ -275,11 +279,11 @@ def test_delete_removes_project_nodes_and_logs_and_recreate_succeeds(ready_clien
     assert detail.status_code == 404
     assert detail.json() == {"detail": "project_not_found"}
     assert ready_client.get("/api/projects").json() == {"items": []}
-    assert _counts(settings) == (0, 0, 0)
+    assert _counts(settings) == (0, 0, 1)
 
     again = _create(ready_client, project_no="DEL-001", name="再建", model="M1")
     assert again.status_code == 201
-    assert _counts(settings) == (1, 28, 0)
+    assert _counts(settings) == (1, 28, 1)
 
 
 def test_delete_missing_project_404(ready_client):
@@ -308,7 +312,7 @@ def test_batch_delete_removes_selected_and_keeps_others(ready_client, settings):
 
     items = ready_client.get("/api/projects").json()["items"]
     assert [item["id"] for item in items] == [ids[2]]
-    assert _counts(settings) == (1, 28, 0)
+    assert _counts(settings) == (1, 28, 2)
 
 
 def test_batch_delete_missing_id_404_and_deletes_nothing(ready_client, settings):

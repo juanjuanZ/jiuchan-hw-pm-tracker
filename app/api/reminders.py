@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, get_db, require_active_auth
 from app.services import reminders as reminder_service
+from app.services.operation_logs import actor_name
 
 router = APIRouter()
 
@@ -96,5 +97,7 @@ def patch_reminder_settings(
         auth.admin.id,
         advance_days=payload.advance_days,
         in_app_enabled=payload.in_app_enabled,
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
     )
     return _settings_payload(advance_days, in_app_enabled)

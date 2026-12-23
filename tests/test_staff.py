@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import create_engine_for
-from app.models import AccountLog, Admin, Staff
+from app.models import Admin, OperationLog, Staff
 from tests.test_migrations import _columns, _run_alembic, _tables
 
 
@@ -302,10 +302,13 @@ def test_staff_account_creation_username_and_logs(app, settings, ready_client):
         assert row.staff_id == staff["id"]
         assert row.onboarding_completed is False
         logs = db.scalars(
-            select(AccountLog).where(AccountLog.target_id == account["id"])
+            select(OperationLog).where(
+                OperationLog.module == "账号",
+                OperationLog.target_id == account["id"],
+            )
         ).all()
         assert [(log.action, log.detail) for log in logs] == [
-            ("create", "人员管理开通")
+            ("新增", "人员管理开通")
         ]
     finally:
         db.close()
@@ -380,8 +383,21 @@ def test_staff_link_account_and_relink(settings, ready_client):
         assert old.is_active is True
         assert new.staff_id == first_staff["id"]
         assert new.is_active is True
-        logs = db.scalars(select(AccountLog).where(AccountLog.target_id == bob["id"])).all()
-        assert any("关联人员" in log.detail for log in logs)
+        logs = db.scalars(
+            select(OperationLog).where(
+                OperationLog.module == "人员",
+                OperationLog.target_type == "staff",
+                OperationLog.target_id == first_staff["id"],
+            )
+        ).all()
+        assert [
+            (log.action, log.field, log.old_value, log.new_value) for log in logs
+        ] == [
+            ("新增", None, None, None),
+            ("编辑", "关联账号", None, "alice Alice"),
+            ("编辑", "关联账号", "alice Alice", None),
+            ("编辑", "关联账号", None, "bob Bob"),
+        ]
     finally:
         db.close()
         engine.dispose()

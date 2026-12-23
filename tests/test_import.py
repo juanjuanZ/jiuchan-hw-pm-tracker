@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import create_engine_for
-from app.models import Project, ProjectNode, StatusLog
+from app.models import OperationLog, Project, ProjectNode
 from app.nodes import NODE_NAMES, NODE_TEMPLATE
 from app.services import importer
 from app.services.importer import MAX_FILE_BYTES, interpret_date_text, parse_import
@@ -85,12 +85,19 @@ def _snapshot(settings):
         logs = [
             {
                 "project_no": pno_by_id.get(log.project_id),
-                "old_status": log.old_status,
-                "new_status": log.new_status,
-                "operator": log.operator,
+                "old_status": log.old_value,
+                "new_status": log.new_value,
+                "operator": log.operator_name,
                 "created_at": log.created_at,
             }
-            for log in db.scalars(select(StatusLog).order_by(StatusLog.id)).all()
+            for log in db.scalars(
+                select(OperationLog)
+                .where(
+                    OperationLog.module == "项目",
+                    OperationLog.action == "状态变更",
+                )
+                .order_by(OperationLog.id)
+            ).all()
         ]
         return {"projects": project_rows, "logs": logs}
     finally:

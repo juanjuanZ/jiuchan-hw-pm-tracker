@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import create_engine_for
-from app.models import AccountLog, Project, ProjectNode, StatusLog
+from app.models import OperationLog, Project, ProjectNode
 from tests.test_import import _upload, _valid_row
 from tests.xlsx_factory import build_workbook
 
@@ -221,7 +221,12 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
 
     engine, db = _db(settings)
     try:
-        log = db.scalar(select(StatusLog).where(StatusLog.project_id == stopped_id))
+        log = db.scalar(
+            select(OperationLog).where(
+                OperationLog.project_id == stopped_id,
+                OperationLog.action == "状态变更",
+            )
+        )
         assert log is None
         project_row = db.get(Project, project_id)
         assert project_row.owner_account_id is None
@@ -447,13 +452,26 @@ def test_node_owner_account_snapshot_clear_updated_by_and_operator(settings, rea
     assert changed.status_code == 200, changed.text
     engine, db = _db(settings)
     try:
-        log = db.scalar(select(StatusLog).where(StatusLog.project_id == project_id))
-        assert log.operator == "管理员甲"
-        assert log.new_status == "已完成"
+        log = db.scalar(
+            select(OperationLog).where(
+                OperationLog.project_id == project_id,
+                OperationLog.action == "状态变更",
+            )
+        )
+        assert log.operator_name == "管理员甲"
+        assert log.new_value == "已完成"
         logs = db.scalars(
-            select(AccountLog).where(AccountLog.actor_id == 1)
+            select(OperationLog).where(
+                OperationLog.module == "账号",
+                OperationLog.operator_account_id == 1,
+            )
         ).all()
-        assert any(log.action == "update" and log.actor_name == "管理员甲" for log in logs)
+        assert any(
+            log.module == "账号"
+            and log.action == "编辑"
+            and log.operator_name == "管理员甲"
+            for log in logs
+        )
     finally:
         db.close()
         engine.dispose()
@@ -498,10 +516,16 @@ def test_import_uses_display_name_and_clears_owner_account(settings, ready_clien
 
     engine, db = _db(settings)
     try:
-        log = db.scalar(select(StatusLog).where(StatusLog.project_id == project_id))
-        assert log.operator == "导入（管理员甲）"
-        assert log.old_status == "进行中"
-        assert log.new_status == "已完成"
+        log = db.scalar(
+            select(OperationLog).where(
+                OperationLog.project_id == project_id,
+                OperationLog.action == "状态变更",
+                OperationLog.operator_name == "导入（管理员甲）",
+            )
+        )
+        assert log is not None
+        assert log.old_value == "进行中"
+        assert log.new_value == "已完成"
     finally:
         db.close()
         engine.dispose()

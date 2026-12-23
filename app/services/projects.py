@@ -10,17 +10,17 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import (
     Admin,
-    NodeChangeLog,
+    OperationLog,
     OverdueBackfill,
     OverdueSnapshot,
     Project,
     ProjectNode,
-    StatusLog,
 )
 from app.nodes import NODE_TEMPLATE
 from app.services import metrics
 from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
+from app.services.operation_logs import record_operation
 
 PHASE_BY_NODE_NO = {template.node_no: template.phase for template in NODE_TEMPLATE}
 
@@ -186,9 +186,13 @@ def _detail_payload(
     today = today or today_shanghai()
     nodes = _nodes_for_project(db, project.id)
     logs = db.scalars(
-        select(StatusLog)
-        .where(StatusLog.project_id == project.id)
-        .order_by(StatusLog.created_at.desc(), StatusLog.id.desc())
+        select(OperationLog)
+        .where(
+            OperationLog.project_id == project.id,
+            OperationLog.module == "项目",
+            OperationLog.action == "状态变更",
+        )
+        .order_by(OperationLog.created_at.desc(), OperationLog.id.desc())
     ).all()
     return {
         "project": build_row(project, nodes, today),
@@ -196,9 +200,9 @@ def _detail_payload(
         "status_logs": [
             {
                 "id": log.id,
-                "old_status": log.old_status,
-                "new_status": log.new_status,
-                "operator": log.operator,
+                "old_status": log.old_value or "",
+                "new_status": log.new_value or "",
+                "operator": log.operator_name,
                 "created_at": log.created_at.isoformat(),
             }
             for log in logs
@@ -340,18 +344,42 @@ def update_node(
     if updated_by is not None:
         node.updated_by = updated_by
     now = now or utcnow()
+    auto_fields: set[str] = set()
+    if final["status"] != before["status"]:
+        auto_fields = {
+            key
+            for key in ("actual_start_date", "actual_date")
+            if key not in changes
+        }
+    manual_after = {
+        key: (before[key] if key in auto_fields else value)
+        for key, value in final.items()
+    }
     record_node_changes(
         db,
         project,
         node.node_no,
         node.name,
         before,
-        final,
+        manual_after,
         operator=updated_by or "系统",
         operator_account_id=actor_id,
         source="手动",
         now=now,
     )
+    if auto_fields:
+        record_node_changes(
+            db,
+            project,
+            node.node_no,
+            node.name,
+            {key: before[key] for key in auto_fields},
+            {key: final[key] for key in auto_fields},
+            operator=updated_by or "系统",
+            operator_account_id=actor_id,
+            source="自动",
+            now=now,
+        )
     try:
         db.commit()
     except Exception:
@@ -425,6 +453,16 @@ def update_project(
     old_status = project.status
     status_changed = False
     dirty = False
+    logged_fields = (
+        ("name", "名称"),
+        ("owner", "负责人"),
+        ("owner_role", "负责人岗位"),
+        ("plan_start_date", "计划开始日"),
+        ("plan_finish_date", "计划完成日"),
+        ("risk_note", "风险备注"),
+        ("next_follow_up", "下次跟进日"),
+    )
+    before_values = {key: getattr(project, key) for key, _ in logged_fields}
     for field, value in final_changes.items():
         if field == "status":
             if value != project.status:
@@ -435,23 +473,61 @@ def update_project(
             setattr(project, field, value)
             dirty = True
     new_status = project.status
+    auto_started = False
+    auto_finished = False
     if old_status != "进行中" and new_status == "进行中" and project.actual_start_date is None:
         project.actual_start_date = today
         dirty = True
+        auto_started = True
     if old_status != "已完成" and new_status == "已完成" and project.actual_finish_date is None:
         project.actual_finish_date = today
         dirty = True
+        auto_finished = True
     if dirty:
         project.updated_at = now
-    if status_changed:
-        db.add(
-            StatusLog(
-                project_id=project.id,
-                old_status=old_status,
-                new_status=final_changes["status"],
+    if dirty:
+        for key, label in logged_fields:
+            old_value = before_values[key]
+            new_value = getattr(project, key)
+            if old_value == new_value:
+                continue
+            record_operation(
+                db,
+                module="项目",
+                action="编辑",
+                target_type="project",
+                target_name=project.name,
                 operator=operator,
+                operator_account_id=actor_id,
+                target_id=project.id,
+                project_id=project.id,
+                field=label,
+                old_value=old_value,
+                new_value=new_value,
                 created_at=now,
             )
+    if status_changed:
+        auto_parts = []
+        if auto_started:
+            auto_parts.append(f"自动带出实际开始日：{project.actual_start_date.isoformat()}")
+        if auto_finished:
+            auto_parts.append(f"自动带出实际完成日：{project.actual_finish_date.isoformat()}")
+        record_operation(
+            db,
+            module="项目",
+            action="状态变更",
+            target_type="project",
+            target_name=project.name,
+            operator=operator,
+            operator_account_id=actor_id,
+            target_id=project.id,
+            project_id=project.id,
+            field="状态",
+            old_value=old_status,
+            new_value=new_status,
+            detail="；".join(auto_parts) or None,
+            source="手动",
+            created_at=now,
         )
     try:
         db.commit()
@@ -536,18 +612,19 @@ def create_project(
                     node_progress=None,
                 )
             )
-            record_node_changes(
-                db,
-                project,
-                template.node_no,
-                template.name,
-                {},
-                {"status": "未开始", "owner_role": template.role},
-                operator=operator or "系统",
-                operator_account_id=operator_account_id,
-                source="手动",
-                now=now,
-            )
+        record_operation(
+            db,
+            module="项目",
+            action="新增",
+            target_type="project",
+            target_name=project.name,
+            operator=operator or "系统",
+            operator_account_id=operator_account_id,
+            target_id=project.id,
+            project_id=project.id,
+            detail=f"编号：{project.project_no}；型号：{project.model}",
+            created_at=now,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -558,16 +635,39 @@ def create_project(
     return _detail_payload(db, project, today=today)
 
 
-def _delete_projects(db: Session, projects: list[Project]) -> dict[str, int]:
+def _delete_projects(
+    db: Session,
+    projects: list[Project],
+    *,
+    operator: str | None = None,
+    operator_account_id: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
     ids = [project.id for project in projects]
     node_count = db.scalar(
         select(func.count()).select_from(ProjectNode).where(ProjectNode.project_id.in_(ids))
     )
+    now = now or utcnow()
     try:
-        db.execute(delete(NodeChangeLog).where(NodeChangeLog.project_id.in_(ids)))
+        for project in projects:
+            record_operation(
+                db,
+                module="项目",
+                action="删除",
+                target_type="project",
+                target_name=project.name,
+                operator=operator or "系统",
+                operator_account_id=operator_account_id,
+                target_id=project.id,
+                project_id=project.id,
+                detail=(
+                    f"编号：{project.project_no}；型号：{project.model}；"
+                    f"负责人：{project.owner}；状态：{project.status}"
+                ),
+                created_at=now,
+            )
         db.execute(delete(OverdueSnapshot).where(OverdueSnapshot.project_id.in_(ids)))
         db.execute(delete(OverdueBackfill).where(OverdueBackfill.project_id.in_(ids)))
-        db.execute(delete(StatusLog).where(StatusLog.project_id.in_(ids)))
         db.execute(delete(ProjectNode).where(ProjectNode.project_id.in_(ids)))
         db.execute(delete(Project).where(Project.id.in_(ids)))
         db.commit()
@@ -577,16 +677,42 @@ def _delete_projects(db: Session, projects: list[Project]) -> dict[str, int]:
     return {"deleted_projects": len(ids), "deleted_nodes": int(node_count or 0)}
 
 
-def delete_project(db: Session, project_id: int) -> dict[str, int]:
+def delete_project(
+    db: Session,
+    project_id: int,
+    *,
+    operator: str | None = None,
+    operator_account_id: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="project_not_found")
-    return _delete_projects(db, [project])
+    return _delete_projects(
+        db,
+        [project],
+        operator=operator,
+        operator_account_id=operator_account_id,
+        now=now,
+    )
 
 
-def delete_projects(db: Session, ids: list[int]) -> dict[str, int]:
+def delete_projects(
+    db: Session,
+    ids: list[int],
+    *,
+    operator: str | None = None,
+    operator_account_id: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
     unique_ids = list(dict.fromkeys(ids))
     projects = list(db.scalars(select(Project).where(Project.id.in_(unique_ids))).all())
     if len(projects) != len(unique_ids):
         raise HTTPException(status_code=404, detail="project_not_found")
-    return _delete_projects(db, projects)
+    return _delete_projects(
+        db,
+        projects,
+        operator=operator,
+        operator_account_id=operator_account_id,
+        now=now,
+    )

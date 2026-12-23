@@ -83,7 +83,7 @@ def seed_project(settings):
     from sqlalchemy.orm import sessionmaker
 
     from app.db import create_engine_for, utcnow
-    from app.models import Project, ProjectNode, StatusLog
+    from app.models import OperationLog, Project, ProjectNode
     from app.nodes import NODE_TEMPLATE
 
     engine = create_engine_for(settings.tracker_db_path)
@@ -144,11 +144,19 @@ def seed_project(settings):
             )
         for old_status, new_status, operator, created_at in logs or []:
             db.add(
-                StatusLog(
+                OperationLog(
                     project_id=project.id,
-                    old_status=old_status,
-                    new_status=new_status,
-                    operator=operator,
+                    target_id=project.id,
+                    target_type="project",
+                    target_name=project.name,
+                    module="项目",
+                    action="状态变更",
+                    field="状态",
+                    old_value=old_status,
+                    new_value=new_status,
+                    operator_name=operator,
+                    operator_account_id=None,
+                    source="导入" if operator.startswith("导入（") else "手动",
                     created_at=created_at,
                 )
             )
