@@ -14,7 +14,7 @@ import StarIcon from '../components/StarIcon';
 import PeriodJump from '../components/PeriodJump';
 import type { PeriodJumpTarget } from '../components/PeriodJump';
 import { apiErrorMessage } from '../api/client';
-import type { Account, AuthUser } from '../api/types';
+import type { Account, AuthUser, StaffOption } from '../api/types';
 import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
@@ -1102,6 +1102,7 @@ export function GanttBoard({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followedIds,
   onToggleFollow,
@@ -1113,6 +1114,7 @@ export function GanttBoard({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followedIds?: ReadonlySet<number>;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -1590,6 +1592,7 @@ export function GanttBoard({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
         />
       )}
@@ -1602,6 +1605,7 @@ export default function GanttPage({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followedIds,
   onToggleFollow,
@@ -1610,6 +1614,7 @@ export default function GanttPage({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followedIds?: ReadonlySet<number>;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -1684,6 +1689,7 @@ export default function GanttPage({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
           followedIds={followedIds}
           onToggleFollow={onToggleFollow}

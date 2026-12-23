@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, patchProject } from '../api/client';
-import type { Account, AuthUser, ProjectDetail, ProjectRow } from '../api/types';
+import type { Account, AuthUser, ProjectDetail, ProjectRow, StaffOption } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 import ProjectDetailHeader, {
   EDIT_FIELD_LABELS,
@@ -720,6 +720,41 @@ describe('ProjectDetailHeader inline editing', () => {
     h4.render();
     expect(collectElements(h4.tree()).some((el) => el.props.inputId === 'inline-owner')).toBe(false);
     expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('owner inline forwards staff options and saves picked linked staff with explicit account id', async () => {
+    const staffOptions = [
+      {
+        id: 31,
+        name: '员工丁',
+        job_role: '结构工程师',
+        system_role: null,
+        department: '生产部',
+        account_id: 77,
+      },
+    ];
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ owner: '员工丁', owner_role: '产品经理', owner_account_id: 77 })),
+    );
+    const h = headerHarness({ staffOptions });
+    click(byId(h.tree(), 'f-owner'));
+    h.render();
+    const combo = collectElements(h.tree()).find((el) => el.props.inputId === 'inline-owner');
+    expect(combo?.props.staffOptions).toEqual(staffOptions);
+    (
+      combo?.props.onPick as (
+        name: string,
+        role: string | null,
+        isAccount: boolean,
+        accountId?: number | null,
+      ) => void
+    )('员工丁', null, true, 77);
+    await flush();
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { owner: '员工丁', owner_role: '产品经理', owner_account_id: 77 },
+      undefined,
+    );
   });
 
   it('date inline validates pairs, saves valid/clear values with toast, cancels on Esc', async () => {

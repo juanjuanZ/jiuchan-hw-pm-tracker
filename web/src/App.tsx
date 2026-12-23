@@ -6,6 +6,7 @@ import {
   completeOnboarding,
   followProject,
   getReminderUnreadCount,
+  fetchStaffOptions,
   getWorkbenchFollows,
   listAccounts,
   login,
@@ -13,7 +14,7 @@ import {
   me,
   unfollowProject,
 } from './api/client';
-import type { Account, AuthUser } from './api/types';
+import type { Account, AuthUser, StaffOption } from './api/types';
 import OnboardingTour, { type TourNav } from './components/OnboardingTour';
 import Toast from './components/Toast';
 import Field, { FormFields } from './components/Field';
@@ -32,6 +33,7 @@ import {
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
 import AccountsPage from './pages/AccountsPage';
+import StaffPage from './pages/StaffPage';
 import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { CREATE_SUCCESS_TOAST, type CreateTab } from './pages/CreateProjectDialog';
 import ProjectDetailPage, { TOAST_MS } from './pages/ProjectDetailPage';
@@ -51,12 +53,13 @@ export type View =
   | { name: 'gantt' }
   | { name: 'stats' }
   | { name: 'accounts' }
+  | { name: 'staff' }
   | { name: 'reminders' }
   | { name: 'reminder-settings' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'workbench' | 'home' | 'list' | 'gantt' | 'stats' | 'accounts';
+type NavName = 'workbench' | 'home' | 'list' | 'gantt' | 'stats' | 'accounts' | 'staff';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'workbench', label: '我的工作台' },
@@ -73,6 +76,7 @@ const NAV_VIEWS: Record<NavName, View> = {
   gantt: { name: 'gantt' },
   stats: { name: 'stats' },
   accounts: { name: 'accounts' },
+  staff: { name: 'staff' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
@@ -83,6 +87,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   gantt: '甘特图',
   stats: '统计',
   accounts: '账号管理',
+  staff: '人员管理',
   reminders: '提醒中心',
   'reminder-settings': '个人设置',
 };
@@ -99,7 +104,12 @@ export function importsPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.17.6';
+export function staffPathname(pathname: string): string | null {
+  const match = /^(.*\/)?staff\/?$/.exec(pathname);
+  return match ? (match[1] ?? '/') : null;
+}
+
+export const APP_VERSION = '0.17.7';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -197,6 +207,7 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
 export function activeNav(view: View): NavName | null {
   if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
   if (view.name === 'accounts') return 'accounts';
+  if (view.name === 'staff') return 'staff';
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
   if (view.name === 'workbench' || (view.name === 'detail' && view.from === 'workbench')) {
     return 'workbench';
@@ -308,6 +319,26 @@ function NavIcon({ name }: { name: NavName }) {
         <circle cx="9" cy="7" r="4" />
         <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    );
+  }
+  if (name === 'staff') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="2" />
+        <path d="M15 9h4" />
+        <path d="M15 13h4" />
+        <path d="M5 17c1-2 6-2 8 0" />
       </svg>
     );
   }
@@ -682,6 +713,7 @@ export function ShellView({
   logoutError,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   onAccountsChanged,
   onNavigate,
@@ -706,6 +738,7 @@ export function ShellView({
   logoutError: string | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   onAccountsChanged?: () => void;
   onNavigate: (name: NavName) => void;
@@ -903,15 +936,26 @@ export function ShellView({
             );
           })}
           {admin && (
-            <button
-              type="button"
-              className={`sb-item${view.name === 'accounts' ? ' is-active' : ''}`}
-              aria-current={view.name === 'accounts' ? 'page' : undefined}
-              onClick={() => onNavigate('accounts')}
-            >
-              <NavIcon name="accounts" />
-              <span>账号管理</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`sb-item${view.name === 'accounts' ? ' is-active' : ''}`}
+                aria-current={view.name === 'accounts' ? 'page' : undefined}
+                onClick={() => onNavigate('accounts')}
+              >
+                <NavIcon name="accounts" />
+                <span>账号管理</span>
+              </button>
+              <button
+                type="button"
+                className={`sb-item${view.name === 'staff' ? ' is-active' : ''}`}
+                aria-current={view.name === 'staff' ? 'page' : undefined}
+                onClick={() => onNavigate('staff')}
+              >
+                <NavIcon name="staff" />
+                <span>人员管理</span>
+              </button>
+            </>
           )}
         </nav>
         <div className="sb-foot">
@@ -1019,6 +1063,12 @@ export function ShellView({
               onToast={showToast}
             />
           )}
+          {view.name === 'staff' && admin && (
+            <StaffPage
+              onToast={showToast}
+              onNavigateAccounts={() => onNavigate('accounts')}
+            />
+          )}
           {view.name === 'detail' && (
             <ProjectDetailPage
               projectId={view.projectId}
@@ -1028,6 +1078,7 @@ export function ShellView({
               user={user}
               accounts={accounts}
               accountsError={accountsError}
+              staffOptions={staffOptions}
               onRetryAccounts={onRetryAccounts}
               followed={followedIds?.has(view.projectId) ?? false}
               onToggleFollow={onToggleFollow}
@@ -1052,6 +1103,7 @@ export function ShellView({
               user={user}
               accounts={accounts}
               accountsError={accountsError}
+              staffOptions={staffOptions}
               onRetryAccounts={onRetryAccounts}
               followedIds={followedIds}
               onToggleFollow={onToggleFollow}
@@ -1089,6 +1141,7 @@ export function ShellView({
           }}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
         />
       )}
@@ -1189,6 +1242,7 @@ export default function App() {
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [accountsTick, setAccountsTick] = useState(0);
   const [followedIds, setFollowedIds] = useState<ReadonlySet<number>>(new Set());
   const followPendingRef = useRef<Map<number, Promise<void>>>(new Map());
@@ -1196,6 +1250,13 @@ export default function App() {
   const [tourReplay, setTourReplay] = useState(false);
   const tourAutoShown = useRef(false);
   const tourSnapshot = useRef<TourSnapshot | null>(null);
+  const pendingStaffRoute = useRef(false);
+
+  function takePendingStaffView(u: AuthUser): View {
+    if (!pendingStaffRoute.current) return DEFAULT_VIEW;
+    pendingStaffRoute.current = false;
+    return isAdmin(u) ? NAV_VIEWS.staff : DEFAULT_VIEW;
+  }
 
   function loadUser() {
     setScreen('loading');
@@ -1203,6 +1264,7 @@ export default function App() {
       .then((raw) => {
         const u = normalizeAuthUser(raw);
         setUser(u);
+        setView(takePendingStaffView(u));
         setScreen(resolveAuthScreen(u));
       })
       .catch((err: unknown) => {
@@ -1210,6 +1272,24 @@ export default function App() {
         else setScreen('load-error');
       });
   }
+
+  useEffect(() => {
+    if (screen !== 'shell' || !user) {
+      setStaffOptions([]);
+      return;
+    }
+    let cancelled = false;
+    fetchStaffOptions()
+      .then((result) => {
+        if (!cancelled) setStaffOptions(result.items);
+      })
+      .catch(() => {
+        if (!cancelled) setStaffOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screen, user]);
 
   useEffect(() => {
     if (screen !== 'shell' || !user || !isAdmin(user)) {
@@ -1254,7 +1334,9 @@ export default function App() {
   useEffect(() => {
     const pathname = window.location.pathname;
     const importsBase = importsPathname(pathname);
-    const next = importsBase ?? homePathname(pathname);
+    const staffBase = staffPathname(pathname);
+    const next = importsBase ?? staffBase ?? homePathname(pathname);
+    if (staffBase !== null) pendingStaffRoute.current = true;
     if (next !== pathname) window.history.replaceState(null, '', next);
     if (importsBase !== null) {
       setCreateTab('import');
@@ -1279,7 +1361,7 @@ export default function App() {
       .then(refreshAuthUser)
       .then((u) => {
         setUser(u);
-        setView(DEFAULT_VIEW);
+        setView(takePendingStaffView(u));
         setShellToast(null);
         setScreen(resolveAuthScreen(u));
       })
@@ -1299,7 +1381,7 @@ export default function App() {
       .then(refreshAuthUser)
       .then((u) => {
         setUser(u);
-        setView(DEFAULT_VIEW);
+        setView(takePendingStaffView(u));
         setShellToast(PASSWORD_SAVED_TOAST);
         setScreen(resolveAuthScreen(u));
       })
@@ -1332,6 +1414,10 @@ export default function App() {
   function handleNavigate(name: NavName) {
     if (name === 'accounts') {
       if (isAdmin(user)) setView(NAV_VIEWS.accounts);
+      return;
+    }
+    if (name === 'staff') {
+      if (isAdmin(user)) setView(NAV_VIEWS.staff);
       return;
     }
     if (
@@ -1376,7 +1462,11 @@ export default function App() {
     if (user) {
       refreshAuthUser(user).then((next) => {
         setUser(next);
-        if (!isAdmin(next)) setView((prev) => (prev.name === 'accounts' ? NAV_VIEWS.list : prev));
+        if (!isAdmin(next)) {
+          setView((prev) =>
+            prev.name === 'accounts' || prev.name === 'staff' ? NAV_VIEWS.list : prev,
+          );
+        }
       });
     }
   }
@@ -1441,6 +1531,7 @@ export default function App() {
           logoutError={logoutError}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={retryAccounts}
           onAccountsChanged={handleAccountsChanged}
           onNavigate={handleNavigate}

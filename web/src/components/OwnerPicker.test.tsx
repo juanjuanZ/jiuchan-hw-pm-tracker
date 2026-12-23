@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OWNER_ROLES, type Account } from '../api/types';
+import { OWNER_ROLES, type Account, type StaffOption } from '../api/types';
 import OwnerPicker, {
   activeOwnerOptions,
   clearOwner,
@@ -11,6 +11,9 @@ import OwnerPicker, {
   ownerOptionsFor,
   scrollOwnerOptionIntoView,
   selectOwnerOption,
+  ownerStaffLabel,
+  staffPickRole,
+  uncoveredOwnerAccounts,
   type OwnerFields,
 } from './OwnerPicker';
 import Select, { type SelectOption } from './Select';
@@ -38,6 +41,63 @@ const accounts: Account[] = [
 ];
 
 const active = activeOwnerOptions(accounts);
+
+const staffOptions: StaffOption[] = [
+  {
+    id: 11,
+    name: '卡罗尔',
+    job_role: '结构工程师',
+    system_role: '结构工程师',
+    department: '研发部',
+    account_id: 4,
+  },
+  {
+    id: 12,
+    name: '员工乙',
+    job_role: '品质主管',
+    system_role: null,
+    department: '品质部',
+    account_id: null,
+  },
+  {
+    id: 13,
+    name: '员工丙',
+    job_role: '结构工程师',
+    system_role: '非系统岗位',
+    department: '外协部',
+    account_id: null,
+  },
+  {
+    id: 14,
+    name: '员工丁',
+    job_role: '结构工程师',
+    system_role: '品质主管',
+    department: '生产部',
+    account_id: null,
+  },
+  {
+    id: 15,
+    name: '员工乙',
+    job_role: '结构工程师',
+    system_role: '结构工程师',
+    department: '结构部',
+    account_id: null,
+  },
+  {
+    id: 16,
+    name: '员工戊',
+    job_role: '',
+    system_role: null,
+    department: '',
+    account_id: null,
+  },
+];
+
+function staffOption(id: number): StaffOption {
+  const found = staffOptions.find((item) => item.id === id);
+  if (!found) throw new Error(`staff ${id} not found`);
+  return found;
+}
 
 function pickerProps(props: Partial<Parameters<typeof OwnerPicker>[0]> = {}) {
   return {
@@ -525,10 +585,201 @@ describe('OwnerCombo inline positioning', () => {
         (el) => el.props.role === 'option' && el.props['data-name'] === '爱丽丝',
       );
       (option?.props.onClick as (() => void) | undefined)?.();
-      expect(onPick).toHaveBeenCalledWith('爱丽丝', '产品经理', true);
+      expect(onPick).toHaveBeenCalledWith('爱丽丝', '产品经理', true, 2);
     } finally {
       g.window = prevWindow;
       g.document = prevDocument;
     }
+  });
+});
+
+describe('OwnerPicker staff options', () => {
+  it('merges active staff with uncovered active accounts and dedupes by account_id', () => {
+    const options = ownerOptionsFor(accounts, '', staffOptions);
+    expect(
+      options.map((option) =>
+        option.kind === 'staff'
+          ? `s${option.staff.id}`
+          : option.kind === 'account'
+            ? `a${option.account.id}`
+            : 'manual',
+      ),
+    ).toEqual(['s11', 's12', 's13', 's14', 's15', 's16', 'a2']);
+    expect(options.some((option) => option.kind === 'account' && option.account.id === 4)).toBe(false);
+    const linked = options.find((option) => option.kind === 'staff' && option.staff.id === 11);
+    expect(linked).toMatchObject({ kind: 'staff', label: '卡罗尔 · 结构工程师' });
+    expect(uncoveredOwnerAccounts(accounts, staffOptions).map((a) => a.id)).toEqual([2]);
+  });
+
+  it('labels staff by name · role, prefers system_role, falls back to job_role and marks duplicate names', () => {
+    expect(ownerStaffLabel(staffOption(11), staffOptions, uncoveredOwnerAccounts(accounts, staffOptions))).toBe(
+      '卡罗尔 · 结构工程师',
+    );
+    expect(ownerStaffLabel(staffOption(14), staffOptions)).toBe('员工丁 · 品质主管');
+    expect(ownerStaffLabel(staffOption(13), staffOptions)).toBe('员工丙 · 非系统岗位');
+    expect(ownerStaffLabel(staffOption(12), staffOptions)).toBe('员工乙 · 品质主管（品质部）');
+    expect(ownerStaffLabel(staffOption(15), staffOptions)).toBe('员工乙 · 结构工程师（结构部）');
+    expect(ownerStaffLabel(staffOption(16), staffOptions)).toBe('员工戊');
+  });
+
+  it('searches staff by name, job_role, system_role and department with normalized text', () => {
+    const ids = (query: string) =>
+      ownerOptionsFor(accounts, query, staffOptions).map((option) =>
+        option.kind === 'staff' ? option.staff.id : option.kind,
+      );
+    expect(ids('研发部')).toEqual([11]);
+    expect(ids(' 品质部 ')).toEqual([12]);
+    expect(ids('非系统岗位')).toEqual([13]);
+    expect(ids('品质主管')).toEqual([12, 14]);
+    expect(ids('结构工程师')).toEqual([11, 13, 14, 15]);
+    expect(ids('员工丙')).toEqual([13]);
+  });
+
+  it('only auto-fills roles that are in the 15 owner roles and keeps the current role otherwise', () => {
+    const linked = ownerOptionsFor(accounts, '卡罗尔', staffOptions)[0];
+    expect(selectOwnerOption({ owner: '', owner_role: '产品经理', owner_account_id: null }, linked)).toEqual({
+      owner: '卡罗尔',
+      owner_role: '结构工程师',
+      owner_account_id: 4,
+    });
+
+    const matchedSystemRole = ownerOptionsFor(accounts, '员工丁', staffOptions)[0];
+    expect(selectOwnerOption({ owner: '', owner_role: '交付经理', owner_account_id: null }, matchedSystemRole)).toEqual({
+      owner: '员工丁',
+      owner_role: '品质主管',
+      owner_account_id: null,
+    });
+
+    const noSystemRole = ownerOptionsFor(accounts, '员工乙', staffOptions).find(
+      (option) => option.kind === 'staff' && option.staff.id === 12,
+    );
+    expect(noSystemRole).toBeTruthy();
+    expect(selectOwnerOption({ owner: '', owner_role: '交付经理', owner_account_id: null }, noSystemRole!)).toEqual({
+      owner: '员工乙',
+      owner_role: '交付经理',
+      owner_account_id: null,
+    });
+
+    const unmatchedSystemRole = ownerOptionsFor(accounts, '员工丙', staffOptions)[0];
+    expect(staffPickRole(staffOption(13))).toBeNull();
+    expect(selectOwnerOption({ owner: '', owner_role: '交付经理', owner_account_id: null }, unmatchedSystemRole)).toEqual({
+      owner: '员工丙',
+      owner_role: '交付经理',
+      owner_account_id: null,
+    });
+  });
+
+  it('keeps manual entry when no candidate matches and falls back to accounts when staff options are absent', () => {
+    expect(ownerOptionsFor(accounts, '外部人员', staffOptions)).toEqual([
+      {
+        kind: 'manual',
+        name: '外部人员',
+        label: '使用『外部人员』作为负责人（手填，不关联账号）',
+      },
+    ]);
+    const fallback = ownerOptionsFor(accounts, '', []);
+    expect(fallback.map((option) => (option.kind === 'account' ? option.account.id : option.kind))).toEqual([2, 4]);
+  });
+
+  it('opens filtered staff options in the picker and emits linked or unlinked selections', () => {
+    const changes: OwnerFields[] = [];
+    const h = createHookHarness(
+      OwnerPicker,
+      pickerProps({
+        staffOptions,
+        value: { owner: '', owner_role: '结构工程师', owner_account_id: null },
+        onChange: (next) => changes.push(next),
+      }),
+    );
+    const inputOf = () =>
+      collectElements(h.tree()).find((el) => el.props.id === 'owner-account')!;
+    (inputOf().props.onFocus as () => void)();
+    h.render();
+    (inputOf().props.onChange as (event: unknown) => void)({ target: { value: '研发部' } });
+    h.render();
+    const options = () => collectElements(h.tree()).filter((el) => el.type === 'li');
+    expect(options().map((el) => el.props.children)).toEqual(['卡罗尔 · 结构工程师']);
+    (options()[0].props.onClick as () => void)();
+    expect(changes).toEqual([
+      { owner: '卡罗尔', owner_role: '结构工程师', owner_account_id: 4 },
+    ]);
+
+    const unlinkedChanges: OwnerFields[] = [];
+    const h2 = createHookHarness(
+      OwnerPicker,
+      pickerProps({
+        staffOptions,
+        value: { owner: '', owner_role: '交付经理', owner_account_id: null },
+        onChange: (next) => unlinkedChanges.push(next),
+      }),
+    );
+    const inputOf2 = () =>
+      collectElements(h2.tree()).find((el) => el.props.id === 'owner-account')!;
+    (inputOf2().props.onFocus as () => void)();
+    h2.render();
+    (inputOf2().props.onChange as (event: unknown) => void)({ target: { value: '员工丙' } });
+    h2.render();
+    const unlinked = collectElements(h2.tree()).filter((el) => el.type === 'li');
+    expect(unlinked.map((el) => el.props.children)).toEqual(['员工丙 · 非系统岗位']);
+    (unlinked[0].props.onClick as () => void)();
+    expect(unlinkedChanges).toEqual([
+      { owner: '员工丙', owner_role: '交付经理', owner_account_id: null },
+    ]);
+  });
+
+  it('shows account candidates when staff options are missing', () => {
+    const h = createHookHarness(OwnerPicker, pickerProps());
+    const input = collectElements(h.tree()).find((el) => el.props.id === 'owner-account')!;
+    (input.props.onFocus as () => void)();
+    h.render();
+    expect(
+      collectElements(h.tree())
+        .filter((el) => el.type === 'li')
+        .map((el) => el.props.children),
+    ).toEqual(['爱丽丝', '卡罗尔']);
+  });
+});
+
+describe('OwnerCombo staff options', () => {
+  it('picks linked and unlinked staff with account linkage only when account_id exists', () => {
+    const onPick = vi.fn();
+    const h = createHookHarness(OwnerCombo, {
+      mode: 'inline' as const,
+      inputId: 'oc-staff',
+      ariaLabel: '负责人',
+      accounts,
+      staffOptions,
+      selected: { name: '', role: '结构工程师', isAccount: false },
+      onPick,
+      onClear: vi.fn(),
+    });
+    const options = () => collectElements(h.tree()).filter((el) => el.props.role === 'option');
+    const linked = options().find(
+      (el) => el.props['data-kind'] === 'staff' && el.props['data-name'] === '卡罗尔',
+    );
+    expect(linked).toBeTruthy();
+    expect(
+      options().some((el) => el.props['data-kind'] === 'account' && el.props['data-name'] === '卡罗尔'),
+    ).toBe(false);
+    (linked!.props.onClick as () => void)();
+    expect(onPick).toHaveBeenLastCalledWith('卡罗尔', '结构工程师', true, 4);
+
+    const onPickUnlinked = vi.fn();
+    const h2 = createHookHarness(OwnerCombo, {
+      mode: 'inline' as const,
+      inputId: 'oc-staff-2',
+      ariaLabel: '负责人',
+      accounts,
+      staffOptions: [staffOption(12)],
+      selected: { name: '', role: '产品经理', isAccount: false },
+      onPick: onPickUnlinked,
+      onClear: vi.fn(),
+    });
+    const unlinked = collectElements(h2.tree()).find(
+      (el) => el.props['data-kind'] === 'staff' && el.props['data-name'] === '员工乙',
+    );
+    expect(unlinked).toBeTruthy();
+    (unlinked!.props.onClick as () => void)();
+    expect(onPickUnlinked).toHaveBeenLastCalledWith('员工乙', null, false, null);
   });
 });

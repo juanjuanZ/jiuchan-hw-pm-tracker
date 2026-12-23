@@ -26,6 +26,7 @@ import App, {
   detailView,
   homePathname,
   importsPathname,
+  staffPathname,
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
@@ -229,16 +230,20 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.17.6');
-    expect(html).toContain('退出');
+    expect(APP_VERSION).toBe('0.17.7');    expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
     expect(html.indexOf('首页')).toBeLessThan(html.indexOf('退出'));
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(6);
+    expect(html.match(/class="sb-item/g)?.length).toBe(7);
     expect(html).toContain('<span>账号管理</span>');
+    expect(html).toContain('<span>人员管理</span>');
+    const accountsIdx = html.indexOf('<span>账号管理</span>');
+    const staffIdx = html.indexOf('<span>人员管理</span>');
+    expect(accountsIdx).toBeGreaterThan(-1);
+    expect(staffIdx).toBeGreaterThan(accountsIdx);
     const workbenchIdx = html.indexOf('<span>我的工作台</span>');
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
@@ -379,6 +384,15 @@ describe('App shell views', () => {
     expect(importsPathname('/')).toBeNull();
   });
 
+  it('normalizes staff pathnames to the app base path', () => {
+    expect(staffPathname('/staff')).toBe('/');
+    expect(staffPathname('/staff/')).toBe('/');
+    expect(staffPathname('/tracker/staff')).toBe('/tracker/');
+    expect(staffPathname('/tracker/staff/')).toBe('/tracker/');
+    expect(staffPathname('/tracker/list')).toBeNull();
+    expect(staffPathname('/')).toBeNull();
+  });
+
   it('list header opens the create dialog on the single tab and empty state opens the import tab', () => {
     createCapture.props = null;
     const onOpenCreate = vi.fn();
@@ -494,6 +508,7 @@ describe('account display, password entry and admin-only accounts', () => {
     expect(html).toContain('爱丽丝（成员）');
     expect(html).toContain('修改密码');
     expect(html).not.toContain('账号管理');
+    expect(html).not.toContain('人员管理');
     expect(pageCapture.list?.canManage).toBe(false);
     expect(pageCapture.list?.onCreateProject).toBeUndefined();
     expect(pageCapture.list?.onOpenCreateImport).toBeUndefined();
@@ -505,6 +520,13 @@ describe('account display, password entry and admin-only accounts', () => {
     );
     expect(accountsHtml).not.toContain('id="v-accounts"');
     expect(accountsHtml).not.toContain('class="view accounts-page"');
+
+    const staffHtml = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'staff' } })} />,
+    );
+    expect(staffHtml).not.toContain('id="v-staff"');
+    expect(staffHtml).not.toContain('class="view staff-page"');
+    expect(staffHtml).not.toContain('aria-label="人员管理"');
 
     createCapture.props = null;
     const createHtml = renderToStaticMarkup(
@@ -523,6 +545,18 @@ describe('account display, password entry and admin-only accounts', () => {
     expect(html).toContain('id="v-accounts"');
     expect(html).toContain('class="view accounts-page"');
     expect(html).toContain('账号管理');
+  });
+
+  it('admin renders staff view when navigated and marks staff nav active', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: adminUser, view: { name: 'staff' } })} />,
+    );
+    expect(html).toContain('id="v-staff"');
+    expect(html).toContain('class="view staff-page"');
+    expect(html).toContain('class="topbar-title">人员管理</h1>');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>人员管理<\/span>/,
+    );
   });
 });
 

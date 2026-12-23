@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiErrorMessage, createProject } from '../api/client';
 import { OWNER_ROLES, statusLabel } from '../api/types';
-import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
+import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus, StaffOption } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import Field, { FieldPair, FormFields } from '../components/Field';
 import {
@@ -220,6 +220,7 @@ export default function CreateProjectDialog({
   onCreated,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
 }: {
   initialTab?: CreateTab;
@@ -228,6 +229,7 @@ export default function CreateProjectDialog({
   onCreated: () => void;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
 }) {
   const [tab, setTab] = useState<CreateTab>(initialTab);
@@ -525,6 +527,7 @@ export default function CreateProjectDialog({
                       }}
                       accounts={accounts}
                       accountsError={accountsError}
+                      staffOptions={staffOptions}
                       onRetryAccounts={onRetryAccounts}
                       disabled={saving}
                       ownerLabel="负责人"

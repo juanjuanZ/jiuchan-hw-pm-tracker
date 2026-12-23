@@ -8,6 +8,7 @@ import type {
   ProjectPatch,
   ProjectRow,
   ProjectStatus,
+  StaffOption,
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import DateBox, { parseLoose } from '../components/DateBox';
@@ -276,6 +277,7 @@ export type ProjectDetailHeaderProps = {
   project: ProjectRow;
   user: AuthUser | null;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   onSaved?: (detail: ProjectDetail) => void;
   showToast?: (message: string) => void;
 };
@@ -286,6 +288,7 @@ export default function ProjectDetailHeader({
   project,
   user,
   accounts = [],
+  staffOptions = [],
   onSaved,
   showToast,
 }: ProjectDetailHeaderProps) {
@@ -521,10 +524,18 @@ export default function ProjectDetailHeader({
     else setActiveIdx(attemptedIdx);
   }
 
-  async function handleOwnerPick(name: string, role: string | null, isAccount: boolean) {
+  async function handleOwnerPick(
+    name: string,
+    role: string | null,
+    isAccount: boolean,
+    pickedAccountId?: number | null,
+  ) {
     if (savingRef.current) return;
     const nextRole = ownerPickRole(role, current.owner_role, '产品经理');
-    const accountId = accountIdFor(accounts, name, role, isAccount);
+    const accountId =
+      pickedAccountId !== undefined
+        ? pickedAccountId
+        : accountIdFor(accounts, name, role, isAccount);
     const result = await patchAndApply(
       { owner: name, owner_role: nextRole, owner_account_id: accountId },
       undefined,
@@ -687,6 +698,7 @@ export default function ProjectDetailHeader({
               inputId="inline-owner"
               ariaLabel="项目负责人"
               accounts={accounts}
+              staffOptions={staffOptions}
               query={ownerDraft}
               selected={{
                 name: current.owner || '',
@@ -950,6 +962,7 @@ export default function ProjectDetailHeader({
           project={current}
           user={user}
           accounts={accounts}
+          staffOptions={staffOptions}
           onClose={() => {
             setModalOpen(false);
             setStopConfirm(null);
@@ -1036,6 +1049,7 @@ export type ProjectEditModalProps = {
   project: ProjectRow;
   user: AuthUser | null;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   onClose: (focusTrigger?: boolean) => void;
   onSaved: (detail: ProjectDetail) => void;
   showToast?: (message: string) => void;
@@ -1045,6 +1059,7 @@ export function ProjectEditModal({
   project,
   user,
   accounts = [],
+  staffOptions = [],
   onClose,
   onSaved,
   showToast,
@@ -1412,20 +1427,24 @@ export function ProjectEditModal({
                         inputId="e-owner"
                         ariaLabel="项目负责人"
                         accounts={accounts}
+                        staffOptions={staffOptions}
                         selected={{
                           name: draft.owner,
                           role: draft.ownerRole,
                           isAccount: draft.ownerIsAccount,
                         }}
                         defaultRole="产品经理"
-                        onPick={(name, role, isAccount) => {
+                        onPick={(name, role, isAccount, pickedAccountId) => {
                           const nextRole = ownerPickRole(role, draft.ownerRole, '产品经理');
                           setDraft((prev) => ({
                             ...prev,
                             owner: name,
                             ownerRole: nextRole,
                             ownerIsAccount: isAccount,
-                            ownerAccountId: accountIdFor(accounts, name, role, isAccount),
+                            ownerAccountId:
+                              pickedAccountId !== undefined
+                                ? pickedAccountId
+                                : accountIdFor(accounts, name, role, isAccount),
                           }));
                         }}
                         onClear={() => {

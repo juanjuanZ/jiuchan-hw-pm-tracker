@@ -23,6 +23,7 @@ import type {
   ProjectPatch,
   ProjectRow,
   ProjectStatus,
+  StaffOption,
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
@@ -747,6 +748,7 @@ export function NodeEditDialog({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
 }: {
   node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'>;
@@ -759,6 +761,7 @@ export function NodeEditDialog({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
 }) {
   const nodeNo = node.node_no;
@@ -919,6 +922,7 @@ export function NodeEditDialog({
                 }}
                 accounts={accounts}
                 accountsError={accountsError}
+                staffOptions={staffOptions}
                 onRetryAccounts={onRetryAccounts}
                 disabled={saving}
                 defaultRole={node.owner_role || '产品经理'}
@@ -1195,6 +1199,7 @@ export function NodeTable({
   focusedNodeNo = null,
   projectId,
   accounts,
+  staffOptions,
   member,
   user,
   ownAccountId,
@@ -1213,6 +1218,7 @@ export function NodeTable({
   focusedNodeNo?: number | null;
   projectId?: number;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   member?: boolean;
   user?: AuthUser | null;
   ownAccountId?: number | null;
@@ -1223,6 +1229,7 @@ export function NodeTable({
   if (
     projectId !== undefined ||
     accounts !== undefined ||
+    staffOptions !== undefined ||
     member !== undefined ||
     user !== undefined ||
     ownAccountId !== undefined ||
@@ -1243,6 +1250,7 @@ export function NodeTable({
         focusedNodeNo={focusedNodeNo}
         projectId={projectId}
         accounts={accounts}
+        staffOptions={staffOptions}
         member={member}
         user={user}
         ownAccountId={ownAccountId}
@@ -1648,6 +1656,7 @@ export function ProjectFields({
   saving,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   onFieldChange,
   onOwnerChange,
@@ -1661,6 +1670,7 @@ export function ProjectFields({
   saving: boolean;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   onFieldChange: (field: ProjectFieldKey, value: string) => void;
   onOwnerChange: (next: OwnerFields) => void;
@@ -1712,6 +1722,7 @@ export function ProjectFields({
           }}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
           disabled={saving}
           defaultRole="产品经理"
@@ -1857,6 +1868,7 @@ export default function ProjectDetailPage({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followed = false,
   onToggleFollow,
@@ -1869,6 +1881,7 @@ export default function ProjectDetailPage({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followed?: boolean;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -2410,6 +2423,7 @@ export default function ProjectDetailPage({
           project={project}
           user={user}
           accounts={accounts}
+          staffOptions={staffOptions}
           showToast={showToast}
           onSaved={(nextDetail) => {
             setDetail(nextDetail);
@@ -2478,6 +2492,7 @@ export default function ProjectDetailPage({
           focusedNodeNo={focusedNodeNo}
           projectId={project.id}
           accounts={accounts}
+          staffOptions={staffOptions}
           member={member}
           user={user}
           onSaved={(node) => {
@@ -2528,6 +2543,7 @@ export default function ProjectDetailPage({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
         />
       )}
