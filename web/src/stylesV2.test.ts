@@ -52,8 +52,10 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(ganttCss).toMatch(/\.gt-mark \.gt-dia\{[^}]*background:#6b7280/);
     expect(ganttCss).not.toMatch(/\.gt-mark\.is-done \.gt-dia\s*\{/);
     expect(ganttCss).toContain('.gt-mark.is-done .gt-nlabel{color:#237804}');
-    expect(ganttCss).toContain('.gt-rh-mo.is-lclip,.gt-rh-mo2.is-lclip{justify-content:flex-start;padding-left:4px;overflow:visible;z-index:1}');
-    expect(ganttCss).toContain('.gt-rh-mo.is-rclip,.gt-rh-mo2.is-rclip{justify-content:flex-end;padding-right:4px;overflow:visible;z-index:1}');
+    expect(ganttCss).toMatch(/\.gt-rh-mo2\{[^}]*overflow:hidden/);
+    expect(ganttCss).toContain('.gt-rh-mo.is-lclip,.gt-rh-mo2.is-lclip{justify-content:flex-start;padding-left:4px;overflow:hidden}');
+    expect(ganttCss).toContain('.gt-rh-mo.is-rclip,.gt-rh-mo2.is-rclip{justify-content:flex-end;padding-right:4px;overflow:hidden}');
+    expect(ganttCss).not.toContain('overflow:visible;z-index:1');
   });
 
   it('keeps date columns wide enough in detail, ledger and gantt styles', () => {

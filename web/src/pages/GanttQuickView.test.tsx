@@ -36,6 +36,7 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     owner_account_id: null,
     plan_start_date: '2026-12-01',
     plan_finish_date: '2026-12-31',
+    actual_start_date: null,
     actual_finish_date: null,
     risk_note: '',
     next_follow_up: null,

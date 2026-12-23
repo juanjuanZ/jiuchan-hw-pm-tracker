@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, patchNode } from '../api/client';
-import type { Account, AuthUser, Phase, PhaseProgress, ProjectNode } from '../api/types';
+import type { Account, AuthUser, Phase, PhaseProgress, ProjectNode, StaffOption } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 import OwnerCombo from '../components/OwnerCombo';
 import DateBox, { parseLoose } from '../components/DateBox';
@@ -443,6 +443,72 @@ describe('ProjectNodeTable inline editing', () => {
     h4.render();
     expect(collectElements(h4.tree()).some((el) => el.props.inputId === 'node-inline-owner')).toBe(false);
     expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+  });
+
+  it('owner inline forwards staff options and saves linked or unlinked staff picks', async () => {
+    const staffOptions: StaffOption[] = [
+      {
+        id: 21,
+        name: '员工丁',
+        job_role: '结构工程师',
+        system_role: '品质主管',
+        department: '生产部',
+        account_id: 8,
+      },
+      {
+        id: 22,
+        name: '员工丙',
+        job_role: '结构工程师',
+        system_role: '非系统岗位',
+        department: '外协部',
+        account_id: null,
+      },
+    ];
+    mockedPatchNode.mockResolvedValue(
+      node({ owner_name: '员工丁', owner_role: '品质主管', owner_account_id: 8 }),
+    );
+    const h = tableHarness({ staffOptions });
+    click(byId(h.tree(), 'nf-p7-n1-owner'));
+    h.render();
+    const combo = collectElements(h.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    expect(combo?.props.staffOptions).toEqual(staffOptions);
+    (
+      combo?.props.onPick as (
+        name: string,
+        role: string | null,
+        isAccount: boolean,
+        accountId?: number | null,
+      ) => void
+    )('员工丁', '品质主管', true, 8);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '员工丁',
+      owner_role: '品质主管',
+      owner_account_id: 8,
+    });
+
+    mockedPatchNode.mockReset();
+    mockedPatchNode.mockResolvedValue(
+      node({ owner_name: '员工丙', owner_role: '产品经理', owner_account_id: null }),
+    );
+    const h2 = tableHarness({ staffOptions });
+    click(byId(h2.tree(), 'nf-p7-n1-owner'));
+    h2.render();
+    const combo2 = collectElements(h2.tree()).find((el) => el.props.inputId === 'node-inline-owner');
+    (
+      combo2?.props.onPick as (
+        name: string,
+        role: string | null,
+        isAccount: boolean,
+        accountId?: number | null,
+      ) => void
+    )('员工丙', null, false, null);
+    await flush();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      owner_name: '员工丙',
+      owner_role: '产品经理',
+      owner_account_id: null,
+    });
   });
 
   it('owner combo lists only names, max 8 options with hand-fill and more hint, no .op-sub', () => {

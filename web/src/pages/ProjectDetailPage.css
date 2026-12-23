@@ -759,6 +759,7 @@ textarea.inline-input{height:40px;padding:1px 10px;line-height:19px;resize:none}
 .mf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px;align-items:start}
 .mf-grid .mf{margin-bottom:0}
 .mf-grid .mf.span-all{grid-column:1/-1}
+.mf .ro{display:flex;align-items:center;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--line2);font-size:13px;color:var(--ink2);cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .modal-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:14px 20px 6px}
 .modal-hd h3{font-size:15px;font-weight:600;margin:0;line-height:22px}
 .modal-x{width:26px;height:26px;border:0;background:transparent;border-radius:var(--r-tag);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;font-size:16px;line-height:1;flex:0 0 26px;margin-top:-2px}

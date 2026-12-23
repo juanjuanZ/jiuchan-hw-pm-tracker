@@ -115,6 +115,7 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     owner_account_id: null,
     plan_start_date: '2026-12-01',
     plan_finish_date: '2026-12-31',
+    actual_start_date: null,
     actual_finish_date: null,
     risk_note: '',
     next_follow_up: null,
@@ -295,7 +296,6 @@ describe('status helpers', () => {
       'status',
       'plan_start_date',
       'plan_finish_date',
-      'actual_finish_date',
       'risk_note',
       'next_follow_up',
     ];
@@ -338,16 +338,16 @@ describe('buildProjectPatch', () => {
     expect(buildProjectPatch('owner', ' 李四 ')).toEqual({ patch: { owner: '李四' } });
     expect(buildProjectPatch('status', '停止')).toEqual({ patch: { status: '停止' } });
     expect(buildProjectPatch('plan_finish_date', '')).toEqual({
-      patch: { plan_finish_date: null },
+      error: '计划完成日不能为空',
     });
     expect(buildProjectPatch('plan_start_date', '')).toEqual({
-      patch: { plan_start_date: null },
+      error: '计划开始日不能为空',
     });
     expect(buildProjectPatch('plan_start_date', '2026-12-05')).toEqual({
       patch: { plan_start_date: '2026-12-05' },
     });
-    expect(buildProjectPatch('actual_finish_date', '2026-12-30')).toEqual({
-      patch: { actual_finish_date: '2026-12-30' },
+    expect(buildProjectPatch('plan_finish_date', '2026-12-30')).toEqual({
+      patch: { plan_finish_date: '2026-12-30' },
     });
     expect(buildProjectPatch('next_follow_up', '2027-01-05')).toEqual({
       patch: { next_follow_up: '2027-01-05' },
@@ -363,11 +363,14 @@ describe('draft and save helpers', () => {
     expect(draftDiffers(project, draft)).toBe(false);
     expect(changedProjectFields(project, draft)).toEqual([]);
 
-    const edited = { ...draft, owner: ' 李四 ', plan_finish_date: '' };
+    const edited = { ...draft, owner: ' 李四 ', plan_finish_date: '2027-01-15' };
     expect(draftDiffers(project, edited)).toBe(true);
     expect(changedProjectFields(project, edited)).toEqual(['owner', 'plan_finish_date']);
     expect(buildDraftPatch(project, edited)).toEqual({
-      patch: { owner: '李四', plan_finish_date: null },
+      patch: { owner: '李四', plan_finish_date: '2027-01-15' },
+    });
+    expect(buildDraftPatch(project, { ...draft, plan_finish_date: '' })).toEqual({
+      error: '计划完成日不能为空',
     });
   });
 
@@ -417,7 +420,7 @@ describe('draft and save helpers', () => {
         ...draftFromProject(project),
         plan_start_date: '',
       }),
-    ).toEqual({ patch: { plan_start_date: null } });
+    ).toEqual({ error: '计划开始日不能为空' });
   });
 
   it('exposes the design toast duration', () => {
@@ -479,6 +482,8 @@ describe('stopped project owner role readonly', () => {
     expect(html).not.toContain('d-owner-role');
     expect(html).toContain('>终止<');
     expect(html).not.toContain('>停止<');
+    expect(html).toContain('<span class="fld-k">实际开始日</span><div class="ro">—</div>');
+    expect(html).toContain('<span class="fld-k">实际完成日</span><div class="ro">—</div>');
     expect(html).not.toContain('<select');
     expect(html).toContain('class="fld span-full"');
     expect(html).not.toContain('span2');
@@ -509,7 +514,7 @@ describe('plan_start_date detail entry', () => {
 
     const cleared = { ...draftFromProject(project), plan_start_date: '' };
     expect(buildDraftPatch(project, cleared)).toEqual({
-      patch: { plan_start_date: null },
+      error: '计划开始日不能为空',
     });
   });
 
@@ -778,6 +783,20 @@ describe('node edit form and patch', () => {
   });
 
   it('maps server errors to readable save messages with current input', () => {
+    expect(
+      nodeSaveErrorMessage(
+        new ApiError(422, {
+          detail: '实际开始日 2026-12-01 不能早于项目实际开始日 2026-12-05',
+        }),
+      ),
+    ).toBe('保存失败：实际开始日 2026-12-01 不能早于项目实际开始日 2026-12-05，请重试（当前输入 空）');
+    expect(
+      nodeSaveErrorMessage(
+        new ApiError(422, {
+          detail: '实际完成日 2026-12-31 不能晚于项目实际完成日 2026-12-20',
+        }),
+      ),
+    ).toBe('保存失败：实际完成日 2026-12-31 不能晚于项目实际完成日 2026-12-20，请重试（当前输入 空）');
     expect(
       nodeSaveErrorMessage(new ApiError(422, { detail: '计划完成日不能早于计划开始日' })),
     ).toBe('保存失败：计划完成日不能早于计划开始日，请重试（当前输入 空）');
@@ -1755,7 +1774,7 @@ function fieldsHtml(overrides: Partial<Parameters<typeof ProjectFields>[0]> = {}
 
 describe('project detail read-only default and edit permissions', () => {
   it('renders fields in the shared multi-column grid with full-row long fields and empty dashes', () => {
-    const project = projectRow({ actual_finish_date: null, risk_note: '', next_follow_up: null });
+    const project = projectRow({ actual_start_date: null, actual_finish_date: null, risk_note: '', next_follow_up: null });
     const props: Parameters<typeof ProjectFields>[0] = {
       project,
       draft: draftFromProject(project),
@@ -1777,6 +1796,9 @@ describe('project detail read-only default and edit permissions', () => {
     );
     expect(html).toContain(
       '<div class="field span-full"><span class="field-label">风险备注</span><div class="ro" title="">—</div></div>',
+    );
+    expect(html).toContain(
+      '<div class="field"><span class="field-label">实际开始日</span><div class="ro">—</div></div>',
     );
     expect(html).toContain(
       '<div class="field"><span class="field-label">实际完成日</span><div class="ro">—</div></div>',
@@ -1802,6 +1824,7 @@ describe('project detail read-only default and edit permissions', () => {
       '项目状态',
       '计划开始日',
       '计划完成日',
+      '实际开始日',
       '实际完成日',
       '风险备注',
       '下次跟进',
@@ -1835,7 +1858,6 @@ describe('project detail read-only default and edit permissions', () => {
       'd-status',
       'd-plan-start',
       'd-plan',
-      'd-actual',
       'd-risk',
       'd-follow',
     ]) {
@@ -1843,6 +1865,9 @@ describe('project detail read-only default and edit permissions', () => {
     }
     expect(html).not.toContain('id="d-project-no"');
     expect(html).not.toContain('id="d-model"');
+    expect(html).not.toContain('id="d-actual"');
+    expect(html).toContain('<span class="field-label">实际开始日</span><div class="ro">—</div>');
+    expect(html).toContain('<span class="field-label">实际完成日</span><div class="ro">—</div>');
     expect(html).toContain('P-0001');
     expect(html).toContain('M-1');
     expect(html).toMatch(/id="d-status-value"[^>]*value="进行中"/);
@@ -1878,14 +1903,14 @@ describe('project detail read-only default and edit permissions', () => {
     expect(canEditProject(stopped, adminUser())).toBe(false);
     expect(canEditProject(stopped, memberUser)).toBe(false);
     expect(canEditProject(active, null)).toBe(false);
-    expect(editableFieldsForUser(active, adminUser())).toHaveLength(9);
+    expect(editableFieldsForUser(active, adminUser())).toHaveLength(8);
     expect(editableFieldsForUser(active, memberUser)).toEqual(MEMBER_PROJECT_FIELDS);
     expect(editableFieldsForUser(active, { ...memberUser, id: 3 })).toEqual([]);
     expect(editableFieldsForUser(stopped, adminUser())).toEqual([]);
     expect(editableFieldsForUser(stopped, memberUser)).toEqual([]);
   });
 
-  it('renders only the five member fields as controls while owner members edit', () => {
+  it('renders only the four member fields as controls while owner members edit', () => {
     const project = projectRow({ owner_account_id: 2, owner: '爱丽丝' });
     const draft = {
       ...draftFromProject(project),
@@ -1901,10 +1926,18 @@ describe('project detail read-only default and edit permissions', () => {
     });
     expect(html).toContain('id="d-plan-start"');
     expect(html).toContain('id="d-plan"');
-    expect(html).toContain('id="d-actual"');
+    expect(html).not.toContain('id="d-actual"');
     expect(html).toContain('id="d-risk"');
     expect(html).toContain('id="d-follow"');
     expect(html).not.toContain('<select');
+    expect(MEMBER_PROJECT_FIELDS).toEqual([
+      'plan_start_date',
+      'plan_finish_date',
+      'risk_note',
+      'next_follow_up',
+    ]);
+    expect(html).toContain('<span class="field-label">实际开始日</span><div class="ro">—</div>');
+    expect(html).toContain('<span class="field-label">实际完成日</span><div class="ro">—</div>');
     for (const id of ['d-name', 'd-owner-account', 'd-owner', 'd-owner-role', 'd-status']) {
       expect(html).not.toContain(`id="${id}"`);
     }
@@ -1954,14 +1987,17 @@ describe('project detail field validation, inline errors and 422 display', () =>
         name: '   ',
         plan_start_date: '2026-12-20',
         plan_finish_date: '2026-12-18',
-        actual_finish_date: '2026/12/01',
         risk_note: 'x'.repeat(201),
       }),
     ).toEqual({
       name: '项目名称不能为空，请填写项目名称（当前为空）',
       plan_finish_date: '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）',
-      actual_finish_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/01」）',
       risk_note: '风险备注最多 200 个字：请删减后再保存（当前 201 字）',
+    });
+    expect(
+      projectDraftFieldErrors({ ...base, plan_start_date: '2026-12-20', plan_finish_date: '2026/12/01' }),
+    ).toEqual({
+      plan_finish_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/01」）',
     });
     expect(
       projectDraftFieldErrors({
@@ -1971,8 +2007,16 @@ describe('project detail field validation, inline errors and 422 display', () =>
         risk_note: 'x'.repeat(200),
       }),
     ).toEqual({});
-    expect(projectDraftFieldErrors({ ...base, plan_start_date: '2026-12-20', plan_finish_date: '' })).toEqual({});
-    expect(projectDraftFieldErrors({ ...base, plan_start_date: '', plan_finish_date: '2026-12-18' })).toEqual({});
+    expect(projectDraftFieldErrors({ ...base, plan_start_date: '2026-12-20', plan_finish_date: '' })).toEqual({
+      plan_finish_date: '计划完成日不能为空',
+    });
+    expect(projectDraftFieldErrors({ ...base, plan_start_date: '', plan_finish_date: '2026-12-18' })).toEqual({
+      plan_start_date: '计划开始日不能为空',
+    });
+    expect(projectDraftFieldErrors({ ...base, plan_start_date: '', plan_finish_date: '' })).toEqual({
+      plan_start_date: '计划开始日不能为空',
+      plan_finish_date: '计划完成日不能为空',
+    });
   });
 
   it('maps backend 422 pair errors onto plan finish field and keeps other errors form-level', async () => {
@@ -1985,6 +2029,21 @@ describe('project detail field validation, inline errors and 422 display', () =>
     expect(projectPatchErrorDisplay('操作失败，请重试')).toEqual({
       fieldErrors: {},
       formError: '操作失败，请重试',
+    });
+    expect(projectPatchErrorDisplay('计划开始日不能为空')).toEqual({
+      fieldErrors: { plan_start_date: '计划开始日不能为空' },
+      formError: null,
+    });
+    expect(projectPatchErrorDisplay('计划完成日不能为空')).toEqual({
+      fieldErrors: { plan_finish_date: '计划完成日不能为空' },
+      formError: null,
+    });
+    expect(projectPatchErrorDisplay('计划开始日、计划完成日不能为空')).toEqual({
+      fieldErrors: {
+        plan_start_date: '计划开始日、计划完成日不能为空',
+        plan_finish_date: '计划开始日、计划完成日不能为空',
+      },
+      formError: null,
     });
     mockedPatchProject.mockRejectedValueOnce(
       new ApiError(422, {
@@ -2046,6 +2105,10 @@ describe('project detail field validation, inline errors and 422 display', () =>
     expect(html).toMatch(/id="d-risk"[^>]*rows="2"/);
     expect(html).toMatch(/id="d-risk"[^>]*maxlength="240"/i);
     expect(html).toMatch(/for="d-name">项目名称<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toMatch(/for="d-plan-start">计划开始日<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toMatch(/for="d-plan">计划完成日<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toContain('<span class="field-label">实际开始日</span><div class="ro">');
+    expect(html).toContain('<span class="field-label">实际完成日</span><div class="ro">');
     expect(html).not.toContain('输入有误，' + '请检查');
   });
 });

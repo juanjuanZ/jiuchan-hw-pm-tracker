@@ -21,12 +21,7 @@ NodeStatusParam = Literal["未开始", "进行中", "已完成", "不适用"]
 
 
 def _plan_range_message(start: date | None, finish: date | None) -> str | None:
-    if start is not None and finish is not None and finish < start:
-        return (
-            "计划完成日不能早于计划开始日"
-            f"（当前：开始 {start.isoformat()}、完成 {finish.isoformat()}）"
-        )
-    return None
+    return project_service.plan_range_message(start, finish)
 
 
 class ProjectCreate(BaseModel):

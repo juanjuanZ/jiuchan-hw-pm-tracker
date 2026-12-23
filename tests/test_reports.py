@@ -46,6 +46,7 @@ def _seed_scenario(seed_project):
         name="示例项目一",
         owner="张三",
         status="进行中",
+        plan_start_date=date(2026, 12, 1),
         plan_finish_date=date(2026, 12, 10),
         risk_note="缺料",
         next_follow_up=date(2026, 12, 18),
@@ -60,6 +61,7 @@ def _seed_scenario(seed_project):
         name="示例项目二",
         owner="李四",
         status="后续工作",
+        plan_start_date=date(2026, 12, 1),
         plan_finish_date=date(2026, 12, 20),
         nodes={
             **_done_range(1, 3),
@@ -72,6 +74,7 @@ def _seed_scenario(seed_project):
         name="示例项目三",
         owner="王五",
         status="暂停中",
+        plan_start_date=date(2026, 12, 1),
         plan_finish_date=date(2026, 12, 18),
         nodes={
             **_done_range(1, 20),
@@ -84,6 +87,7 @@ def _seed_scenario(seed_project):
         name="示例项目四",
         owner="赵六",
         status="已完成",
+        plan_start_date=date(2026, 12, 1),
         plan_finish_date=date(2026, 12, 1),
         actual_finish_date=date(2026, 12, 1),
         nodes=_done_range(1, 28),
@@ -94,6 +98,7 @@ def _seed_scenario(seed_project):
         name="示例项目五",
         owner="—",
         status="停止",
+        plan_start_date=date(2026, 12, 1),
         node_status="不适用",
     )
     p6 = seed_project(
@@ -102,6 +107,7 @@ def _seed_scenario(seed_project):
         name="示例项目六",
         owner="孙七",
         status="进行中",
+        plan_start_date=date(2026, 12, 1),
         plan_finish_date=TODAY,
         nodes=_done_range(1, 3),
     )

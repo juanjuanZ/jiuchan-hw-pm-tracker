@@ -171,7 +171,15 @@ export function nodeOwnerPickFields(
   role: string | null,
   isAccount: boolean,
   defaultRole: string,
+  accountId?: number | null,
 ): NodeOwnerFields {
+  if (isAccount && accountId != null) {
+    return {
+      owner_name: name,
+      owner_role: role ?? (current.owner_role || defaultRole),
+      owner_account_id: accountId,
+    };
+  }
   const account = isAccount ? nodeOwnerAccount(accounts, name) : null;
   let option: OwnerOption;
   let baseRole = current.owner_role || defaultRole;

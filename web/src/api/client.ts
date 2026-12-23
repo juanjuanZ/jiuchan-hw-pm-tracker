@@ -31,6 +31,14 @@ import type {
   ReminderUnreadCount,
   ReportSummary,
   DeleteTodoResponse,
+  Staff,
+  StaffCreate,
+  StaffFilters,
+  StaffImportPreview,
+  StaffImportResult,
+  StaffListResponse,
+  StaffOptionsResponse,
+  StaffPatch,
   TodoCreatePayload,
   TodoPatchPayload,
   TodoResponse,
@@ -56,6 +64,9 @@ export const DETAIL_MESSAGES: Record<string, string> = {
   project_not_found: '项目不存在',
   node_not_found: '节点不存在',
   follow_not_found: '未关注该项目',
+  staff_not_found: '人员不存在',
+  staff_already_has_account: '该人员已开通账号，请使用「查看账号」',
+  account_linked_other: '该账号已关联其他人员，请另选账号',
 };
 
 export function errorDetail(error: unknown): string | null {
@@ -222,6 +233,72 @@ export function resetAccountPassword(
     `/api/accounts/${id}/reset-password`,
     { method: 'POST' },
   );
+}
+
+function staffQueryString(filters: StaffFilters): string {
+  const params = new URLSearchParams();
+  const q = filters.q?.trim();
+  if (q) params.set('q', q);
+  if (filters.department) params.set('department', filters.department);
+  if (filters.job_role) params.set('job_role', filters.job_role);
+  if (filters.status) params.set('status', filters.status);
+  params.set('page', String(filters.page ?? 1));
+  params.set('page_size', String(filters.page_size ?? 20));
+  return params.toString();
+}
+
+export function listStaff(filters: StaffFilters = {}): Promise<StaffListResponse> {
+  return request<StaffListResponse>(`/api/staff?${staffQueryString(filters)}`);
+}
+
+export function fetchStaffOptions(): Promise<StaffOptionsResponse> {
+  return request<StaffOptionsResponse>('/api/staff/options');
+}
+
+export function createStaff(body: StaffCreate): Promise<{ staff: Staff }> {
+  return request<{ staff: Staff }>('/api/staff', jsonInit('POST', body));
+}
+
+export function updateStaff(id: number, body: StaffPatch): Promise<{ staff: Staff }> {
+  return request<{ staff: Staff }>(`/api/staff/${id}`, jsonInit('PATCH', body));
+}
+
+export function createStaffAccount(
+  id: number,
+): Promise<{ account: Account; initial_password: string; staff: Staff }> {
+  return request<{ account: Account; initial_password: string; staff: Staff }>(
+    `/api/staff/${id}/account`,
+    jsonInit('POST', {}),
+  );
+}
+
+export function linkStaffAccount(id: number, accountId: number): Promise<{ staff: Staff }> {
+  return request<{ staff: Staff }>(
+    `/api/staff/${id}/link-account`,
+    jsonInit('POST', { account_id: accountId }),
+  );
+}
+
+function staffImportInit(file: File): RequestInit {
+  const form = new FormData();
+  form.append('file', file);
+  return { method: 'POST', body: form };
+}
+
+export function previewStaffImport(file: File): Promise<StaffImportPreview> {
+  return request<StaffImportPreview>('/api/staff/import/preview', staffImportInit(file));
+}
+
+export function importStaff(file: File): Promise<StaffImportResult> {
+  return request<StaffImportResult>('/api/staff/import', staffImportInit(file));
+}
+
+export async function getStaffImportTemplate(): Promise<ExportResult> {
+  const response = await send('/api/staff/import-template');
+  return {
+    blob: await response.blob(),
+    filename: parseFilename(response.headers.get('content-disposition')) ?? 'staff-import-template.xlsx',
+  };
 }
 
 export function importProjects(file: File): Promise<ImportResult> {

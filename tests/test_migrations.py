@@ -246,6 +246,49 @@ def test_node_actual_start_migration_upgrade_and_downgrade(tmp_path):
         conn.close()
 
 
+def test_project_actual_start_migration_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "project_actual_start.db"
+    assert _run_alembic(db_path, "upgrade", "0013_staff_directory").returncode == 0
+    assert "actual_start_date" not in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, "
+            "status, created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', "
+            "'张三', '产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    up = _run_alembic(db_path, "upgrade", "0014_project_actual_start")
+    assert up.returncode == 0, up.stderr
+    assert "actual_start_date" in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT project_no, status, actual_start_date FROM projects WHERE id = 1"
+        ).fetchone() == ("HW-001", "进行中", None)
+        assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    down = _run_alembic(db_path, "downgrade", "0013_staff_directory")
+    assert down.returncode == 0, down.stderr
+    assert "actual_start_date" not in _columns(db_path, "projects")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT project_no, status FROM projects WHERE id = 1"
+        ).fetchone() == ("HW-001", "进行中")
+    finally:
+        conn.close()
+
+    again = _run_alembic(db_path, "upgrade", "head")
+    assert again.returncode == 0, again.stderr
+    assert "actual_start_date" in _columns(db_path, "projects")
+
+
 def test_migrations_preserve_auth_sessions(tmp_path):
     db_path = tmp_path / "sessions.db"
     assert _run_alembic(db_path, "upgrade", "0001_initial").returncode == 0

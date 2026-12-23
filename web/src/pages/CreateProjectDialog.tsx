@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiErrorMessage, createProject } from '../api/client';
 import { OWNER_ROLES, statusLabel } from '../api/types';
-import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus } from '../api/types';
+import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus, StaffOption } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import Field, { FieldPair, FormFields } from '../components/Field';
 import {
@@ -31,7 +31,6 @@ export type CreateFormValues = {
   status: ProjectStatus;
   plan_start_date: string;
   plan_finish_date: string;
-  actual_finish_date: string;
   next_follow_up: string;
   risk_note: string;
 };
@@ -46,7 +45,6 @@ export const EMPTY_CREATE_FORM: CreateFormValues = {
   status: '进行中',
   plan_start_date: '',
   plan_finish_date: '',
-  actual_finish_date: '',
   next_follow_up: '',
   risk_note: '',
 };
@@ -62,7 +60,7 @@ export const CREATE_STEPS: { step: CreateStep; name: string }[] = [
 const STEP_FIELDS: Record<CreateStep, CreateFieldKey[]> = {
   1: ['project_no', 'name', 'model'],
   2: ['owner_account_id', 'owner', 'owner_role', 'status', 'plan_start_date', 'plan_finish_date'],
-  3: ['actual_finish_date', 'next_follow_up', 'risk_note'],
+  3: ['next_follow_up', 'risk_note'],
 };
 
 const FIELD_IDS: Record<CreateFieldKey, string> = {
@@ -75,7 +73,6 @@ const FIELD_IDS: Record<CreateFieldKey, string> = {
   status: 'c-status',
   plan_start_date: 'c-plan-start',
   plan_finish_date: 'c-plan-finish',
-  actual_finish_date: 'c-actual-finish',
   next_follow_up: 'c-next-follow',
   risk_note: 'c-risk',
 };
@@ -116,7 +113,9 @@ export function validateCreateStep(
   if (step === 2) {
     for (const key of ['plan_start_date', 'plan_finish_date'] as const) {
       const trimmed = form[key].trim();
-      if (trimmed && !isValidIsoDate(trimmed)) {
+      if (!trimmed) {
+        errors[key] = key === 'plan_start_date' ? '计划开始日不能为空' : '计划完成日不能为空';
+      } else if (!isValidIsoDate(trimmed)) {
         errors[key] = dateFormatError(trimmed);
       }
     }
@@ -126,11 +125,9 @@ export function validateCreateStep(
     }
   }
   if (step === 3) {
-    for (const key of ['actual_finish_date', 'next_follow_up'] as const) {
-      const trimmed = form[key].trim();
-      if (trimmed && !isValidIsoDate(trimmed)) {
-        errors[key] = dateFormatError(trimmed);
-      }
+    const trimmed = form.next_follow_up.trim();
+    if (trimmed && !isValidIsoDate(trimmed)) {
+      errors.next_follow_up = dateFormatError(trimmed);
     }
   }
   return errors;
@@ -165,9 +162,8 @@ export function buildCreatePayload(
     owner_role: form.owner_role,
     owner_account_id: form.owner_account_id,
     status: form.status,
-    plan_start_date: trimmedOrNull(form.plan_start_date),
-    plan_finish_date: trimmedOrNull(form.plan_finish_date),
-    actual_finish_date: trimmedOrNull(form.actual_finish_date),
+    plan_start_date: form.plan_start_date.trim(),
+    plan_finish_date: form.plan_finish_date.trim(),
     next_follow_up: trimmedOrNull(form.next_follow_up),
     risk_note: risk ? risk : null,
   };
@@ -220,6 +216,7 @@ export default function CreateProjectDialog({
   onCreated,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
 }: {
   initialTab?: CreateTab;
@@ -228,6 +225,7 @@ export default function CreateProjectDialog({
   onCreated: () => void;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
 }) {
   const [tab, setTab] = useState<CreateTab>(initialTab);
@@ -376,6 +374,17 @@ export default function CreateProjectDialog({
       setErrors({ plan_finish_date: result.error });
       if (step !== 2) setStep(2);
       requestFocus();
+    } else if (
+      result.error === '计划开始日不能为空' ||
+      result.error === '计划完成日不能为空'
+    ) {
+      const key = result.error === '计划开始日不能为空' ? 'plan_start_date' : 'plan_finish_date';
+      setErrors({ [key]: result.error });
+      if (step !== 2) setStep(2);
+      requestFocus();
+    } else if (result.error === '计划开始日、计划完成日不能为空') {
+      setErrors({});
+      setFormError(result.error);
     } else {
       setErrors({});
       setFormError(result.error);
@@ -525,6 +534,7 @@ export default function CreateProjectDialog({
                       }}
                       accounts={accounts}
                       accountsError={accountsError}
+                      staffOptions={staffOptions}
                       onRetryAccounts={onRetryAccounts}
                       disabled={saving}
                       ownerLabel="负责人"
@@ -547,7 +557,7 @@ export default function CreateProjectDialog({
                       <Field
                         label="计划开始日"
                         htmlFor="c-plan-start"
-                        optional
+                        required
                         errorRenderedByChild
                       >
                         <DateField
@@ -562,7 +572,7 @@ export default function CreateProjectDialog({
                       <Field
                         label="计划完成日"
                         htmlFor="c-plan-finish"
-                        optional
+                        required
                         errorRenderedByChild
                       >
                         <DateField
@@ -579,21 +589,6 @@ export default function CreateProjectDialog({
                 </div>
                 <div className="step-pane" data-pane="3" hidden={step !== 3}>
                   <FormFields>
-                    <Field
-                      label="实际完成日"
-                      htmlFor="c-actual-finish"
-                      optional
-                      errorRenderedByChild
-                    >
-                      <DateField
-                        id="c-actual-finish"
-                        value={form.actual_finish_date}
-                        disabled={saving}
-                        error={errors.actual_finish_date}
-                        onChange={(value) => updateField('actual_finish_date', value, true)}
-                        onBlur={() => validateOnBlur('actual_finish_date')}
-                      />
-                    </Field>
                     <Field
                       label="下次跟进"
                       htmlFor="c-next-follow"

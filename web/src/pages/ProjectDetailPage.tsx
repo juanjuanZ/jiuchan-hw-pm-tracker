@@ -23,6 +23,7 @@ import type {
   ProjectPatch,
   ProjectRow,
   ProjectStatus,
+  StaffOption,
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
@@ -56,7 +57,6 @@ export type ProjectFieldKey =
   | 'status'
   | 'plan_start_date'
   | 'plan_finish_date'
-  | 'actual_finish_date'
   | 'risk_note'
   | 'next_follow_up';
 
@@ -67,7 +67,6 @@ export type ProjectDraft = Record<ProjectFieldKey, string> & {
 export const MEMBER_PROJECT_FIELDS: ProjectFieldKey[] = [
   'plan_start_date',
   'plan_finish_date',
-  'actual_finish_date',
   'risk_note',
   'next_follow_up',
 ];
@@ -99,7 +98,6 @@ const PROJECT_FIELDS: { key: ProjectFieldKey; label: string }[] = [
   { key: 'status', label: '项目状态' },
   { key: 'plan_start_date', label: '计划开始日' },
   { key: 'plan_finish_date', label: '计划完成日' },
-  { key: 'actual_finish_date', label: '实际完成日' },
   { key: 'risk_note', label: '风险备注' },
   { key: 'next_follow_up', label: '下次跟进' },
 ];
@@ -181,7 +179,6 @@ export function draftFromProject(project: ProjectRow): ProjectDraft {
     status: project.status,
     plan_start_date: toDateInputValue(project.plan_start_date),
     plan_finish_date: toDateInputValue(project.plan_finish_date),
-    actual_finish_date: toDateInputValue(project.actual_finish_date),
     risk_note: project.risk_note ?? '',
     next_follow_up: toDateInputValue(project.next_follow_up),
   };
@@ -384,13 +381,19 @@ export function buildProjectPatch(
   if (field === 'status') return { patch: { status: raw as ProjectStatus } };
   if (field === 'risk_note') return { patch: { risk_note: raw.trim() } };
   const trimmed = raw.trim();
+  if (field === 'plan_start_date' || field === 'plan_finish_date') {
+    if (!trimmed) {
+      return { error: field === 'plan_start_date' ? '计划开始日不能为空' : '计划完成日不能为空' };
+    }
+    if (!isValidIsoDate(trimmed)) return { error: dateFormatError(trimmed) };
+    return field === 'plan_start_date'
+      ? { patch: { plan_start_date: trimmed } }
+      : { patch: { plan_finish_date: trimmed } };
+  }
   if (trimmed && !isValidIsoDate(trimmed)) {
     return { error: dateFormatError(trimmed) };
   }
   const date = fromDateInputValue(raw);
-  if (field === 'plan_start_date') return { patch: { plan_start_date: date } };
-  if (field === 'plan_finish_date') return { patch: { plan_finish_date: date } };
-  if (field === 'actual_finish_date') return { patch: { actual_finish_date: date } };
   return { patch: { next_follow_up: date } };
 }
 
@@ -442,25 +445,23 @@ export function projectDraftFieldErrors(
     const nameError = requiredError('项目名称', draft.name.trim());
     if (nameError) errors.name = nameError;
   }
-  for (const field of [
-    'plan_start_date',
-    'plan_finish_date',
-    'actual_finish_date',
-    'next_follow_up',
-  ] as const) {
+  for (const field of ['plan_start_date', 'plan_finish_date', 'next_follow_up'] as const) {
     if (!allowed.has(field)) continue;
     const raw = draft[field].trim();
-    if (raw && !isValidIsoDate(raw)) errors[field] = dateFormatError(raw);
+    if ((field === 'plan_start_date' || field === 'plan_finish_date') && !raw) {
+      errors[field] = field === 'plan_start_date' ? '计划开始日不能为空' : '计划完成日不能为空';
+    } else if (raw && !isValidIsoDate(raw)) {
+      errors[field] = dateFormatError(raw);
+    }
   }
   if (
     (allowed.has('plan_start_date') || allowed.has('plan_finish_date')) &&
     !errors.plan_start_date &&
     !errors.plan_finish_date
   ) {
-    const pairError = planDateRangeError(
-      draft.plan_start_date.trim(),
-      draft.plan_finish_date.trim(),
-    );
+    const start = draft.plan_start_date.trim();
+    const finish = draft.plan_finish_date.trim();
+    const pairError = start && finish ? planDateRangeError(start, finish) : '';
     if (pairError) errors.plan_finish_date = pairError;
   }
   if (allowed.has('risk_note') && draft.risk_note.length > 200) {
@@ -473,6 +474,18 @@ export function projectPatchErrorDisplay(error: string): {
   fieldErrors: ProjectFieldErrors;
   formError: string | null;
 } {
+  if (error === '计划开始日、计划完成日不能为空') {
+    return {
+      fieldErrors: { plan_start_date: error, plan_finish_date: error },
+      formError: null,
+    };
+  }
+  if (error === '计划开始日不能为空') {
+    return { fieldErrors: { plan_start_date: error }, formError: null };
+  }
+  if (error === '计划完成日不能为空') {
+    return { fieldErrors: { plan_finish_date: error }, formError: null };
+  }
   if (error.startsWith('计划完成日不能早于计划开始日')) {
     return { fieldErrors: { plan_finish_date: error }, formError: null };
   }
@@ -487,7 +500,6 @@ export const PROJECT_EDIT_FIELD_IDS = [
   'd-status',
   'd-plan-start',
   'd-plan',
-  'd-actual',
   'd-risk',
   'd-follow',
 ];
@@ -747,6 +759,7 @@ export function NodeEditDialog({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
 }: {
   node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'>;
@@ -759,6 +772,7 @@ export function NodeEditDialog({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
 }) {
   const nodeNo = node.node_no;
@@ -919,6 +933,7 @@ export function NodeEditDialog({
                 }}
                 accounts={accounts}
                 accountsError={accountsError}
+                staffOptions={staffOptions}
                 onRetryAccounts={onRetryAccounts}
                 disabled={saving}
                 defaultRole={node.owner_role || '产品经理'}
@@ -1195,6 +1210,7 @@ export function NodeTable({
   focusedNodeNo = null,
   projectId,
   accounts,
+  staffOptions,
   member,
   user,
   ownAccountId,
@@ -1213,6 +1229,7 @@ export function NodeTable({
   focusedNodeNo?: number | null;
   projectId?: number;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   member?: boolean;
   user?: AuthUser | null;
   ownAccountId?: number | null;
@@ -1223,6 +1240,7 @@ export function NodeTable({
   if (
     projectId !== undefined ||
     accounts !== undefined ||
+    staffOptions !== undefined ||
     member !== undefined ||
     user !== undefined ||
     ownAccountId !== undefined ||
@@ -1243,6 +1261,7 @@ export function NodeTable({
         focusedNodeNo={focusedNodeNo}
         projectId={projectId}
         accounts={accounts}
+        staffOptions={staffOptions}
         member={member}
         user={user}
         ownAccountId={ownAccountId}
@@ -1578,6 +1597,10 @@ export function ProjectStoppedFields({ project }: { project: ProjectRow }) {
         <div className="ro">{displayText(project.plan_finish_date)}</div>
       </div>
       <div className="fld">
+        <span className="fld-k">实际开始日</span>
+        <div className="ro">{displayText(project.actual_start_date)}</div>
+      </div>
+      <div className="fld">
         <span className="fld-k">实际完成日</span>
         <div className="ro">{displayText(project.actual_finish_date)}</div>
       </div>
@@ -1648,6 +1671,7 @@ export function ProjectFields({
   saving,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   onFieldChange,
   onOwnerChange,
@@ -1661,6 +1685,7 @@ export function ProjectFields({
   saving: boolean;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   onFieldChange: (field: ProjectFieldKey, value: string) => void;
   onOwnerChange: (next: OwnerFields) => void;
@@ -1712,6 +1737,7 @@ export function ProjectFields({
           }}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
           disabled={saving}
           defaultRole="产品经理"
@@ -1747,7 +1773,7 @@ export function ProjectFields({
         <Field
           label={NODE_PLAN_LABEL}
           htmlFor="d-plan-start"
-          optional
+          required
           error={errors.plan_start_date}
           errorRenderedByChild
         >
@@ -1767,7 +1793,7 @@ export function ProjectFields({
         <Field
           label="计划完成日"
           htmlFor="d-plan"
-          optional
+          required
           error={errors.plan_finish_date}
           errorRenderedByChild
         >
@@ -1783,26 +1809,8 @@ export function ProjectFields({
       ) : (
         readOnly('计划完成日', project.plan_finish_date)
       )}
-      {canEdit('actual_finish_date') ? (
-        <Field
-          label="实际完成日"
-          htmlFor="d-actual"
-          optional
-          error={errors.actual_finish_date}
-          errorRenderedByChild
-        >
-          <DateField
-            id="d-actual"
-            value={draft.actual_finish_date}
-            disabled={saving}
-            error={errors.actual_finish_date}
-            onBlur={() => onFieldBlur?.('actual_finish_date')}
-            onChange={(value) => onFieldChange('actual_finish_date', value)}
-          />
-        </Field>
-      ) : (
-        readOnly('实际完成日', project.actual_finish_date)
-      )}
+      {readOnly('实际开始日', project.actual_start_date)}
+      {readOnly('实际完成日', project.actual_finish_date)}
       {canEdit('risk_note') ? (
         <Field label="风险备注" htmlFor="d-risk" optional error={errors.risk_note} className="span-full">
           <textarea
@@ -1857,6 +1865,7 @@ export default function ProjectDetailPage({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followed = false,
   onToggleFollow,
@@ -1869,6 +1878,7 @@ export default function ProjectDetailPage({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followed?: boolean;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -2134,7 +2144,6 @@ export default function ProjectDetailPage({
     const dateField =
       field === 'plan_start_date' ||
       field === 'plan_finish_date' ||
-      field === 'actual_finish_date' ||
       field === 'next_follow_up';
     if (dateField || fieldErrors[field] !== undefined) {
       validateDraftSubjects(next, [field]);
@@ -2198,7 +2207,7 @@ export default function ProjectDetailPage({
       } else {
         setStopConfirmOpen(false);
         const display = projectPatchErrorDisplay(result.error);
-        if (display.fieldErrors.plan_finish_date) {
+        if (Object.keys(display.fieldErrors).length > 0) {
           setFieldErrors((prev) => ({ ...prev, ...display.fieldErrors }));
           setFormError(null);
           setEditFocusTick((tick) => tick + 1);
@@ -2228,7 +2237,7 @@ export default function ProjectDetailPage({
       const display = projectPatchErrorDisplay(built.error);
       setFieldErrors(display.fieldErrors);
       setFormError(display.formError);
-      if (display.fieldErrors.plan_finish_date) setEditFocusTick((tick) => tick + 1);
+      if (Object.keys(display.fieldErrors).length > 0) setEditFocusTick((tick) => tick + 1);
       return;
     }
     if (!built.patch) {
@@ -2410,6 +2419,7 @@ export default function ProjectDetailPage({
           project={project}
           user={user}
           accounts={accounts}
+          staffOptions={staffOptions}
           showToast={showToast}
           onSaved={(nextDetail) => {
             setDetail(nextDetail);
@@ -2478,6 +2488,7 @@ export default function ProjectDetailPage({
           focusedNodeNo={focusedNodeNo}
           projectId={project.id}
           accounts={accounts}
+          staffOptions={staffOptions}
           member={member}
           user={user}
           onSaved={(node) => {
@@ -2528,6 +2539,7 @@ export default function ProjectDetailPage({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
         />
       )}

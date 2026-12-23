@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { OWNER_ROLES } from '../api/types';
-import type { Account } from '../api/types';
+import type { Account, StaffOption } from '../api/types';
 import Field from './Field';
 import Select from './Select';
 import './OwnerPicker.css';
@@ -13,6 +13,7 @@ export type OwnerFields = {
 
 export type OwnerOption =
   | { kind: 'account'; account: Account; label: string }
+  | { kind: 'staff'; staff: StaffOption; label: string }
   | { kind: 'manual'; name: string; label: string };
 
 export const DEFAULT_OWNER_ROLE = '产品经理';
@@ -34,21 +35,84 @@ export function normalizeOwnerSearch(raw: string): string {
   return raw.normalize('NFKC').trim().toLowerCase();
 }
 
-export function ownerOptionsFor(accounts: Account[], query: string): OwnerOption[] {
+export function staffOptionRole(staff: StaffOption): string {
+  return staff.system_role || staff.job_role || '';
+}
+
+export function staffPickRole(staff: StaffOption): string | null {
+  const role = staff.system_role;
+  return role && (OWNER_ROLES as readonly string[]).includes(role) ? role : null;
+}
+
+export function uncoveredOwnerAccounts(accounts: Account[], staffOptions: StaffOption[]): Account[] {
+  const covered = new Set(
+    staffOptions
+      .map((staff) => staff.account_id)
+      .filter((id): id is number => id !== null),
+  );
+  return activeOwnerOptions(accounts).filter((account) => !covered.has(account.id));
+}
+
+export function ownerStaffLabel(
+  staff: StaffOption,
+  staffOptions: StaffOption[] = [],
+  accounts: Account[] = [],
+): string {
+  const role = staffOptionRole(staff);
+  const base = role ? `${staff.name} · ${role}` : staff.name;
+  const collides =
+    staffOptions.some((other) => other.id !== staff.id && other.name === staff.name) ||
+    accounts.some((account) => account.display_name === staff.name);
+  if (!collides) return base;
+  const extra = staff.department || `#${staff.id}`;
+  return `${base}（${extra}）`;
+}
+
+export function ownerAccountLabel(
+  account: Account,
+  activeAccounts: Account[],
+  staffOptions: StaffOption[],
+): string {
+  const label = ownerOptionLabel(account, activeAccounts);
+  const collides = staffOptions.some((staff) => staff.name === account.display_name);
+  if (!collides || label.includes('（')) return label;
+  return `${account.display_name}（${account.username}）`;
+}
+
+export function ownerOptionsFor(
+  accounts: Account[],
+  query: string,
+  staffOptions: StaffOption[] = [],
+): OwnerOption[] {
   const active = activeOwnerOptions(accounts);
+  const uncovered = uncoveredOwnerAccounts(accounts, staffOptions);
   const q = normalizeOwnerSearch(query);
-  const matched = q
-    ? active.filter((account) =>
+  const matchedStaff = q
+    ? staffOptions.filter((staff) =>
+        [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
+          normalizeOwnerSearch(field ?? '').includes(q),
+        ),
+      )
+    : staffOptions;
+  const matchedAccounts = q
+    ? uncovered.filter((account) =>
         [account.display_name, account.username, account.job_role].some((field) =>
           normalizeOwnerSearch(field).includes(q),
         ),
       )
-    : active;
-  const options: OwnerOption[] = matched.map((account) => ({
-    kind: 'account',
-    account,
-    label: ownerOptionLabel(account, active),
-  }));
+    : uncovered;
+  const options: OwnerOption[] = [
+    ...matchedStaff.map((staff) => ({
+      kind: 'staff' as const,
+      staff,
+      label: ownerStaffLabel(staff, staffOptions, uncovered),
+    })),
+    ...matchedAccounts.map((account) => ({
+      kind: 'account' as const,
+      account,
+      label: ownerAccountLabel(account, active, staffOptions),
+    })),
+  ];
   const manualName = query.trim();
   if (options.length === 0 && manualName) {
     options.unshift({
@@ -60,11 +124,15 @@ export function ownerOptionsFor(accounts: Account[], query: string): OwnerOption
   return options;
 }
 
-export function ownerInputLabel(value: OwnerFields, accounts: Account[]): string {
+export function ownerInputLabel(
+  value: OwnerFields,
+  accounts: Account[],
+  staffOptions: StaffOption[] = [],
+): string {
   if (value.owner_account_id !== null) {
     const active = activeOwnerOptions(accounts);
     const account = active.find((a) => a.id === value.owner_account_id);
-    if (account) return ownerOptionLabel(account, active);
+    if (account) return ownerAccountLabel(account, active, staffOptions);
     return value.owner || '未知账号';
   }
   return value.owner;
@@ -80,6 +148,13 @@ export function selectOwnerOption(
       owner: option.account.display_name,
       owner_role: option.account.job_role,
       owner_account_id: option.account.id,
+    };
+  }
+  if (option.kind === 'staff') {
+    return {
+      owner: option.staff.name,
+      owner_role: staffPickRole(option.staff) ?? (value.owner_role || defaultRole || DEFAULT_OWNER_ROLE),
+      owner_account_id: option.staff.account_id,
     };
   }
   return {
@@ -120,6 +195,7 @@ export default function OwnerPicker({
   roleListId,
   value,
   accounts,
+  staffOptions = [],
   accountsError,
   onRetryAccounts,
   disabled = false,
@@ -135,6 +211,7 @@ export default function OwnerPicker({
   roleListId?: string;
   value: OwnerFields;
   accounts: Account[];
+  staffOptions?: StaffOption[];
   accountsError?: string | null;
   onRetryAccounts?: () => void;
   disabled?: boolean;
@@ -147,8 +224,8 @@ export default function OwnerPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = `${accountId}-listbox`;
-  const selectedLabel = ownerInputLabel(value, accounts);
-  const listOptions = open ? ownerOptionsFor(accounts, query ?? '') : [];
+  const selectedLabel = ownerInputLabel(value, accounts, staffOptions);
+  const listOptions = open ? ownerOptionsFor(accounts, query ?? '', staffOptions) : [];
   const active =
     listOptions.length > 0 ? Math.min(activeIndex, listOptions.length - 1) : -1;
   const hasValue = value.owner.trim() !== '' || value.owner_account_id !== null;
@@ -276,7 +353,13 @@ export default function OwnerPicker({
             >
               {listOptions.map((option, index) => (
                 <li
-                  key={option.kind === 'account' ? `a-${option.account.id}` : 'manual'}
+                  key={
+                    option.kind === 'account'
+                      ? `a-${option.account.id}`
+                      : option.kind === 'staff'
+                        ? `s-${option.staff.id}`
+                        : 'manual'
+                  }
                   id={`${accountId}-opt-${index}`}
                   role="option"
                   aria-selected={index === active}

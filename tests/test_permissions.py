@@ -52,9 +52,14 @@ def _make_member(ready_client, app, username, display_name, job_role="产品经�
 
 
 def _create_project(client, project_no, **extra):
-    return client.post(
-        "/api/projects", json={"project_no": project_no, "name": "权限项目", **extra}
-    )
+    payload = {
+        "project_no": project_no,
+        "name": "权限项目",
+        "plan_start_date": "2026-12-01",
+        "plan_finish_date": "2026-12-20",
+        **extra,
+    }
+    return client.post("/api/projects", json=payload)
 
 
 def _node(client, project_id, node_no):
@@ -101,7 +106,12 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
     alice, alice_account = _make_member(ready_client, app, "alice", "李四", "结构工程师")
     bob, _ = _make_member(ready_client, app, "bob", "王五", "品质主管")
 
-    created = _create_project(ready_client, "PERM-3", owner_account_id=alice_account["id"])
+    created = _create_project(
+        ready_client,
+        "PERM-3",
+        status="后续工作",
+        owner_account_id=alice_account["id"],
+    )
     assert created.status_code == 201, created.text
     project = created.json()["project"]
     project_id = project["id"]
@@ -112,7 +122,6 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
     allowed = {
         "plan_start_date": "2026-12-01",
         "plan_finish_date": "2026-12-20",
-        "actual_finish_date": "2026-12-18",
         "risk_note": "交期风险",
         "next_follow_up": "2026-12-17",
     }
@@ -120,11 +129,22 @@ def test_project_member_owner_and_admin_permission_matrix(app, settings, ready_c
     assert updated.status_code == 200, updated.text
     for key, value in allowed.items():
         assert updated.json()["project"][key] == value
+    assert updated.json()["project"]["actual_finish_date"] is None
 
     forbidden_field = alice.patch(f"/api/projects/{project_id}", json={"name": "改名"})
     assert forbidden_field.status_code == 403
     assert forbidden_field.json() == {"detail": "forbidden_fields"}
     assert ready_client.get(f"/api/projects/{project_id}").json()["project"]["name"] == "权限项目"
+
+    forbidden_actual_finish = alice.patch(
+        f"/api/projects/{project_id}", json={"actual_finish_date": "2026-12-18"}
+    )
+    assert forbidden_actual_finish.status_code == 403
+    assert forbidden_actual_finish.json() == {"detail": "forbidden_fields"}
+    assert (
+        ready_client.get(f"/api/projects/{project_id}").json()["project"]["actual_finish_date"]
+        is None
+    )
 
     other_owner = bob.patch(f"/api/projects/{project_id}", json={"risk_note": "越权"})
     assert other_owner.status_code == 403
@@ -457,7 +477,12 @@ def test_import_uses_display_name_and_clears_owner_account(settings, ready_clien
     assert all(node["updated_by"] is None for node in detail["nodes"])
 
     assert ready_client.patch(
-        f"/api/projects/{project_id}", json={"owner_account_id": account["id"]}
+        f"/api/projects/{project_id}",
+        json={
+            "owner_account_id": account["id"],
+            "plan_start_date": "2026-12-01",
+            "plan_finish_date": "2026-12-20",
+        },
     ).status_code == 200
     assert ready_client.patch(
         f"/api/projects/{project_id}/nodes/1", json={"owner_account_id": account["id"]}

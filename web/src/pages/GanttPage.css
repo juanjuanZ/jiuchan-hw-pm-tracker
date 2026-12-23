@@ -47,7 +47,7 @@
 .gt-c-ps,.gt-c-pe,.gt-c-ae{width:92px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums}
 .gt-c-pg{width:48px;padding:0 4px;font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
 .gt-c-st{width:58px;padding:0 2px}
-.gt-c-pname{width:148px;display:flex;align-items:center;gap:4px;overflow:visible}
+.gt-c-pname{width:104px;display:flex;align-items:center;gap:4px;overflow:visible}
 .gt-c-nname{padding-left:16px}
 .gt-exp{width:20px;height:20px;border:0;border-radius:4px;background:transparent;color:var(--ink3);font-size:12px;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:background .12s,color .12s}
 .gt-exp:hover{background:var(--gray-soft);color:var(--ink)}
@@ -146,10 +146,10 @@
 .gt-rh-days.rh-abs{display:block;position:relative;height:28px;overflow:hidden}
 .gt-rh-wk{position:absolute;top:0;height:28px;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--ink3);border-right:1px solid var(--line2);box-sizing:border-box;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
 .gt-rh-wk.is-today{color:var(--danger);font-weight:600}
-.gt-rh-mo2{position:absolute;top:0;height:28px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:var(--ink2);border-right:1px solid var(--line2);box-sizing:border-box;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gt-rh-mo2{position:absolute;top:0;height:28px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:var(--ink2);border-right:1px solid var(--line2);box-sizing:border-box;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
 .gt-rh-mo2.is-today{color:var(--danger)}
-.gt-rh-mo.is-lclip,.gt-rh-mo2.is-lclip{justify-content:flex-start;padding-left:4px;overflow:visible;z-index:1}
-.gt-rh-mo.is-rclip,.gt-rh-mo2.is-rclip{justify-content:flex-end;padding-right:4px;overflow:visible;z-index:1}
+.gt-rh-mo.is-lclip,.gt-rh-mo2.is-lclip{justify-content:flex-start;padding-left:4px;overflow:hidden}
+.gt-rh-mo.is-rclip,.gt-rh-mo2.is-rclip{justify-content:flex-end;padding-right:4px;overflow:hidden}
 .gt-lines.is-abs{display:block}
 .gt-lines.is-abs i{position:absolute;top:0;bottom:0;width:1px;background:var(--line2);border-right:0}
 .gt-lines.is-abs i.mo{background:var(--line)}
