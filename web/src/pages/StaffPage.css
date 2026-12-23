@@ -47,9 +47,10 @@
 
 .staff-account-cell .linkbtn {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .staff-unopened {
@@ -60,7 +61,8 @@
   font-size: 11px;
   line-height: 1.2;
   color: var(--warn);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .staff-row-ops {

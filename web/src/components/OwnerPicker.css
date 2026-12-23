@@ -59,14 +59,16 @@
 .owner-option {
   display: flex;
   align-items: center;
-  height: 32px;
-  padding: 0 9px;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 9px;
   border-radius: var(--r-tag, 6px);
   font-size: 13px;
   line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: var(--motion);
 }
@@ -103,13 +105,13 @@
 .op-list.is-right{left:auto;right:0}
 .op-list.is-up{top:auto;bottom:calc(100% + 6px)}
 .op-list[hidden]{display:none}
-.op-opt{display:flex;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 9px;border-radius:var(--r-tag);cursor:pointer;font-size:13px;transition:var(--motion)}
+.op-opt{display:flex;align-items:center;gap:8px;height:auto;min-height:32px;padding:5px 9px;border-radius:var(--r-tag);cursor:pointer;font-size:13px;transition:var(--motion)}
 .op-opt:hover,.op-opt.is-active{background:var(--brand-soft);transform:translateY(var(--lift-ctl))}
 .op-opt:active{transform:translateY(0);box-shadow:var(--shadow-active)}
 .op-opt .chk{margin-left:auto;width:14px;height:14px;visibility:hidden;flex:0 0 14px;color:var(--brand)}
 .op-opt[aria-selected="true"] .chk{visibility:visible}
 .op-opt[aria-selected="true"] .op-main{color:var(--brand);font-weight:600}
-.op-main{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op-main{flex:1;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .op-sub{flex:0 0 auto;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .op-opt.handfill .op-main{color:var(--brand)}
 .op-hint{padding:6px 9px 4px;margin-top:3px;font-size:12px;color:var(--ink3);border-top:1px solid var(--line2)}
