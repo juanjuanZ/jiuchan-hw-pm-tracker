@@ -702,7 +702,7 @@ body.has-shell .app-shell.is-sb-collapsed #main {
 }
 .pop.is-up { top: auto; bottom: calc(100% + 6px); }
 .pop.is-right { left: auto; right: 0; }
-.pop.is-fixed { position: fixed; left: auto; top: auto; bottom: auto; right: auto; z-index: 48; }
+.pop.is-fixed { position: fixed; left: auto; top: auto; bottom: auto; right: auto; z-index: 48; min-width: 160px; }
 .pop-opt {
   display: flex;
   align-items: center;

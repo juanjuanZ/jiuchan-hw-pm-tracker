@@ -6,6 +6,7 @@ const css = readFileSync(new URL('./styles-v2.css', import.meta.url), 'utf8');
 const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const detailCss = readFileSync(new URL('./pages/ProjectDetailPage.css', import.meta.url), 'utf8');
 const ganttCss = readFileSync(new URL('./pages/GanttPage.css', import.meta.url), 'utf8');
+const listCss = readFileSync(new URL('./pages/ProjectListPage.css', import.meta.url), 'utf8');
 const ownerCss = readFileSync(new URL('./components/OwnerPicker.css', import.meta.url), 'utf8');
 const workbenchCss = readFileSync(new URL('./pages/WorkbenchPage.css', import.meta.url), 'utf8');
 
@@ -34,7 +35,7 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('lays out the v0.17.3 detail grid, node row and popovers with token values', () => {
     expect(detailCss).toMatch(/\.fld-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:4px 14px/);
-    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 102px 102px 102px 102px 52px');
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px');
     expect(detailCss).toMatch(/\.modal-edit\{width:720px\}/);
     expect(detailCss).toMatch(/\.df-panel\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
     expect(detailCss).toContain('@media (max-width:1180px)');
@@ -43,7 +44,7 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('scopes narrow node table scrolling and fixed date popup width to real ancestors', () => {
     expect(detailCss).not.toContain('.detail-section');
-    expect(detailCss).toMatch(/@media \(max-width:1220px\)\{\s*\.project-detail \.panel\{overflow-x:auto;overflow-y:hidden\}\s*\.project-detail \.nrow\{min-width:1090px\}/);
+    expect(detailCss).toMatch(/@media \(max-width:1220px\)\{\s*\.project-detail \.panel\{overflow-x:auto;overflow-y:hidden\}\s*\.project-detail \.nrow\{min-width:1146px\}/);
     expect(detailCss).toMatch(/\.df-panel\.is-fixed\{[^}]*width:300px;min-width:0/);
   });
 
@@ -51,6 +52,15 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(ganttCss).toMatch(/\.gt-mark \.gt-dia\{[^}]*background:#6b7280/);
     expect(ganttCss).not.toMatch(/\.gt-mark\.is-done \.gt-dia\s*\{/);
     expect(ganttCss).toContain('.gt-mark.is-done .gt-nlabel{color:#237804}');
+    expect(ganttCss).toContain('.gt-rh-mo.is-lclip,.gt-rh-mo2.is-lclip{justify-content:flex-start;padding-left:4px;overflow:visible;z-index:1}');
+    expect(ganttCss).toContain('.gt-rh-mo.is-rclip,.gt-rh-mo2.is-rclip{justify-content:flex-end;padding-right:4px;overflow:visible;z-index:1}');
+  });
+
+  it('keeps date columns wide enough in detail, ledger and gantt styles', () => {
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px');
+    expect(listCss).toMatch(/#ledger-table \{\s*min-width: 1200px;\s*\}/);
+    expect(listCss).toMatch(/\.c-date \{\s*padding: 0 4px;\s*\}/);
+    expect(ganttCss).toContain('.gt-c-ps,.gt-c-pe,.gt-c-ae{width:92px;');
   });
 
   it('uses registered tokens for v0.17.3 popover hover, select active and colors', () => {
@@ -66,6 +76,12 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(workbenchCss).not.toMatch(/\.workbench-page \.state-box:hover\s*\{\s*transform:\s*none/);
     expect(workbenchCss).toMatch(/\.workbench-page \.icon-btn\s*\{[^}]*border-radius:\s*var\(--r-ctl\)/);
     expect(workbenchCss).toMatch(/\.workbench-page \.opt-row \.field \.sel\s*\{[^}]*height:\s*32px;[^}]*padding:\s*0 28px 0 10px;[^}]*font-size:\s*13px/);
+  });
+
+  it('lays out workbench stats in four columns and blocks in 2x2 with a single column on narrow screens', () => {
+    expect(workbenchCss).toMatch(/\.workbench-page \.stat\s*\{[^}]*grid-column:\s*span 3/);
+    expect(workbenchCss).toMatch(/\.workbench-page \.block\s*\{[^}]*grid-column:\s*span 6/);
+    expect(workbenchCss).toMatch(/@media \(max-width: 1100px\)\s*\{[^}]*\.workbench-page \.grid3\s*\{[^}]*grid-template-columns:\s*1fr/);
   });
 
   it('has no token baseline comments in application source', () => {

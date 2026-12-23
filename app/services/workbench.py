@@ -103,6 +103,19 @@ def _today_todo_item(
     }
 
 
+def _overdue_todo_item(
+    todo: PersonalTodo,
+    projects: dict[int, Project],
+    nodes_by_project: dict[int, list[ProjectNode]],
+    today: date,
+) -> dict[str, Any]:
+    return {
+        **_today_todo_item(todo, projects, nodes_by_project),
+        "due_date": _iso_date(todo.due_date),
+        "overdue_days": (today - todo.due_date).days,
+    }
+
+
 def _sort_todos(todos: list[PersonalTodo]) -> list[PersonalTodo]:
     open_todos = [todo for todo in todos if todo.completed_at is None]
     open_todos.sort(
@@ -205,6 +218,72 @@ def build_workbench(
     for todo in timed_today:
         today_items.append(_today_todo_item(todo, projects, nodes_by_project))
 
+    overdue: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    for project in visible_projects:
+        if project.status not in RUNNING_PROJECT_STATUSES:
+            continue
+        for node in nodes_by_project.get(project.id, []):
+            if (
+                node.plan_date is None
+                or node.plan_date >= today
+                or node.status in DONE_NODE_STATUSES
+            ):
+                continue
+            days = (today - node.plan_date).days
+            overdue.append(
+                (
+                    (-days, 0, (project.created_at, project.id, node.node_no)),
+                    {
+                        "kind": "node",
+                        "key": f"node-{project.id}-{node.node_no}",
+                        "project_id": project.id,
+                        "project_no": project.project_no,
+                        "project_name": project.name,
+                        "project_model": project.model,
+                        "node_no": node.node_no,
+                        "node_name": node.name,
+                        "phase": PHASE_BY_NODE_NO.get(node.node_no, ""),
+                        "status": node.status,
+                        "plan_date": _iso_date(node.plan_date),
+                        "overdue_days": days,
+                    },
+                )
+            )
+        if project.next_follow_up is not None and project.next_follow_up < today:
+            days = (today - project.next_follow_up).days
+            overdue.append(
+                (
+                    (-days, 1, (project.created_at, project.id)),
+                    {
+                        "kind": "project_follow",
+                        "key": f"project-{project.id}",
+                        "project_id": project.id,
+                        "project_no": project.project_no,
+                        "project_name": project.name,
+                        "project_model": project.model,
+                        "next_follow_up": _iso_date(project.next_follow_up),
+                        "plan_finish_date": _iso_date(project.plan_finish_date),
+                        "overdue_days": days,
+                    },
+                )
+            )
+    for todo in todos:
+        if (
+            todo.due_date is None
+            or todo.due_date >= today
+            or todo.completed_at is not None
+        ):
+            continue
+        days = (today - todo.due_date).days
+        overdue.append(
+            (
+                (-days, 2, (todo.created_at, todo.id)),
+                _overdue_todo_item(todo, projects, nodes_by_project, today),
+            )
+        )
+    overdue.sort(key=lambda row: row[0])
+    overdue_items = [item for _, item in overdue]
+
     followed_rows = []
     for follow in follow_by_project.values():
         project = projects[follow.project_id]
@@ -238,11 +317,13 @@ def build_workbench(
             and (todo.due_date is None or todo.due_date != today)
         ),
         "followed_projects": len(followed_projects),
+        "overdue": len(overdue_items),
     }
     return {
         "today": today.isoformat(),
         "counts": counts,
         "today_items": today_items,
+        "overdue_items": overdue_items,
         "todos": [
             _payload_for_todo(todo, projects, nodes_by_project)
             for todo in _sort_todos(todos)

@@ -30,7 +30,7 @@
 }
 
 .workbench-page .stat {
-  grid-column: span 4;
+  grid-column: span 3;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -80,7 +80,7 @@
 }
 
 .workbench-page .block {
-  grid-column: span 4;
+  grid-column: span 6;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
@@ -116,7 +116,8 @@
   line-height: 22px;
 }
 
-.workbench-page #block-today {
+.workbench-page #block-today,
+.workbench-page #block-overdue {
   min-height: 348px;
   display: flex;
   flex-direction: column;
@@ -282,6 +283,15 @@
   border-color: var(--brand-line);
 }
 
+.workbench-page .t-days {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--danger);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .workbench-page .today-row.done .t-title {
   text-decoration: line-through;
   color: var(--ink3);
@@ -331,7 +341,8 @@
   font-size: 13px;
 }
 
-.workbench-page #block-today .empty {
+.workbench-page #block-today .empty,
+.workbench-page #block-overdue .empty {
   flex: 1;
 }
 
@@ -956,6 +967,7 @@
   }
 
   .workbench-page .stat {
+    grid-column: span 6;
     padding: 10px 12px;
   }
 

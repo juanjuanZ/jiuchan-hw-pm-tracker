@@ -6,6 +6,7 @@ import type {
   FollowedProject,
   ProjectRow,
   TodoPayload,
+  WorkbenchOverdueItem,
   WorkbenchOverview,
   WorkbenchTodayItem,
 } from '../api/types';
@@ -91,8 +92,9 @@ function makeProject(over: Partial<FollowedProject>): FollowedProject {
 function overview(over: Partial<WorkbenchOverview> = {}): WorkbenchOverview {
   return {
     today: TODAY,
-    counts: { today: 0, todos: 0, followed_projects: 0 },
+    counts: { today: 0, overdue: 0, todos: 0, followed_projects: 0 },
     today_items: [],
+    overdue_items: [],
     todos: [],
     followed_projects: [],
     ...over,
@@ -327,6 +329,13 @@ function todayRowTree(viewProps: Record<string, any>, todoId: number) {
   return (rowEl!.type as (props: Record<string, any>) => unknown)(rowEl!.props!);
 }
 
+function overdueRowTree(viewProps: Record<string, any>, key: string) {
+  const tree = viewTree(viewProps);
+  const rowEl = collectEls(tree).find((el) => el.props?.item?.key === key);
+  expect(rowEl, `missing overdue row ${key}`).toBeTruthy();
+  return (rowEl!.type as (props: Record<string, any>) => unknown)(rowEl!.props!);
+}
+
 function clickEl(el: El) {
   const stopPropagation = vi.fn();
   const result = el.props?.onClick?.({
@@ -352,14 +361,16 @@ describe('WorkbenchPage helpers', () => {
     expect(renderView(overview(), 20)).toContain('晚上好，张三');
   });
 
-  it('renders three stat numbers', () => {
+  it('renders four stat numbers', () => {
     const html = renderView(
-      overview({ counts: { today: 7, todos: 3, followed_projects: 5 } }),
+      overview({ counts: { today: 7, overdue: 2, todos: 3, followed_projects: 5 } }),
     );
     expect(html).toContain('id="stat-today">7<');
+    expect(html).toContain('id="stat-overdue">2<');
     expect(html).toContain('id="stat-todo">3<');
     expect(html).toContain('id="stat-projects">5<');
     expect(html).toContain('今天的事');
+    expect(html).toContain('逾期未处理');
     expect(html).toContain('我的待办');
     expect(html).toContain('我关注的项目');
   });
@@ -786,7 +797,7 @@ describe('WorkbenchPage today todo edit and delete', () => {
       node_name: '节点一',
     });
     const initial = overview({
-      counts: { today: 1, todos: 0, followed_projects: 0 },
+      counts: { today: 1, overdue: 0, todos: 0, followed_projects: 0 },
       today_items: [todayItem(todo)],
       todos: [todo],
     });
@@ -889,7 +900,7 @@ describe('WorkbenchPage today todo edit and delete', () => {
       due_time: '09:30',
     });
     const initial = overview({
-      counts: { today: 1, todos: 0, followed_projects: 0 },
+      counts: { today: 1, overdue: 0, todos: 0, followed_projects: 0 },
       today_items: [todayItem(todo)],
       todos: [todo],
     });
@@ -906,7 +917,7 @@ describe('WorkbenchPage today todo edit and delete', () => {
         const updated = { ...current.todos[0], ...patch };
         current = {
           ...current,
-          counts: { today: 0, todos: 1, followed_projects: 0 },
+          counts: { today: 0, overdue: 0, todos: 1, followed_projects: 0 },
           today_items: [],
           todos: [updated],
         };
@@ -976,7 +987,12 @@ describe('WorkbenchPage today todo edit and delete', () => {
     ).toHaveLength(2);
     expect(viewProps.ui.editing).toBeNull();
     expect(viewProps.ui.toast).toBe('已保存');
-    expect(viewProps.overview.counts).toEqual({ today: 0, todos: 1, followed_projects: 0 });
+    expect(viewProps.overview.counts).toEqual({
+      today: 0,
+      overdue: 0,
+      todos: 1,
+      followed_projects: 0,
+    });
 
     const html = markupOf(viewProps);
     expect(html).toContain('id="stat-today">0<');
@@ -1003,7 +1019,7 @@ describe('WorkbenchPage today todo edit and delete', () => {
       due_time: null,
     });
     const initial = overview({
-      counts: { today: 1, todos: 0, followed_projects: 0 },
+      counts: { today: 1, overdue: 0, todos: 0, followed_projects: 0 },
       today_items: [todayItem(todo)],
       todos: [todo],
     });
@@ -1020,7 +1036,7 @@ describe('WorkbenchPage today todo edit and delete', () => {
         deleteCount += 1;
         current = {
           ...current,
-          counts: { today: 0, todos: 0, followed_projects: 0 },
+          counts: { today: 0, overdue: 0, todos: 0, followed_projects: 0 },
           today_items: [],
           todos: [],
         };
@@ -1086,7 +1102,12 @@ describe('WorkbenchPage today todo edit and delete', () => {
     expect(deleteCall).toBeTruthy();
     expect(viewProps.ui.deleting).toBeNull();
     expect(viewProps.ui.toast).toBe('已删除');
-    expect(viewProps.overview.counts).toEqual({ today: 0, todos: 0, followed_projects: 0 });
+    expect(viewProps.overview.counts).toEqual({
+      today: 0,
+      overdue: 0,
+      todos: 0,
+      followed_projects: 0,
+    });
     const html = markupOf(viewProps);
     expect(html).toContain('id="stat-today">0<');
     expect(html).toContain('id="stat-todo">0<');
@@ -1115,7 +1136,7 @@ describe('WorkbenchPage quick add button submission', () => {
           due_time: body.due_time,
         });
         current = overview({
-          counts: { today: 0, todos: current.todos.length + 1, followed_projects: 0 },
+          counts: { today: 0, overdue: 0, todos: current.todos.length + 1, followed_projects: 0 },
           todos: [...current.todos, todo],
         });
         return jsonResponse({ todo });
@@ -1185,8 +1206,7 @@ describe('WorkbenchPage quick add button submission', () => {
     expect(viewProps.ui.toast).toBe('已添加');
   });
 
-  it('disables 添加 while quickBusy and ignores disabled submission', async () => {
-    const deferred: { resolve?: () => void } = {};
+  it('disables 添加 while quickBusy and ignores disabled submission', async () => {    const deferred: { resolve?: () => void } = {};
     let postCount = 0;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
@@ -1223,5 +1243,246 @@ describe('WorkbenchPage quick add button submission', () => {
     deferred.resolve?.();
     await flushPromises();
     expect(postCount).toBe(1);
+  });
+});
+
+describe('WorkbenchPage overdue block', () => {
+  function makeOverdueItems() {
+    const node: WorkbenchOverdueItem = {
+      kind: 'node',
+      key: 'node-3-2',
+      project_id: 3,
+      project_no: 'P-3',
+      project_name: '项目丙',
+      project_model: '标准',
+      node_no: 2,
+      node_name: '节点乙',
+      phase: '需求',
+      status: '进行中',
+      plan_date: '2026-12-18',
+      overdue_days: 3,
+    };
+    const follow: WorkbenchOverdueItem = {
+      kind: 'project_follow',
+      key: 'project-2',
+      project_id: 2,
+      project_no: 'P-2',
+      project_name: '项目甲',
+      project_model: '标准',
+      next_follow_up: '2026-12-20',
+      plan_finish_date: null,
+      overdue_days: 2,
+    };
+    const todo: WorkbenchOverdueItem = {
+      kind: 'todo',
+      key: 'todo-5',
+      todo_id: 5,
+      time: null,
+      title: '逾期待办甲',
+      project_id: 1,
+      project_no: 'P-1',
+      project_name: '项目丁',
+      project_model: '标准',
+      node_no: 2,
+      node_name: '节点甲',
+      completed: false,
+      due_date: '2026-12-19',
+      overdue_days: 4,
+    };
+    return { node, follow, todo };
+  }
+
+  it('renders four stats and four blocks in order with overdue rows', () => {
+    const { node, follow, todo } = makeOverdueItems();
+    const html = renderView(
+      overview({
+        counts: { today: 1, overdue: 3, todos: 2, followed_projects: 4 },
+        overdue_items: [node, follow, todo],
+      }),
+    );
+    for (const id of ['stat-today', 'stat-overdue', 'stat-todo', 'stat-projects']) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).toContain('id="stat-overdue">3<');
+    expect(html).toContain('逾期未处理');
+    const statPositions = ['stat-today', 'stat-overdue', 'stat-todo', 'stat-projects'].map((id) =>
+      html.indexOf(`id="${id}"`),
+    );
+    expect(statPositions).toEqual([...statPositions].sort((a, b) => a - b));
+    const blockPositions = ['block-today', 'block-overdue', 'block-todo', 'block-projects'].map(
+      (id) => html.indexOf(`id="${id}"`),
+    );
+    expect(blockPositions.every((pos) => pos > -1)).toBe(true);
+    expect(blockPositions).toEqual([...blockPositions].sort((a, b) => a - b));
+
+    const blockStart = html.indexOf('id="block-overdue"');
+    const overdueHtml = html.slice(blockStart, html.indexOf('</section>', blockStart));
+    expect(overdueHtml).toContain('逾期节点');
+    expect(overdueHtml).toContain('逾期跟进');
+    expect(overdueHtml).toContain('逾期待办');
+    expect(overdueHtml).toContain('节点乙');
+    expect(overdueHtml).toContain('项目丙');
+    expect(overdueHtml).toContain('跟进 项目甲');
+    expect(overdueHtml).toContain('项目甲');
+    expect(overdueHtml).toContain('逾期待办甲');
+    expect(overdueHtml).toContain('项目丁');
+    expect(overdueHtml).toContain('迟 3 天');
+    expect(overdueHtml).toContain('迟 2 天');
+    expect(overdueHtml).toContain('迟 4 天');
+    expect(overdueHtml).not.toContain('aria-label="编辑"');
+    expect(overdueHtml).not.toContain('aria-label="删除"');
+    expect(overdueHtml.indexOf('逾期节点')).toBeLessThan(overdueHtml.indexOf('逾期跟进'));
+    expect(overdueHtml.indexOf('逾期跟进')).toBeLessThan(overdueHtml.indexOf('逾期待办'));
+  });
+
+  it('shows default four overdue rows with expand-all and empty state', () => {
+    const items: WorkbenchOverdueItem[] = Array.from(
+      { length: 6 },
+      (_, i) =>
+        ({
+          kind: 'node',
+          key: `node-1-${i + 1}`,
+          project_id: 1,
+          project_no: 'P-1',
+          project_name: '项目一',
+          project_model: '标准',
+          node_no: i + 1,
+          node_name: `逾期节点${i + 1}`,
+          phase: '需求',
+          status: '进行中',
+          plan_date: '2026-12-20',
+          overdue_days: 6 - i,
+        }) as WorkbenchOverdueItem,
+    );
+    const collapsed = renderView(overview({ overdue_items: items }));
+    expect(collapsed).toContain('逾期节点4');
+    expect(collapsed).not.toContain('逾期节点5');
+    expect(collapsed).toContain('展开全部（6）');
+    const expanded = renderView(overview({ overdue_items: items }), 9, {
+      ...initialWorkbenchUi(),
+      overdueExpanded: true,
+    });
+    expect(expanded).toContain('逾期节点5');
+    expect(expanded).toContain('收起');
+
+    const empty = renderView(overview());
+    const emptyBlock = empty.slice(
+      empty.indexOf('id="block-overdue"'),
+      empty.indexOf('</section>', empty.indexOf('id="block-overdue"')),
+    );
+    expect(emptyBlock).toContain('没有逾期未处理的事');
+    expect(emptyBlock).not.toContain('逾期节点');
+  });
+
+  it('scrolls and highlights overdue, opens project nodes and completes overdue todos', async () => {
+    const { node, follow, todo } = makeOverdueItems();
+    const todoPayload = makeTodo({
+      id: 5,
+      title: '逾期待办甲',
+      due_date: '2026-12-19',
+      project_id: 1,
+      project_no: 'P-1',
+      project_name: '项目丁',
+      project_model: '标准',
+      node_no: 2,
+      node_name: '节点甲',
+    });
+    const initial = overview({
+      counts: { today: 0, overdue: 3, todos: 1, followed_projects: 0 },
+      overdue_items: [node, follow, todo],
+      todos: [todoPayload],
+    });
+    let current = initial;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(current);
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/workbench/todos/5') && method === 'PATCH') {
+        const patch = JSON.parse(String(init?.body ?? '{}'));
+        const updated = { ...current.todos[0], ...patch };
+        current = {
+          ...current,
+          counts: { today: 0, overdue: 2, todos: 0, followed_projects: 0 },
+          overdue_items: current.overdue_items.filter((item) => item.kind !== 'todo'),
+          todos: [updated],
+        };
+        return jsonResponse({ todo: updated });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    let viewProps = wb.render()!;
+    expect(viewProps).toBeTruthy();
+
+    const scrollIntoView = vi.fn();
+    (document.getElementById as any).mockImplementation((id: string) =>
+      id === 'block-overdue' ? { scrollIntoView } : null,
+    );
+    const statBtn = findButton(
+      viewTree(viewProps),
+      (el) => el.props?.['data-target'] === 'overdue',
+    );
+    expect(textOfEl(statBtn.props?.children)).toContain('逾期未处理');
+    clickEl(statBtn);
+    viewProps = wb.render()!;
+    expect(viewProps.ui.flashBlock).toBe('overdue');
+    expect(document.getElementById).toHaveBeenCalledWith('block-overdue');
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(markupOf(viewProps)).toContain('class="card block flash"');
+
+    const nodeTitle = findButton(
+      overdueRowTree(viewProps, node.key),
+      (el) => el.props?.className === 't-title',
+    );
+    clickEl(nodeTitle);
+    expect(wb.onOpenProject).toHaveBeenCalledWith(3, 2);
+
+    clickEl(overdueRowTree(viewProps, follow.key) as El);
+    expect(wb.onOpenProject).toHaveBeenLastCalledWith(2, undefined);
+
+    const todoRow = overdueRowTree(viewProps, todo.key) as El;
+    const todoTitle = findButton(todoRow, (el) => el.props?.className === 't-title');
+    clickEl(todoTitle);
+    expect(wb.onOpenProject).toHaveBeenCalledWith(1, 2);
+
+    const checkbox = collectEls(todoRow).find(
+      (el) => el.props?.className === 't-check' && typeof el.props?.onChange === 'function',
+    );
+    expect(checkbox, 'missing overdue todo checkbox').toBeTruthy();
+    checkbox!.props!.onChange({ target: { checked: true } });
+    await flushPromises();
+    viewProps = wb.render()!;
+
+    const patchCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith('/api/workbench/todos/5') &&
+        (init as RequestInit)?.method === 'PATCH',
+    );
+    expect(patchCall).toBeTruthy();
+    expect(JSON.parse(String((patchCall![1] as RequestInit).body))).toEqual({ completed: true });
+    expect(viewProps.overview.counts).toEqual({
+      today: 0,
+      overdue: 2,
+      todos: 0,
+      followed_projects: 0,
+    });
+    const html = markupOf(viewProps);
+    expect(html).toContain('id="stat-overdue">2<');
+    expect(html).toContain('id="stat-todo">0<');
+    expect(html).not.toContain('逾期待办甲');
+    const overdueHtml = html.slice(
+      html.indexOf('id="block-overdue"'),
+      html.indexOf('</section>', html.indexOf('id="block-overdue"')),
+    );
+    expect(overdueHtml).not.toContain('逾期待办');
+    expect(overdueHtml).toContain('逾期节点');
+    expect(overdueHtml).toContain('逾期跟进');
+    expect(html).toContain('id="block-today"');
+    expect(html).toContain('id="block-todo"');
+    expect(html).toContain('id="block-projects"');
   });
 });

@@ -226,6 +226,39 @@ describe('node inline helpers', () => {
 });
 
 describe('ProjectNodeTable layout and permissions', () => {
+  it('renders full YYYY-MM-DD dates in all four date cells for editable and read-only rows', () => {
+    const dates = {
+      plan_start_date: '2026-09-27',
+      plan_date: '2026-09-28',
+      actual_start_date: '2026-12-23',
+      actual_date: '2026-12-30',
+    };
+    const props = {
+      groups: makeGroups([node(dates)]),
+      phaseProgress,
+      today: '2026-12-22',
+      projectId: 7,
+      accounts,
+      user: admin,
+      member: false,
+      onEdit: () => undefined,
+    };
+    const editable = renderToStaticMarkup(<ProjectNodeTable {...props} stopped={false} />);
+    expect((editable.match(/<div class="ncell n-date"/g) ?? []).length).toBe(4);
+    expect(editable).toContain('class="nv edit" id="nf-p7-n1-planStart"');
+    for (const value of Object.values(dates)) {
+      expect(editable).toContain(`<span class="v-txt">${value}</span>`);
+    }
+
+    const readonly = renderToStaticMarkup(<ProjectNodeTable {...props} stopped={true} />);
+    expect((readonly.match(/<div class="ncell n-date"/g) ?? []).length).toBe(4);
+    expect(readonly).toContain('class="nv ro" id="nf-p7-n1-planStart"');
+    expect(readonly).not.toContain('class="nv edit"');
+    for (const value of Object.values(dates)) {
+      expect(readonly).toContain(`<span class="v-txt">${value}</span>`);
+    }
+  });
+
   it('renders 9 columns, owner name + role cell, no row click handler and admin edit button', () => {
     const onEdit = vi.fn();
     const html = renderToStaticMarkup(
@@ -812,5 +845,184 @@ describe('ProjectNodeTable inline editing', () => {
     });
     expect(h.showToast).toHaveBeenCalledWith('已保存');
     expect(collectElements(h.tree()).some((el) => el.type === OwnerCombo)).toBe(false);
+  });
+});
+
+describe('ProjectNodeTable inline popup positioning', () => {
+  type FakeRect = { left: number; top: number; bottom: number; width: number; height: number; right: number };
+
+  function makeRect(left: number, top: number, width = 80, height = 32): FakeRect {
+    return { left, top, bottom: top + height, width, height, right: left + width };
+  }
+
+  function makePop(width = 160, height = 180) {
+    const classes = new Set<string>();
+    const pop = {
+      style: {} as Record<string, string>,
+      offsetWidth: width,
+      offsetHeight: height,
+      classList: {
+        add: (...names: string[]) => names.forEach((name) => classes.add(name)),
+        remove: (...names: string[]) => names.forEach((name) => classes.delete(name)),
+        contains: (name: string) => classes.has(name),
+      },
+      contains: (target: unknown) => target === pop,
+    };
+    return pop;
+  }
+
+  function makeCell(r: FakeRect) {
+    const cell = {
+      getBoundingClientRect: () => r,
+      closest: (selector: string) => (selector === '.ncell' ? cell : null),
+      contains: (target: unknown) => target === cell,
+    };
+    return cell;
+  }
+
+  function installEnv() {
+    const g = globalThis as unknown as {
+      window?: unknown;
+      document?: unknown;
+      innerWidth?: number;
+      innerHeight?: number;
+    };
+    const prev = { window: g.window, document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight };
+    const winListeners = new Map<string, ((event: unknown) => void)[]>();
+    const docListeners = new Map<string, ((event: unknown) => void)[]>();
+    const body = { nodeType: 1 };
+    const add = (map: Map<string, ((event: unknown) => void)[]>) =>
+      (type: string, handler: (event: unknown) => void) => {
+        const list = map.get(type) ?? [];
+        list.push(handler);
+        map.set(type, list);
+      };
+    const remove = (map: Map<string, ((event: unknown) => void)[]>) =>
+      (type: string, handler: (event: unknown) => void) => {
+        map.set(type, (map.get(type) ?? []).filter((item) => item !== handler));
+      };
+    g.document = {
+      body,
+      getElementById: () => null,
+      addEventListener: add(docListeners),
+      removeEventListener: remove(docListeners),
+    };
+    g.window = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener: add(winListeners),
+      removeEventListener: remove(winListeners),
+    };
+    g.innerWidth = 1280;
+    g.innerHeight = 800;
+    return {
+      body,
+      docListeners,
+      restore: () => {
+        g.window = prev.window;
+        g.document = prev.document;
+        g.innerWidth = prev.innerWidth;
+        g.innerHeight = prev.innerHeight;
+      },
+    };
+  }
+
+  function applyRef(el: TestElement | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (typeof ref === 'function') (ref as (next: unknown) => void)(value);
+    else if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+    else throw new Error('element has no ref');
+  }
+
+  function portalContainersOf(tree: TestElement, id: string): unknown[] {
+    const out: unknown[] = [];
+    const visit = (node: unknown) => {
+      if (Array.isArray(node)) {
+        node.forEach(visit);
+      } else if (node && typeof node === 'object') {
+        if ('containerInfo' in node) {
+          const portal = node as { containerInfo: unknown; children?: unknown };
+          const found = collectElements(portal.children as never).some((el) => el.props.id === id);
+          if (found) out.push(portal.containerInfo);
+          visit(portal.children);
+        } else if ('props' in node) {
+          visit((node as TestElement).props.children);
+        }
+      }
+    };
+    visit(tree);
+    return out;
+  }
+
+  it('portals status popup to body, anchors it below the cell, clamps in viewport and closes on outside click only outside popup', async () => {
+    const env = installEnv();
+    try {
+      mockedPatchNode.mockResolvedValue(node({ status: '已完成', node_progress: 100 }));
+      const h = tableHarness();
+      click(byId(h.tree(), 'nf-p7-n1-status'));
+      const tree = h.render();
+      const popEl = byId(tree, 'npop-p7-n1-status');
+      expect(portalContainersOf(tree, 'npop-p7-n1-status')).toEqual([env.body]);
+      const pop = makePop();
+      applyRef(popEl, pop);
+      const cellEl = collectElements(tree).find((el) => el.props['data-ncell'] === 'status');
+      applyRef(cellEl, makeCell(makeRect(100, 200)));
+      h.runEffects();
+      expect(pop.style.position).toBe('fixed');
+      expect(pop.style.left).toBe('100px');
+      expect(pop.style.top).toBe('236px');
+      expect(pop.classList.contains('is-fixed')).toBe(true);
+
+      const docMousedown = env.docListeners.get('mousedown') ?? [];
+      docMousedown.forEach((handler) => handler({ target: pop }));
+      h.render();
+      expect(byId(h.tree(), 'npop-p7-n1-status')).toBeTruthy();
+
+      docMousedown.forEach((handler) => handler({ target: {} }));
+      h.render();
+      expect(collectElements(h.tree()).some((el) => el.props.id === 'npop-p7-n1-status')).toBe(false);
+      expect(byId(h.tree(), 'nf-p7-n1-status').props['aria-expanded']).toBe('false');
+
+      mockedPatchNode.mockReset();
+      click(byId(h.tree(), 'nf-p7-n1-status'));
+      const reopened = h.render();
+      const opts = collectElements(byId(reopened, 'npop-p7-n1-status')).filter(
+        (el) => el.props.role === 'option',
+      );
+      click(opts[2]);
+      await flush();
+      expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { status: '已完成', node_progress: 100 });
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('portals role popup, flips above and clamps right, and closes on Esc', () => {
+    const env = installEnv();
+    try {
+      const h = tableHarness();
+      click(byId(h.tree(), 'nf-p7-n1-role'));
+      const tree = h.render();
+      const popEl = byId(tree, 'npop-p7-n1-role');
+      expect(portalContainersOf(tree, 'npop-p7-n1-role')).toEqual([env.body]);
+      const pop = makePop();
+      applyRef(popEl, pop);
+      const cellEl = collectElements(tree).find((el) => el.props['data-ncell'] === 'owner');
+      applyRef(cellEl, makeCell(makeRect(1200, 680)));
+      h.runEffects();
+      expect(pop.style.left).toBe('1112px');
+      expect(pop.style.top).toBe('496px');
+      expect(pop.classList.contains('is-up')).toBe(true);
+      expect(pop.classList.contains('is-right')).toBe(true);
+
+      key(byId(h.tree(), 'npop-p7-n1-role'), 'Escape');
+      h.render();
+      expect(collectElements(h.tree()).some((el) => el.props.id === 'npop-p7-n1-role')).toBe(false);
+    } finally {
+      env.restore();
+    }
   });
 });

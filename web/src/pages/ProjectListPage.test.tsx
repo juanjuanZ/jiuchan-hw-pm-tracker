@@ -275,6 +275,40 @@ describe('cell helpers', () => {
     expect(soon).toContain('class="lag-zero">0<');
   });
 
+  it('marks only the three date cells with c-date and aligns them with widened columns', () => {
+    const row = makeRow({
+      plan_finish_date: '2026-09-27',
+      actual_finish_date: '2026-09-28',
+      next_follow_up: '2026-12-23',
+      is_overdue: true,
+    });
+    const table = ProjectTable({ rows: [row], ariaLabel: '项目总表' });
+    const cols = collect(table).filter((el) => el.type === 'col');
+    const widths = cols.map((el) => Number((el.props?.style as { width?: number } | undefined)?.width));
+    expect(widths).toEqual([34, 92, 140, 64, 84, 84, 82, 96, 96, 56, 78, 110, 96, 88]);
+    expect(widths.reduce((sum, w) => sum + w, 0)).toBe(1200);
+    const headers = collect(table).filter((el) => el.type === 'th').map((el) => textOf(el.props?.children));
+    expect(headers).toHaveLength(14);
+    expect([headers[7], headers[8], headers[12]]).toEqual(['计划完成日', '实际完成日', '下次跟进']);
+
+    const tree = ProjectRowView({ row });
+    const tds = collect(tree).filter((el) => el.type === 'td');
+    expect(tds).toHaveLength(14);
+    const cDateIndexes = tds
+      .map((td, i) => (String(td.props?.className ?? '').split(/\s+/).includes('c-date') ? i : -1))
+      .filter((i) => i >= 0);
+    expect(cDateIndexes).toEqual([7, 8, 12]);
+    expect(tds[7].props?.title).toBe('2026-09-27');
+    expect(tds[8].props?.title).toBe('2026-09-28');
+    expect(tds[12].props?.title).toBe('2026-12-23');
+
+    const html = renderToStaticMarkup(<ProjectRowView row={row} />);
+    expect((html.match(/class="c-date"/g) ?? []).length).toBe(3);
+    expect(html).toContain('<td class="c-date" title="2026-09-27"><span class="date-overdue">2026-09-27</span></td>');
+    expect(html).toContain('<td class="c-date" title="2026-09-28">2026-09-28</td>');
+    expect(html).toContain('<td class="c-date" title="2026-12-23">2026-12-23</td>');
+  });
+
   it('shows owner as 姓名 · 岗位 and blank role as dash', () => {
     const html = renderToStaticMarkup(
       <ProjectRowView row={makeRow({ owner: '张三', owner_role: '结构工程师' })} />,

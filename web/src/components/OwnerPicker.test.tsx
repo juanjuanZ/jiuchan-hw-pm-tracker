@@ -396,3 +396,139 @@ describe('OwnerCombo clear button', () => {
     expect(pickedClear?.props.hidden).toBe(false);
   });
 });
+
+describe('OwnerCombo inline positioning', () => {
+  function makePop() {
+    const classes = new Set<string>(['op-list']);
+    const pop = {
+      style: {} as Record<string, string>,
+      offsetWidth: 280,
+      offsetHeight: 180,
+      classList: {
+        add: (...names: string[]) => names.forEach((name) => classes.add(name)),
+        remove: (...names: string[]) => names.forEach((name) => classes.delete(name)),
+        contains: (name: string) => classes.has(name),
+      },
+      contains: (target: unknown) => target === pop,
+    };
+    return pop;
+  }
+
+  function applyRef(el: TestElement | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+    else if (typeof ref === 'function') (ref as (next: unknown) => void)(value);
+    else throw new Error('element has no ref');
+  }
+
+  function portalContainersOf(tree: TestElement, id: string): unknown[] {
+    const out: unknown[] = [];
+    const visit = (node: unknown) => {
+      if (Array.isArray(node)) {
+        node.forEach(visit);
+      } else if (node && typeof node === 'object') {
+        if ('containerInfo' in node) {
+          const portal = node as { containerInfo: unknown; children?: unknown };
+          if (collectElements(portal.children as never).some((el) => el.props.id === id)) {
+            out.push(portal.containerInfo);
+          }
+          visit(portal.children);
+        } else if ('props' in node) {
+          visit((node as TestElement).props.children);
+        }
+      }
+    };
+    visit(tree);
+    return out;
+  }
+
+  it('portals the inline list to body, anchors fixed under the input, keeps option clicks and outside dismiss', () => {
+    const g = globalThis as unknown as { window?: unknown; document?: unknown };
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const body = { nodeType: 1 };
+    const docListeners = new Map<string, ((event: unknown) => void)[]>();
+    g.document = {
+      body,
+      getElementById: () => null,
+      addEventListener: (type: string, handler: (event: unknown) => void) => {
+        const list = docListeners.get(type) ?? [];
+        list.push(handler);
+        docListeners.set(type, list);
+      },
+      removeEventListener: (type: string, handler: (event: unknown) => void) => {
+        docListeners.set(type, (docListeners.get(type) ?? []).filter((item) => item !== handler));
+      },
+    };
+    g.window = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    try {
+      const onPick = vi.fn();
+      const onCancel = vi.fn();
+      const h = createHookHarness(OwnerCombo, {
+        mode: 'inline',
+        inputId: 'oc-pos',
+        ariaLabel: '负责人',
+        accounts: [account()],
+        selected: { name: '爱丽丝' },
+        onPick,
+        onClear: vi.fn(),
+        onCancel,
+      });
+      const tree = h.tree();
+      expect(portalContainersOf(tree, 'oc-pos-list')).toEqual([body]);
+      const pop = makePop();
+      applyRef(collectElements(tree).find((el) => el.props.id === 'oc-pos-list'), pop);
+      const input = {
+        focus: vi.fn(),
+        getBoundingClientRect: () => ({ left: 1200, top: 100, bottom: 132, width: 120, height: 32 }),
+        closest: () => null,
+      };
+      applyRef(collectElements(tree).find((el) => el.props.id === 'oc-pos'), input);
+      const wrap = {
+        contains: (target: unknown) => target === wrap,
+      };
+      applyRef(collectElements(tree).find((el) => el.props.className === 'op is-inline'), wrap);
+      h.runEffects();
+      expect(pop.style.position).toBe('fixed');
+      expect(pop.style.width).toBe('280px');
+      expect(pop.style.left).toBe('992px');
+      expect(pop.style.top).toBe('136px');
+
+      const docMousedown = docListeners.get('mousedown') ?? [];
+      docMousedown.forEach((handler) => handler({ target: pop }));
+      h.render();
+      expect(collectElements(h.tree()).find((el) => el.props.id === 'oc-pos')?.props['aria-expanded']).toBe(true);
+
+      docMousedown.forEach((handler) => handler({ target: {} }));
+      h.render();
+      expect(collectElements(h.tree()).find((el) => el.props.id === 'oc-pos')?.props['aria-expanded']).toBe(false);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+
+      const picked = createHookHarness(OwnerCombo, {
+        mode: 'inline',
+        inputId: 'oc-pos2',
+        ariaLabel: '负责人',
+        accounts: [account()],
+        selected: { name: '爱丽丝' },
+        onPick,
+        onClear: vi.fn(),
+      });
+      const option = collectElements(picked.tree()).find(
+        (el) => el.props.role === 'option' && el.props['data-name'] === '爱丽丝',
+      );
+      (option?.props.onClick as (() => void) | undefined)?.();
+      expect(onPick).toHaveBeenCalledWith('爱丽丝', '产品经理', true);
+    } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+    }
+  });
+});
