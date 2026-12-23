@@ -9,6 +9,7 @@ import GanttPage, {
   GanttBoard,
   GanttDateCell,
   GanttFocusOverlay,
+  GanttHead,
   GanttQuickPanel,
   GanttRows,
   bindGanttEscape,
@@ -1716,28 +1717,28 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     expect(yhtml).toMatch(/class="gt-rh-mo2(?: is-today)?" style="left:0;width:\d+px">12 月</);
   });
 
-  it('时间轴月份标签完整显示：今天列 12 月不掉字，跨年与各尺度边缘月不裁切', () => {
+  it('时间轴月份标签完整显示：完整月可读，跨年与各尺度边缘残缺月放不下时不输出文字不压字', () => {
     const today = '2026-12-23';
     saveGanttUi({ ...initGanttUi(today), scale: 'year', anchor: today });
     const yhtml = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
     expect(yhtml).toMatch(
-      /class="gt-rh-mo2 is-today is-lclip" style="left:0;width:18px">12 月<\/div>/,
+      /class="gt-rh-mo2 is-today is-lclip" style="left:0;width:18px"><\/div>/,
     );
-    for (const m of [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
       expect(yhtml).toMatch(new RegExp(`class="gt-rh-mo2[^"]*" style="left:\\d+px;width:\\d+px">${m} 月<`));
     }
     saveGanttUi({ ...initGanttUi(today), scale: 'year', anchor: '2026-12-02' });
     const yEdge = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(yEdge).toMatch(/class="gt-rh-mo2[^"]*is-rclip" style="left:\d+px;width:2px">12 月<\/div>/);
+    expect(yEdge).toMatch(/class="gt-rh-mo2[^"]*is-rclip" style="left:\d+px;width:2px"><\/div>/);
     saveGanttUi({ ...initGanttUi(today), scale: 'quarter', anchor: today });
     const qhtml = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(qhtml).toMatch(/class="gt-rh-mo is-lclip" style="left:0;width:63px">2026 年 12 月<\/div>/);
+    expect(qhtml).toMatch(/class="gt-rh-mo is-lclip" style="left:0;width:63px"><\/div>/);
     expect(qhtml).toMatch(/class="gt-rh-wk is-today" style="left:0;width:49px">12\/23<\/div>/);
     expect(qhtml).toContain('>2027 年 1 月</div>');
     expect(qhtml).toContain('>2027 年 2 月</div>');
@@ -1754,9 +1755,66 @@ describe('甘特时间轴按最早数据日期自适应', () => {
         const html = renderToStaticMarkup(
           <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
         );
-        expect(html).toContain('is-today is-lclip" style="left:0;width:18px">12 月</div>');
+        expect(html).toContain('is-today is-lclip" style="left:0;width:18px"></div>');
       }
     }
+  });
+
+  it('月/季/年三尺度与 1440/880、左表展开/收起下月份标签互不重叠：放不下完整标签的残缺月不输出文字', () => {
+    const today = '2026-12-23';
+    const textW = (s: string, fs: number) =>
+      [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 127 ? fs : fs * 0.6), 0);
+    const cellsOf = (html: string, cls: string) =>
+      [...html.matchAll(/<div class="([^"]*)" style="left:(\d+)(?:px)?;width:(\d+)px">([^<]*)<\/div>/g)]
+        .filter((m) => m[1].split(' ').includes(cls))
+        .map((m) => ({ cls: m[1], left: Number(m[2]), width: Number(m[3]), text: m[4] }));
+    let sawLeft = false;
+    let sawRight = false;
+    for (const scale of ['month', 'quarter', 'year'] as const) {
+      const cls = scale === 'year' ? 'gt-rh-mo2' : 'gt-rh-mo';
+      const fs = scale === 'year' ? 11 : 12;
+      const pad = scale === 'year' ? 6 : 18;
+      const labelRe = scale === 'year' ? /^(?:[1-9]|1[0-2]) 月$/ : /^\d{4} 年 (?:[1-9]|1[0-2]) 月$/;
+      for (const anchor of ['2026-12-01', '2026-12-02', '2026-12-23', '2026-12-29']) {
+        for (const width of [1440, 880]) {
+          for (const leftHidden of [false, true]) {
+            const V = ganttViewForWidth(gtView(scale, anchor), leftHidden, width - GT_PANEL_W - 8);
+            const html = renderToStaticMarkup(<GanttHead V={V} today={today} focus={null} />);
+            const cells = cellsOf(html, cls);
+            expect(cells.length).toBeGreaterThan(0);
+            let cellRight = -Infinity;
+            let textRight = -Infinity;
+            let visible = 0;
+            for (const c of cells) {
+              expect(c.left).toBeGreaterThanOrEqual(cellRight - 1);
+              cellRight = c.left + c.width;
+              const tokens = c.cls.split(' ');
+              const isL = tokens.includes('is-lclip');
+              const isR = tokens.includes('is-rclip');
+              sawLeft = sawLeft || isL;
+              sawRight = sawRight || isR;
+              if (isL || isR) {
+                expect(c.text).toBe('');
+                continue;
+              }
+              if (!c.text) continue;
+              visible++;
+              expect(c.text).toMatch(labelRe);
+              const tw = textW(c.text, fs);
+              expect(tw + pad).toBeLessThanOrEqual(c.width + 0.001);
+              const tl = c.left + (c.width - tw) / 2;
+              expect(tl).toBeGreaterThanOrEqual(c.left);
+              expect(tl + tw).toBeLessThanOrEqual(c.left + c.width);
+              expect(tl).toBeGreaterThanOrEqual(textRight);
+              textRight = tl + tw;
+            }
+            expect(visible).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+    expect(sawLeft).toBe(true);
+    expect(sawRight).toBe(true);
   });
 
   it('无任何计划日期时默认定位到今天所在月份，今天线在视图内', () => {

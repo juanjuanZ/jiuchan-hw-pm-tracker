@@ -406,33 +406,32 @@ function ganttMonths(first: string, last: string): GanttMonthSeg[] {
   return out;
 }
 
-function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: GanttFocus | null }) {
+export function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: GanttFocus | null }) {
   const x = (iso: string) => Math.round((dayNum(iso) - dayNum(V.first)) * V.px);
   const w = (s: string, e: string) => Math.round((dayNum(e) - dayNum(s) + 1) * V.px);
   const months = ganttMonths(V.first, V.last);
   const labelW = (s: string, fs: number) =>
     [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 127 ? fs : fs * 0.6), 0);
-  const edgeCls = (mo: GanttMonthSeg, label: string, fs: number, cw: number, pad: number) => {
-    if (cw >= labelW(label, fs) + pad) return '';
+  // 放不下完整标签的单元格不输出文字，避免溢出压到相邻月份或裁成半字
+  const labelFit = (mo: GanttMonthSeg, label: string, fs: number, cw: number, pad: number) => {
+    if (cw >= labelW(label, fs) + pad) return { cls: '', text: label };
     const ms = gtDate(mo.y, mo.m, 1);
     const me = gtDate(mo.y, mo.m, daysInMonth(mo.y, mo.m));
-    return `${mo.start > ms ? ' is-lclip' : ''}${mo.end < me ? ' is-rclip' : ''}`;
+    return {
+      cls: `${mo.start > ms ? ' is-lclip' : ''}${mo.end < me ? ' is-rclip' : ''}`,
+      text: '',
+    };
   };
   const monthHeads = months.map((mo) => {
     const label = `${mo.y} 年 ${mo.m} 月`;
+    const { cls, text } = labelFit(mo, label, 12, w(mo.start, mo.end), 18);
     return (
       <div
         key={mo.key}
-        className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}${edgeCls(
-          mo,
-          label,
-          12,
-          w(mo.start, mo.end),
-          18,
-        )}`}
+        className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}${cls}`}
         style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
       >
-        {label}
+        {text}
       </div>
     );
   });
@@ -484,15 +483,16 @@ function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: Ga
   const cells: ReactNode[] = months.map((mo) => {
     const isTm = mo.key === today.slice(0, 7);
     const label = `${mo.m} 月`;
+    const { cls, text } = labelFit(mo, label, 11, w(mo.start, mo.end), 6);
     return (
       <div
         key={mo.key}
         className={`gt-rh-mo2${isTm ? ' is-today' : ''}${
           ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''
-        }${edgeCls(mo, label, 11, w(mo.start, mo.end), 6)}`}
+        }${cls}`}
         style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
       >
-        {label}
+        {text}
       </div>
     );
   });
