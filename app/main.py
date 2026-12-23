@@ -15,6 +15,7 @@ from app.api.auth import router as auth_router
 from app.api.heatmap import router as heatmap_router
 from app.api.home import router as home_router
 from app.api.imports import router as imports_router
+from app.api.operation_logs import router as operation_logs_router
 from app.api.projects import router as projects_router
 from app.api.reminders import router as reminders_router
 from app.api.reports import router as reports_router
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None, dist_dir: Path | None = None) -
     app.include_router(heatmap_router)
     app.include_router(home_router)
     app.include_router(imports_router)
+    app.include_router(operation_logs_router)
     app.include_router(projects_router)
     app.include_router(reminders_router)
     app.include_router(reports_router)

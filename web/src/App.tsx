@@ -33,6 +33,7 @@ import {
 } from './auth/logic';
 import GanttPage from './pages/GanttPage';
 import AccountsPage from './pages/AccountsPage';
+import OperationLogsPage from './pages/OperationLogsPage';
 import StaffPage from './pages/StaffPage';
 import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { CREATE_SUCCESS_TOAST, type CreateTab } from './pages/CreateProjectDialog';
@@ -49,17 +50,18 @@ export type View =
   | { name: 'workbench' }
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench'; focusNodeNo?: number }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs'; focusNodeNo?: number }
   | { name: 'gantt' }
   | { name: 'stats' }
   | { name: 'accounts' }
   | { name: 'staff' }
+  | { name: 'operation-logs' }
   | { name: 'reminders' }
   | { name: 'reminder-settings' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
-type NavName = 'workbench' | 'home' | 'list' | 'gantt' | 'stats' | 'accounts' | 'staff';
+type NavName = 'workbench' | 'home' | 'list' | 'gantt' | 'stats' | 'accounts' | 'staff' | 'operation-logs';
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'workbench', label: '我的工作台' },
@@ -77,6 +79,7 @@ const NAV_VIEWS: Record<NavName, View> = {
   stats: { name: 'stats' },
   accounts: { name: 'accounts' },
   staff: { name: 'staff' },
+  'operation-logs': { name: 'operation-logs' },
 };
 
 const PAGE_TITLES: Record<View['name'], string> = {
@@ -88,6 +91,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   stats: '统计',
   accounts: '账号管理',
   staff: '人员管理',
+  'operation-logs': '操作日志',
   reminders: '提醒中心',
   'reminder-settings': '个人设置',
 };
@@ -109,7 +113,7 @@ export function staffPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.17.8';
+export const APP_VERSION = '0.18.0';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -208,6 +212,9 @@ export function activeNav(view: View): NavName | null {
   if (view.name === 'stats' || (view.name === 'detail' && view.from === 'stats')) return 'stats';
   if (view.name === 'accounts') return 'accounts';
   if (view.name === 'staff') return 'staff';
+  if (view.name === 'operation-logs' || (view.name === 'detail' && view.from === 'operation-logs')) {
+    return 'operation-logs';
+  }
   if (view.name === 'gantt' || (view.name === 'detail' && view.from === 'gantt')) return 'gantt';
   if (view.name === 'workbench' || (view.name === 'detail' && view.from === 'workbench')) {
     return 'workbench';
@@ -224,12 +231,13 @@ export function detailBackView(view: View): View {
   if (view.name === 'detail' && view.from === 'workbench') return { name: 'workbench' };
   if (view.name === 'detail' && view.from === 'home') return { name: 'home' };
   if (view.name === 'detail' && view.from === 'reminders') return { name: 'reminders' };
+  if (view.name === 'detail' && view.from === 'operation-logs') return { name: 'operation-logs' };
   return { name: 'list' };
 }
 
 export function detailView(
   projectId: number,
-  from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench',
+  from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs',
   nodeNo?: number,
 ): View {
   const base: View =
@@ -243,7 +251,9 @@ export function detailView(
             ? { name: 'detail', projectId, from: 'home' }
             : from === 'reminders'
               ? { name: 'detail', projectId, from: 'reminders' }
-              : { name: 'detail', projectId };
+              : from === 'operation-logs'
+                ? { name: 'detail', projectId, from: 'operation-logs' }
+                : { name: 'detail', projectId };
   return nodeNo != null ? { ...base, focusNodeNo: nodeNo } : base;
 }
 
@@ -358,6 +368,25 @@ function NavIcon({ name }: { name: NavName }) {
         <path d="M3 9h18" />
         <path d="M3 15h18" />
         <path d="M12 3v18" />
+      </svg>
+    );
+  }
+  if (name === 'operation-logs') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+        <path d="M8 13h8" />
+        <path d="M8 17h6" />
       </svg>
     );
   }
@@ -746,7 +775,7 @@ export function ShellView({
   onCloseCreate: () => void;
   onOpenProject: (
     projectId: number,
-    from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench',
+    from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs',
     nodeNo?: number,
   ) => void;
   onBack: () => void;
@@ -955,6 +984,15 @@ export function ShellView({
                 <NavIcon name="staff" />
                 <span>人员管理</span>
               </button>
+              <button
+                type="button"
+                className={`sb-item${active === 'operation-logs' ? ' is-active' : ''}`}
+                aria-current={active === 'operation-logs' ? 'page' : undefined}
+                onClick={() => onNavigate('operation-logs')}
+              >
+                <NavIcon name="operation-logs" />
+                <span>操作日志</span>
+              </button>
             </>
           )}
         </nav>
@@ -1067,6 +1105,13 @@ export function ShellView({
             <StaffPage
               onToast={showToast}
               onNavigateAccounts={() => onNavigate('accounts')}
+            />
+          )}
+          {view.name === 'operation-logs' && admin && (
+            <OperationLogsPage
+              onOpenProject={(projectId, nodeNo) =>
+                onOpenProject(projectId, 'operation-logs', nodeNo)
+              }
             />
           )}
           {view.name === 'detail' && (
@@ -1420,6 +1465,10 @@ export default function App() {
       if (isAdmin(user)) setView(NAV_VIEWS.staff);
       return;
     }
+    if (name === 'operation-logs') {
+      if (isAdmin(user)) setView(NAV_VIEWS['operation-logs']);
+      return;
+    }
     if (
       name === 'workbench' ||
       name === 'home' ||
@@ -1464,7 +1513,11 @@ export default function App() {
         setUser(next);
         if (!isAdmin(next)) {
           setView((prev) =>
-            prev.name === 'accounts' || prev.name === 'staff' ? NAV_VIEWS.list : prev,
+            prev.name === 'accounts' ||
+            prev.name === 'staff' ||
+            prev.name === 'operation-logs'
+              ? NAV_VIEWS.list
+              : prev,
           );
         }
       });

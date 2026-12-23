@@ -2,7 +2,7 @@ import * as React from 'react';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listProjects } from '../api/client';
+import { listProjects, logOperationExport } from '../api/client';
 import { OWNER_ROLES, stageLabel, statusLabel, type OverdueHistoryItem } from '../api/types';
 import Collapse from '../components/Collapse';
 import PeriodPicker from '../components/PeriodPicker';
@@ -10,6 +10,8 @@ import Select from '../components/Select';
 import StatsPage, {
   DrillDialog,
   StatsContent,
+  statsExportDetail,
+  statsExportSummary,
   TrendChart,
   loadStatsData,
   loadStatsPageData,
@@ -68,6 +70,14 @@ import {
   trendTable,
 } from './stats/export';
 import { FIXED_TODAY, makeOverdueHistory, makeStatsProjects } from './stats/fixtures';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    logOperationExport: vi.fn(async () => ({ ok: true })),
+  };
+});
 
 function section(html: string, label: string): string {
   const re = new RegExp(
@@ -1940,5 +1950,46 @@ describe('v0.13.0 overdue history trend metric', () => {
     expect(fallbackTrend).toContain(OVERDUE_HISTORY_CAVEAT);
     expect(fallbackTrend).toContain('<td class="num">0</td>');
     expect(fallbackTrend).toContain(STATS_CAVEAT);
+  });
+});
+
+
+describe('stats export logging', () => {
+  it('summarizes filters and row count for export audit detail', () => {
+    expect(
+      statsExportSummary({ ...CLEARED_STATS_FILTERS, range: 'all' }),
+    ).toBe('全部');
+    expect(
+      statsExportDetail(
+        {
+          ...CLEARED_STATS_FILTERS,
+          range: 'custom',
+          customStart: '2026-12-01',
+          customEnd: '2026-12-15',
+          projectId: 1,
+          owner: '王工',
+          role: '产品经理',
+          status: '进行中',
+        },
+        [{ id: 1, label: 'DEMO-001 智能水杯A' }],
+        3,
+        'csv',
+      ),
+    ).toBe(
+      '筛选：自定义 2026-12-01 至 2026-12-15；项目：DEMO-001 智能水杯A；负责人：王工；岗位：产品经理；状态：进行中；行数：3；格式：csv',
+    );
+  });
+
+  it('posts an export log after downloading a stats block', () => {
+    stubDownloads();
+    const mockLog = vi.mocked(logOperationExport);
+    mockLog.mockClear();
+    const h = createStatsHarness();
+    clickExport(block(h.tree(), '项目进度'), 'CSV');
+    expect(mockLog).toHaveBeenCalledTimes(1);
+    const payload = mockLog.mock.calls[0][0];
+    expect(payload.target_name).toBe('项目进度');
+    expect(payload.detail).toContain('格式：csv');
+    expect(payload.detail).toContain('行数：');
   });
 });

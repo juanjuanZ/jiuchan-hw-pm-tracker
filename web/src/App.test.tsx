@@ -230,7 +230,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.17.8');
+    expect(APP_VERSION).toBe('0.18.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -238,13 +238,16 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(7);
+    expect(html.match(/class="sb-item/g)?.length).toBe(8);
     expect(html).toContain('<span>账号管理</span>');
     expect(html).toContain('<span>人员管理</span>');
+    expect(html).toContain('<span>操作日志</span>');
     const accountsIdx = html.indexOf('<span>账号管理</span>');
     const staffIdx = html.indexOf('<span>人员管理</span>');
+    const opLogsIdx = html.indexOf('<span>操作日志</span>');
     expect(accountsIdx).toBeGreaterThan(-1);
     expect(staffIdx).toBeGreaterThan(accountsIdx);
+    expect(opLogsIdx).toBeGreaterThan(staffIdx);
     const workbenchIdx = html.indexOf('<span>我的工作台</span>');
     const homeIdx = html.indexOf('<span>首页</span>');
     const listIdx = html.indexOf('<span>项目总表</span>');
@@ -347,6 +350,12 @@ describe('App shell views', () => {
   it('detailView carries focusNodeNo only when nodeNo is provided', () => {
     expect(detailView(7)).toEqual({ name: 'detail', projectId: 7 });
     expect(detailView(7, 'home')).toEqual({ name: 'detail', projectId: 7, from: 'home' });
+    expect(detailView(7, 'operation-logs', 4)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      from: 'operation-logs',
+      focusNodeNo: 4,
+    });
     expect(detailView(7, 'gantt', 4)).toEqual({
       name: 'detail',
       projectId: 7,
@@ -510,6 +519,7 @@ describe('account display, password entry and admin-only accounts', () => {
     expect(html).toContain('修改密码');
     expect(html).not.toContain('账号管理');
     expect(html).not.toContain('人员管理');
+    expect(html).not.toContain('操作日志');
     expect(pageCapture.list?.canManage).toBe(false);
     expect(pageCapture.list?.onCreateProject).toBeUndefined();
     expect(pageCapture.list?.onOpenCreateImport).toBeUndefined();
@@ -559,6 +569,26 @@ describe('account display, password entry and admin-only accounts', () => {
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>人员管理<\/span>/,
     );
   });
+
+  it('admin renders operation logs view and marks operation logs nav active', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: adminUser, view: { name: 'operation-logs' } })} />,
+    );
+    expect(html).toContain('id="v-operation-logs"');
+    expect(html).toContain('class="view operation-logs-page"');
+    expect(html).toContain('class="topbar-title">操作日志</h1>');
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>操作日志<\/span>/,
+    );
+  });
+
+  it('member cannot render operation logs view', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'operation-logs' } })} />,
+    );
+    expect(html).not.toContain('id="v-operation-logs"');
+    expect(html).not.toContain('class="view operation-logs-page"');
+  });
 });
 
 describe('gantt entry and detail return', () => {
@@ -603,6 +633,13 @@ describe('gantt entry and detail return', () => {
     });
     expect(activeNav({ name: 'home' })).toBe('home');
     expect(activeNav({ name: 'detail', projectId: 1, from: 'home' })).toBe('home');
+    expect(detailBackView({ name: 'detail', projectId: 7, from: 'operation-logs' })).toEqual({
+      name: 'operation-logs',
+    });
+    expect(activeNav({ name: 'operation-logs' })).toBe('operation-logs');
+    expect(activeNav({ name: 'detail', projectId: 1, from: 'operation-logs' })).toBe(
+      'operation-logs',
+    );
   });
 
   it('keeps back to list for detail from list and computes active nav', () => {

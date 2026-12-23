@@ -340,6 +340,7 @@ export type OperationLogItem = {
   field_key: string;
   old_value: string | null;
   new_value: string | null;
+  detail?: string | null;
 };
 
 export type OperationLogsResponse = {
@@ -348,6 +349,49 @@ export type OperationLogsResponse = {
   limit: number;
   offset: number;
   has_more: boolean;
+};
+
+export type OperationLogEntry = {
+  id: number;
+  created_at: string;
+  operator_name: string;
+  operator_account_id: number | null;
+  module: string;
+  action: string;
+  target_type: string;
+  target_name: string;
+  field: string | null;
+  old_value: string | null;
+  new_value: string | null;
+  detail: string | null;
+  source: string | null;
+  project_id: number | null;
+  node_no: number | null;
+  can_jump: boolean;
+  jump_project_id: number | null;
+  jump_node_no: number | null;
+};
+
+export type OperationLogListResponse = {
+  items: OperationLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
+export type OperationLogOperator = {
+  operator_account_id: number | null;
+  operator_name: string;
+};
+
+export type OperationLogOperatorsResponse = {
+  items: OperationLogOperator[];
+};
+
+export type OperationLogExportPayload = {
+  target_name: string;
+  detail?: string | null;
 };
 
 export type OverdueHistorySource = 'snapshot' | 'backfill';

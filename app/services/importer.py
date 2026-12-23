@@ -11,10 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Project, ProjectNode, StatusLog
+from app.models import Project, ProjectNode
 from app.nodes import NODE_ROLES, NODE_TEMPLATE
 from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
+from app.services.operation_logs import record_operation
 
 SHEET_NAME = "Sheet1"
 HEADER_ROW = 9
@@ -543,6 +544,7 @@ def apply_import(
     actor: str = "admin",
     *,
     operator_account_id: int | None = None,
+    filename: str = "",
     now: datetime | None = None,
 ) -> ImportResult:
     now = now or utcnow()
@@ -607,6 +609,19 @@ def apply_import(
                         source="导入",
                         now=now,
                     )
+                record_operation(
+                    db,
+                    module="项目",
+                    action="新增",
+                    target_type="project",
+                    target_name=project.name,
+                    operator=operator_label,
+                    operator_account_id=operator_account_id,
+                    target_id=project.id,
+                    project_id=project.id,
+                    detail=f"编号：{project.project_no}；型号：{project.model}",
+                    created_at=now,
+                )
                 result.inserted += 1
                 continue
 
@@ -619,11 +634,33 @@ def apply_import(
                 continue
 
             old_status = project.status
+            old_name = project.name
+            old_owner = project.owner
             project.name = parsed.name
             project.owner = parsed.owner
             project.owner_account_id = None
             project.status = parsed.status
             project.updated_at = now
+            for label, old_value, new_value in (
+                ("名称", old_name, project.name),
+                ("负责人", old_owner, project.owner),
+            ):
+                if old_value != new_value:
+                    record_operation(
+                        db,
+                        module="项目",
+                        action="编辑",
+                        target_type="project",
+                        target_name=project.name,
+                        operator=operator_label,
+                        operator_account_id=operator_account_id,
+                        target_id=project.id,
+                        project_id=project.id,
+                        field=label,
+                        old_value=old_value,
+                        new_value=new_value,
+                        created_at=now,
+                    )
             for node in parsed.nodes:
                 template = NODE_TEMPLATE[node.node_no - 1]
                 row = nodes_by_no.get(node.node_no)
@@ -660,16 +697,40 @@ def apply_import(
                     now=now,
                 )
             if old_status != parsed.status:
-                db.add(
-                    StatusLog(
-                        project_id=project.id,
-                        old_status=old_status,
-                        new_status=parsed.status,
-                        operator=operator_label,
-                        created_at=now,
-                    )
+                record_operation(
+                    db,
+                    module="项目",
+                    action="状态变更",
+                    target_type="project",
+                    target_name=project.name,
+                    operator=operator_label,
+                    operator_account_id=operator_account_id,
+                    target_id=project.id,
+                    project_id=project.id,
+                    field="状态",
+                    old_value=old_status,
+                    new_value=parsed.status,
+                    source="导入",
+                    created_at=now,
                 )
             result.updated += 1
+        error_rows = len(
+            {item.row for item in result.errors if item.row is not None}
+        ) or result.error_rows
+        record_operation(
+            db,
+            module="导入",
+            action="导入",
+            target_type="import",
+            target_name=filename or "项目导入",
+            operator=operator_label,
+            operator_account_id=operator_account_id,
+            detail=(
+                f"文件：{filename or '—'}；行数：{len(projects)}；"
+                f"新增：{result.inserted}；更新：{result.updated}；失败：{error_rows}"
+            ),
+            created_at=now,
+        )
         db.commit()
     except Exception:
         db.rollback()

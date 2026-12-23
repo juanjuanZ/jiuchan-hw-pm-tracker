@@ -327,9 +327,14 @@ export function operationLogTarget(
 }
 
 export function operationLogChange(
-  log: Pick<OperationLogItem, 'field' | 'field_key' | 'old_value' | 'new_value'>,
+  log: Pick<OperationLogItem, 'field' | 'field_key' | 'old_value' | 'new_value' | 'detail'>,
 ): string {
-  return `${operationFieldLabel(log)}：${log.old_value ?? '—'} → ${log.new_value ?? '—'}`;
+  const field = (log.field ?? '').trim();
+  if (field) return `${field}：${log.old_value ?? '—'} → ${log.new_value ?? '—'}`;
+  const label = operationFieldLabel(log);
+  if (label) return `${label}：${log.old_value ?? '—'} → ${log.new_value ?? '—'}`;
+  const detail = (log.detail ?? '').trim();
+  return detail || '—';
 }
 
 export function mergeOperationLogs(

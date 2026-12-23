@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import PersonalTodo, Project, ProjectFollow, ProjectNode
 from app.services import metrics
+from app.services.operation_logs import record_field_changes, record_operation
 from app.services.projects import (
     PHASE_BY_NODE_NO,
     _load_nodes_by_project,
@@ -18,6 +19,39 @@ from app.services.projects import (
 
 RUNNING_PROJECT_STATUSES = ("进行中", "暂停中")
 DONE_NODE_STATUSES = ("已完成", "不适用")
+
+
+def _project_log_text(project: Project | None, project_id: int | None) -> str | None:
+    if project is not None:
+        return f"{project.project_no} {project.name}"
+    if project_id is not None:
+        return f"项目 #{project_id}"
+    return None
+
+
+def _node_log_text(node: ProjectNode | None, node_no: int | None) -> str | None:
+    if node is None:
+        return f"#{node_no}" if node_no is not None else None
+    return f"#{node.node_no} {node.name}"
+
+
+def _todo_detail(
+    due_date: Any,
+    due_time: Any,
+    project_text: str | None,
+    node_text: str | None,
+) -> str | None:
+    parts: list[str] = []
+    if due_date is not None:
+        due = due_date.isoformat() if isinstance(due_date, date) else str(due_date)
+        if due_time:
+            due = f"{due} {due_time}"
+        parts.append(f"截止：{due}")
+    if project_text:
+        parts.append(f"关联项目：{project_text}")
+    if node_text:
+        parts.append(f"关联节点：{node_text}")
+    return "；".join(parts) or None
 
 
 def _iso_date(value: date | None) -> str | None:
@@ -346,8 +380,16 @@ def list_follows(db: Session, account_id: int) -> dict[str, Any]:
     }
 
 
-def follow_project(db: Session, account_id: int, project_id: int) -> dict[str, Any]:
-    if db.get(Project, project_id) is None:
+def follow_project(
+    db: Session,
+    account_id: int,
+    project_id: int,
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
+) -> dict[str, Any]:
+    project = db.get(Project, project_id)
+    if project is None:
         raise HTTPException(status_code=404, detail="project_not_found")
     row = db.scalar(
         select(ProjectFollow).where(
@@ -366,11 +408,31 @@ def follow_project(db: Session, account_id: int, project_id: int) -> dict[str, A
         updated_at=now,
     )
     db.add(row)
+    record_operation(
+        db,
+        module="项目",
+        action="其他",
+        target_type="project",
+        target_id=project.id,
+        project_id=project.id,
+        target_name=project.name,
+        operator=operator,
+        operator_account_id=operator_account_id,
+        detail="关注项目",
+        created_at=now,
+    )
     db.commit()
     return {"project_id": project_id, "followed": True, "pinned": False}
 
 
-def unfollow_project(db: Session, account_id: int, project_id: int) -> dict[str, Any]:
+def unfollow_project(
+    db: Session,
+    account_id: int,
+    project_id: int,
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
+) -> dict[str, Any]:
     row = db.scalar(
         select(ProjectFollow).where(
             ProjectFollow.account_id == account_id,
@@ -378,13 +440,34 @@ def unfollow_project(db: Session, account_id: int, project_id: int) -> dict[str,
         )
     )
     if row is not None:
+        project = db.get(Project, project_id)
+        now = utcnow()
+        record_operation(
+            db,
+            module="项目",
+            action="其他",
+            target_type="project",
+            target_id=project_id,
+            project_id=project_id,
+            target_name=project.name if project is not None else f"项目 #{project_id}",
+            operator=operator,
+            operator_account_id=operator_account_id,
+            detail="取消关注",
+            created_at=now,
+        )
         db.delete(row)
         db.commit()
     return {"project_id": project_id, "followed": False, "pinned": False}
 
 
 def pin_follow(
-    db: Session, account_id: int, project_id: int, pinned: bool
+    db: Session,
+    account_id: int,
+    project_id: int,
+    pinned: bool,
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
 ) -> dict[str, Any]:
     row = db.scalar(
         select(ProjectFollow)
@@ -396,8 +479,24 @@ def pin_follow(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="follow_not_found")
+    now = utcnow()
+    if row.pinned != pinned:
+        project = db.get(Project, project_id)
+        record_operation(
+            db,
+            module="项目",
+            action="其他",
+            target_type="project",
+            target_id=project_id,
+            project_id=project_id,
+            target_name=project.name if project is not None else f"项目 #{project_id}",
+            operator=operator,
+            operator_account_id=operator_account_id,
+            detail="置顶项目" if pinned else "取消置顶",
+            created_at=now,
+        )
     row.pinned = pinned
-    row.updated_at = utcnow()
+    row.updated_at = now
     db.commit()
     return {"project_id": project_id, "followed": True, "pinned": pinned}
 
@@ -423,7 +522,14 @@ def _load_todo_refs(
     return project, node
 
 
-def create_todo(db: Session, account_id: int, data: dict[str, Any]) -> dict[str, Any]:
+def create_todo(
+    db: Session,
+    account_id: int,
+    data: dict[str, Any],
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
+) -> dict[str, Any]:
     due_date = data.get("due_date")
     due_time = data.get("due_time")
     project_id = data.get("project_id")
@@ -446,12 +552,36 @@ def create_todo(db: Session, account_id: int, data: dict[str, Any]) -> dict[str,
         updated_at=now,
     )
     db.add(todo)
+    db.flush()
+    record_operation(
+        db,
+        module="提醒与工作台",
+        action="新增",
+        target_type="todo",
+        target_id=todo.id,
+        target_name=todo.title,
+        operator=operator,
+        operator_account_id=operator_account_id,
+        detail=_todo_detail(
+            due_date,
+            due_time,
+            _project_log_text(project, project_id),
+            _node_log_text(node, node_no),
+        ),
+        created_at=now,
+    )
     db.commit()
     return {"todo": _todo_payload(todo, project, node.name if node else None)}
 
 
 def update_todo(
-    db: Session, account_id: int, todo_id: int, changes: dict[str, Any]
+    db: Session,
+    account_id: int,
+    todo_id: int,
+    changes: dict[str, Any],
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
 ) -> dict[str, Any]:
     todo = db.scalar(
         select(PersonalTodo).where(
@@ -482,6 +612,21 @@ def update_todo(
     if effective_node_no is not None and effective_project_id is None:
         raise HTTPException(status_code=422, detail="node_requires_project")
     project, node = _load_todo_refs(db, effective_project_id, effective_node_no)
+    old_project = db.get(Project, todo.project_id) if todo.project_id is not None else None
+    old_node = None
+    if todo.project_id is not None and todo.node_no is not None:
+        old_node = db.scalar(
+            select(ProjectNode).where(
+                ProjectNode.project_id == todo.project_id,
+                ProjectNode.node_no == todo.node_no,
+            )
+        )
+    old_title = todo.title
+    old_due_date = todo.due_date
+    old_due_time = todo.due_time
+    old_project_id = todo.project_id
+    old_node_no = todo.node_no
+    old_completed = todo.completed_at is not None
     now = utcnow()
     if "title" in changes:
         todo.title = changes["title"]
@@ -500,11 +645,45 @@ def update_todo(
         else:
             todo.completed_at = None
     todo.updated_at = now
+    record_field_changes(
+        db,
+        module="提醒与工作台",
+        action="编辑",
+        target_type="todo",
+        target_id=todo.id,
+        target_name=todo.title,
+        changes=[
+            ("标题", old_title, todo.title),
+            ("截止日期", old_due_date, todo.due_date),
+            ("截止时间", old_due_time, todo.due_time),
+            (
+                "关联项目",
+                _project_log_text(old_project, old_project_id),
+                _project_log_text(project, todo.project_id),
+            ),
+            (
+                "关联节点",
+                _node_log_text(old_node, old_node_no),
+                _node_log_text(node, todo.node_no),
+            ),
+            ("完成状态", old_completed, todo.completed_at is not None),
+        ],
+        operator=operator,
+        operator_account_id=operator_account_id,
+        created_at=now,
+    )
     db.commit()
     return {"todo": _todo_payload(todo, project, node.name if node else None)}
 
 
-def delete_todo(db: Session, account_id: int, todo_id: int) -> dict[str, Any]:
+def delete_todo(
+    db: Session,
+    account_id: int,
+    todo_id: int,
+    *,
+    operator: str,
+    operator_account_id: int | None = None,
+) -> dict[str, Any]:
     todo = db.scalar(
         select(PersonalTodo).where(
             PersonalTodo.id == todo_id,
@@ -513,6 +692,36 @@ def delete_todo(db: Session, account_id: int, todo_id: int) -> dict[str, Any]:
     )
     if todo is None:
         raise HTTPException(status_code=404, detail="todo_not_found")
+    project = db.get(Project, todo.project_id) if todo.project_id is not None else None
+    node = None
+    if todo.project_id is not None and todo.node_no is not None:
+        node = db.scalar(
+            select(ProjectNode).where(
+                ProjectNode.project_id == todo.project_id,
+                ProjectNode.node_no == todo.node_no,
+            )
+        )
+    now = utcnow()
+    detail = _todo_detail(
+        todo.due_date,
+        todo.due_time,
+        _project_log_text(project, todo.project_id),
+        _node_log_text(node, todo.node_no),
+    )
+    completed = "已完成" if todo.completed_at is not None else "未完成"
+    detail = f"{detail}；完成状态：{completed}" if detail else f"完成状态：{completed}"
+    record_operation(
+        db,
+        module="提醒与工作台",
+        action="删除",
+        target_type="todo",
+        target_id=todo.id,
+        target_name=todo.title,
+        operator=operator,
+        operator_account_id=operator_account_id,
+        detail=detail,
+        created_at=now,
+    )
     db.delete(todo)
     db.commit()
     return {"ok": True}

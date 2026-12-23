@@ -6,14 +6,13 @@ from sqlalchemy.orm import sessionmaker
 from app.db import create_engine_for, utcnow
 from app.models import (
     Admin,
-    NodeChangeLog,
+    OperationLog,
     OverdueBackfill,
     OverdueSnapshot,
     OverdueSnapshotRun,
     Project,
     ProjectNode,
 )
-from app.nodes import NODE_TEMPLATE
 from app.services import projects as project_service
 from app.services.change_logs import record_node_changes
 from tests.xlsx_factory import ORANGE, build_workbook
@@ -73,9 +72,9 @@ def test_record_node_changes_normalizes_and_skips_unchanged(settings, seed_proje
         db.commit()
         assert len(created) == 5
         rows = db.scalars(
-            select(NodeChangeLog)
-            .where(NodeChangeLog.project_id == project_id)
-            .order_by(NodeChangeLog.id)
+            select(OperationLog)
+            .where(OperationLog.project_id == project_id, OperationLog.module == "节点")
+            .order_by(OperationLog.id)
         ).all()
         assert [(r.field, r.old_value, r.new_value) for r in rows] == [
             ("状态", "未开始", "进行中"),
@@ -85,10 +84,11 @@ def test_record_node_changes_normalizes_and_skips_unchanged(settings, seed_proje
             ("计划完成日", None, "2026-12-20"),
         ]
         assert all(r.source == "手动" for r in rows)
-        assert all(r.operator == "王工" for r in rows)
+        assert all(r.action == "编辑" and r.target_type == "node" for r in rows)
+        assert all(r.operator_name == "王工" for r in rows)
         assert all(r.operator_account_id is None for r in rows)
         assert all(r.created_at == datetime(2026, 12, 18, 2, 3, 4) for r in rows)
-        assert all(r.node_no == 2 and r.node_name == "方案论证" for r in rows)
+        assert all(r.node_no == 2 and r.target_name == "#2 方案论证" for r in rows)
 
         created_second = record_node_changes(
             db,
@@ -128,7 +128,7 @@ def test_record_node_changes_normalizes_and_skips_unchanged(settings, seed_proje
         engine.dispose()
 
 
-def test_create_project_writes_initial_status_and_role_logs(ready_client, settings):
+def test_create_project_writes_one_project_log_and_no_node_logs(ready_client, settings):
     resp = ready_client.post(
         "/api/projects",
         json={
@@ -144,28 +144,20 @@ def test_create_project_writes_initial_status_and_role_logs(ready_client, settin
     try:
         admin_id = db.scalar(select(Admin.id).where(Admin.username == "admin"))
         rows = db.scalars(
-            select(NodeChangeLog)
-            .where(NodeChangeLog.project_id == project_id)
-            .order_by(NodeChangeLog.id)
+            select(OperationLog)
+            .where(OperationLog.module == "项目")
+            .order_by(OperationLog.id)
         ).all()
-        assert len(rows) == len(NODE_TEMPLATE) * 2
-        by_node: dict[int, list[NodeChangeLog]] = {}
-        for row in rows:
-            by_node.setdefault(row.node_no, []).append(row)
-        for template in NODE_TEMPLATE:
-            node_rows = by_node[template.node_no]
-            assert len(node_rows) == 2
-            assert {r.field for r in node_rows} == {"状态", "岗位"}
-            status_row = next(r for r in node_rows if r.field == "状态")
-            role_row = next(r for r in node_rows if r.field == "岗位")
-            assert status_row.old_value is None
-            assert status_row.new_value == "未开始"
-            assert role_row.old_value is None
-            assert role_row.new_value == template.role
-            assert all(r.node_name == template.name for r in node_rows)
-            assert all(r.operator == "admin" for r in node_rows)
-            assert all(r.operator_account_id == admin_id for r in node_rows)
-            assert all(r.source == "手动" for r in node_rows)
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row.module, row.action, row.target_type) == ("项目", "新增", "project")
+        assert row.target_id == project_id
+        assert row.project_id == project_id
+        assert row.target_name == "日志项目"
+        assert row.detail is not None and "LOG-010" in row.detail
+        assert row.operator_name == "admin"
+        assert row.operator_account_id == admin_id
+        assert row.source is None
     finally:
         db.close()
         engine.dispose()
@@ -193,18 +185,18 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
     engine, db = _db(settings)
     try:
         rows = db.scalars(
-            select(NodeChangeLog)
-            .where(NodeChangeLog.project_id == project_id)
-            .order_by(NodeChangeLog.id)
+            select(OperationLog)
+            .where(OperationLog.project_id == project_id)
+            .order_by(OperationLog.id)
         ).all()
         assert [(r.field, r.old_value, r.new_value) for r in rows] == [
             ("状态", "未开始", "已完成"),
             ("节点进度%", None, "100"),
             ("实际完成日", None, "2026-12-17"),
         ]
-        assert all(r.operator == "admin" for r in rows)
+        assert all(r.operator_name == "admin" for r in rows)
         assert all(r.operator_account_id == admin_id for r in rows)
-        assert all(r.source == "手动" for r in rows)
+        assert [r.source for r in rows] == ["手动", "手动", "自动"]
     finally:
         db.close()
         engine.dispose()
@@ -222,8 +214,9 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
     try:
         count = len(
             db.scalars(
-                select(NodeChangeLog).where(
-                    NodeChangeLog.project_id.in_([project_id, stopped_id])
+                select(OperationLog).where(
+                    OperationLog.project_id.in_([project_id, stopped_id]),
+                    OperationLog.module == "节点",
                 )
             ).all()
         )
@@ -250,7 +243,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
         assert (
             len(
                 db.scalars(
-                    select(NodeChangeLog).where(NodeChangeLog.project_id == project_id)
+                    select(OperationLog).where(OperationLog.project_id == project_id)
                 ).all()
             )
             == 3
@@ -268,14 +261,77 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
     engine, db = _db(settings)
     try:
         latest = db.scalars(
-            select(NodeChangeLog)
-            .where(NodeChangeLog.project_id == project_id)
-            .order_by(NodeChangeLog.id.desc())
+            select(OperationLog)
+            .where(OperationLog.project_id == project_id)
+            .order_by(OperationLog.id.desc())
         ).all()
         assert [(r.field, r.old_value, r.new_value) for r in latest[:2]] == [
             ("节点进度%", "100", None),
             ("状态", "已完成", "不适用"),
         ]
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_node_owner_account_rebind_same_display_name_logs_and_disambiguates(
+    ready_client, seed_project, settings
+):
+    ids = []
+    for username in ("samea", "sameb"):
+        created = ready_client.post(
+            "/api/accounts",
+            json={
+                "username": username,
+                "display_name": "同名",
+                "job_role": "产品经理",
+            },
+        )
+        assert created.status_code == 201, created.text
+        ids.append(created.json()["account"]["id"])
+    project_id = seed_project(project_no="LOG-023")
+    for account_id in (ids[0], ids[1]):
+        resp = ready_client.patch(
+            f"/api/projects/{project_id}/nodes/4",
+            json={"owner_account_id": account_id},
+        )
+        assert resp.status_code == 200, resp.text
+
+    engine, db = _db(settings)
+    try:
+        rows = db.scalars(
+            select(OperationLog)
+            .where(
+                OperationLog.project_id == project_id,
+                OperationLog.field == "关联账号",
+            )
+            .order_by(OperationLog.id)
+        ).all()
+        assert [(r.old_value, r.new_value) for r in rows] == [
+            (None, "同名（samea）"),
+            ("同名（samea）", "同名（sameb）"),
+        ]
+        assert len({r.old_value for r in rows} | {r.new_value for r in rows}) == 3
+    finally:
+        db.close()
+        engine.dispose()
+
+    same = ready_client.patch(
+        f"/api/projects/{project_id}/nodes/4",
+        json={"owner_account_id": ids[1]},
+    )
+    assert same.status_code == 200, same.text
+    engine, db = _db(settings)
+    try:
+        count = len(
+            db.scalars(
+                select(OperationLog).where(
+                    OperationLog.project_id == project_id,
+                    OperationLog.field == "关联账号",
+                )
+            ).all()
+        )
+        assert count == 2
     finally:
         db.close()
         engine.dispose()
@@ -306,11 +362,14 @@ def test_import_logs_new_update_skip_and_operator(
         admin_id = db.scalar(select(Admin.id).where(Admin.username == "admin"))
         project = db.scalar(select(Project).where(Project.project_no == "IMP-001"))
         first_logs = db.scalars(
-            select(NodeChangeLog).where(NodeChangeLog.project_id == project.id)
+            select(OperationLog).where(
+                OperationLog.project_id == project.id,
+                OperationLog.module == "节点",
+            )
         ).all()
         assert first_logs
         assert all(r.source == "导入" for r in first_logs)
-        assert all(r.operator == "导入（admin）" for r in first_logs)
+        assert all(r.operator_name == "导入（admin）" for r in first_logs)
         assert all(r.operator_account_id == admin_id for r in first_logs)
         node1 = [r for r in first_logs if r.node_no == 1]
         assert {r.field: r.new_value for r in node1} == {
@@ -351,9 +410,12 @@ def test_import_logs_new_update_skip_and_operator(
     engine, db = _db(settings)
     try:
         logs = db.scalars(
-            select(NodeChangeLog)
-            .where(NodeChangeLog.project_id == project_id)
-            .order_by(NodeChangeLog.id)
+            select(OperationLog)
+            .where(
+                OperationLog.project_id == project_id,
+                OperationLog.module == "节点",
+            )
+            .order_by(OperationLog.id)
         ).all()
         assert len(logs) == first_count + 2
         added = logs[first_count:]
@@ -361,7 +423,7 @@ def test_import_logs_new_update_skip_and_operator(
             (1, "计划完成日", "2026-12-01", "2026-12-02"),
             (2, "状态", "未开始", "已完成"),
         ]
-        assert all(r.source == "导入" and r.operator == "导入（admin）" for r in added)
+        assert all(r.source == "导入" and r.operator_name == "导入（admin）" for r in added)
     finally:
         db.close()
         engine.dispose()
@@ -380,15 +442,18 @@ def test_delete_project_removes_change_and_overdue_rows_but_keeps_runs(
             )
         )
         db.add(
-            NodeChangeLog(
+            OperationLog(
                 project_id=project_id,
                 node_no=1,
-                node_name=node.name,
+                target_type="node",
+                target_name=f"#1 {node.name}",
+                module="节点",
+                action="编辑",
                 field="状态",
                 old_value=None,
                 new_value="进行中",
                 source="手动",
-                operator="admin",
+                operator_name="admin",
                 operator_account_id=None,
                 created_at=utcnow(),
             )
@@ -443,14 +508,16 @@ def test_delete_project_removes_change_and_overdue_rows_but_keeps_runs(
 
     engine, db = _db(settings)
     try:
-        assert (
-            len(
-                db.scalars(
-                    select(NodeChangeLog).where(NodeChangeLog.project_id == project_id)
-                ).all()
-            )
-            == 0
-        )
+        retained = db.scalars(
+            select(OperationLog).where(OperationLog.project_id == project_id)
+        ).all()
+        assert len(retained) >= 2
+        assert any(r.module == "节点" and r.field == "状态" for r in retained)
+        delete_logs = [r for r in retained if r.module == "项目" and r.action == "删除"]
+        assert len(delete_logs) == 1
+        assert delete_logs[0].target_type == "project"
+        assert delete_logs[0].target_id == project_id
+        assert "DEL-LOG-1" in (delete_logs[0].detail or "")
         assert (
             len(
                 db.scalars(

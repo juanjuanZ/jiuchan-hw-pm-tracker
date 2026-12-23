@@ -1,0 +1,79 @@
+.operation-logs-filters {
+  align-items: flex-end;
+}
+
+.oplog-search {
+  width: 200px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.oplog-search::placeholder {
+  color: var(--ink3);
+}
+
+.oplog-search:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
+}
+
+.operation-logs-filters .f-clear {
+  height: 32px;
+}
+
+.operation-logs-table {
+  min-width: 980px;
+}
+
+.operation-logs-table .oplog-time {
+  white-space: nowrap;
+  width: 142px;
+}
+
+.operation-logs-table .oplog-operator {
+  white-space: nowrap;
+  width: 120px;
+}
+
+.operation-logs-table .oplog-target {
+  min-width: 160px;
+}
+
+.operation-logs-table .oplog-change {
+  min-width: 240px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.oplog-jump {
+  padding: 0;
+  text-align: left;
+}
+
+.operation-logs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.operation-logs-more-err {
+  margin-top: 12px;
+}
+
+@media (max-width: 880px) {
+  .operation-logs-filters .filter-field {
+    min-width: 180px;
+  }
+
+  .oplog-search {
+    width: 100%;
+  }
+}

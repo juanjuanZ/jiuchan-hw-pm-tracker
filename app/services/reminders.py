@@ -11,6 +11,7 @@ from app.db import utcnow
 from app.models import Admin, Project, ProjectNode, Reminder, ReminderSetting
 from app.nodes import NODE_TEMPLATE
 from app.services import metrics
+from app.services.operation_logs import record_field_changes
 
 ADVANCE_DAYS = (1, 3, 7)
 DEFAULT_ADVANCE_DAYS = 3
@@ -33,12 +34,16 @@ def update_account_settings(
     *,
     advance_days: int | None = None,
     in_app_enabled: bool | None = None,
+    operator: str,
+    operator_account_id: int | None = None,
 ) -> tuple[int, bool]:
     row = db.scalar(
         select(ReminderSetting).where(ReminderSetting.account_id == account_id)
     )
     now = utcnow()
     if row is None:
+        old_advance = DEFAULT_ADVANCE_DAYS
+        old_enabled = True
         row = ReminderSetting(
             account_id=account_id,
             advance_days=(
@@ -49,11 +54,28 @@ def update_account_settings(
         )
         db.add(row)
     else:
+        old_advance = row.advance_days
+        old_enabled = row.in_app_enabled
         if advance_days is not None:
             row.advance_days = advance_days
         if in_app_enabled is not None:
             row.in_app_enabled = in_app_enabled
         row.updated_at = now
+    record_field_changes(
+        db,
+        module="提醒与工作台",
+        action="编辑",
+        target_type="reminder_settings",
+        target_name="提醒设置",
+        target_id=account_id,
+        changes=[
+            ("提前天数", f"{old_advance} 天", f"{row.advance_days} 天"),
+            ("站内提醒开关", old_enabled, row.in_app_enabled),
+        ],
+        operator=operator,
+        operator_account_id=operator_account_id,
+        created_at=now,
+    )
     try:
         db.commit()
     except Exception:

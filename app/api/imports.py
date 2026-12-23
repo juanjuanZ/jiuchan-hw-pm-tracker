@@ -25,5 +25,6 @@ async def import_projects(
         parsed.projects,
         actor=actor_label(auth.admin),
         operator_account_id=auth.admin.id,
+        filename=file.filename or "",
     )
     return importer.result_to_dict(result)

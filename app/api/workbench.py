@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, get_db, require_active_auth
 from app.services import workbench as workbench_service
+from app.services.operation_logs import actor_name
 
 router = APIRouter()
 
@@ -107,7 +108,13 @@ def create_todo(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return workbench_service.create_todo(db, auth.admin.id, payload.model_dump())
+    return workbench_service.create_todo(
+        db,
+        auth.admin.id,
+        payload.model_dump(),
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.patch("/api/workbench/todos/{todo_id}")
@@ -118,7 +125,12 @@ def update_todo(
     auth: AuthContext = Depends(require_active_auth),
 ):
     return workbench_service.update_todo(
-        db, auth.admin.id, todo_id, payload.model_dump(exclude_unset=True)
+        db,
+        auth.admin.id,
+        todo_id,
+        payload.model_dump(exclude_unset=True),
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
     )
 
 
@@ -128,7 +140,13 @@ def delete_todo(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return workbench_service.delete_todo(db, auth.admin.id, todo_id)
+    return workbench_service.delete_todo(
+        db,
+        auth.admin.id,
+        todo_id,
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.get("/api/workbench/follows")
@@ -145,7 +163,13 @@ def follow_project(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return workbench_service.follow_project(db, auth.admin.id, project_id)
+    return workbench_service.follow_project(
+        db,
+        auth.admin.id,
+        project_id,
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.delete("/api/workbench/follows/{project_id}")
@@ -154,7 +178,13 @@ def unfollow_project(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return workbench_service.unfollow_project(db, auth.admin.id, project_id)
+    return workbench_service.unfollow_project(
+        db,
+        auth.admin.id,
+        project_id,
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
 
 
 @router.patch("/api/workbench/follows/{project_id}")
@@ -164,4 +194,11 @@ def pin_follow(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
 ):
-    return workbench_service.pin_follow(db, auth.admin.id, project_id, payload.pinned)
+    return workbench_service.pin_follow(
+        db,
+        auth.admin.id,
+        project_id,
+        payload.pinned,
+        operator=actor_name(auth.admin),
+        operator_account_id=auth.admin.id,
+    )
