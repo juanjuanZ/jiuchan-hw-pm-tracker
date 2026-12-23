@@ -9,6 +9,7 @@ import type {
   NodeStatus,
   Phase,
   ProjectNode,
+  StaffOption,
 } from '../api/types';
 import Collapse from '../components/Collapse';
 import DateBox from '../components/DateBox';
@@ -110,6 +111,7 @@ export type ProjectNodeTableProps = {
   focusedNodeNo?: number | null;
   projectId?: number;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   member?: boolean;
   user?: AuthUser | null;
   ownAccountId?: number | null;
@@ -136,6 +138,7 @@ export default function ProjectNodeTable({
   focusedNodeNo = null,
   projectId,
   accounts = [],
+  staffOptions = [],
   member,
   user = null,
   ownAccountId,
@@ -371,6 +374,7 @@ export default function ProjectNodeTable({
     name: string,
     role: string | null,
     isAccount: boolean,
+    accountId?: number | null,
   ) {
     const current = currentOf(node.node_no, node);
     const template = templateRole(node);
@@ -386,6 +390,7 @@ export default function ProjectNodeTable({
       role,
       isAccount,
       template,
+      accountId,
     );
     const ok = await saveNodePatch(current, 'owner', fields, '已保存', name, 'owner');
     if (ok) {
@@ -685,6 +690,7 @@ export default function ProjectNodeTable({
                   inputId="node-inline-owner"
                   ariaLabel="节点负责人"
                   accounts={accounts}
+                  staffOptions={staffOptions}
                   query={ownerDraft}
                   selected={{
                     name: node.owner_name || '',
@@ -692,8 +698,8 @@ export default function ProjectNodeTable({
                     isAccount: accounts.some((a) => a.display_name === node.owner_name),
                   }}
                   defaultRole={templateRole(rawNode)}
-                  onPick={(name, role, isAccount) =>
-                    handleOwnerPick(node, name, role, isAccount)
+                  onPick={(name, role, isAccount, accountId) =>
+                    handleOwnerPick(node, name, role, isAccount, accountId)
                   }
                   onClear={() => handleOwnerClear(node)}
                   onCancel={() => closeInline(true)}

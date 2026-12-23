@@ -36,16 +36,19 @@
 .accounts-page .field .ro {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 10px;
-  overflow: hidden;
+  height: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  overflow: visible;
   border: 1px solid var(--line2);
   border-radius: var(--r-ctl, 8px);
   background: #f7f8fa;
   color: var(--ink2);
   font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .pwd-reveal {

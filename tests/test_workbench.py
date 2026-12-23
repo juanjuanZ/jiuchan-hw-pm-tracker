@@ -265,10 +265,14 @@ def _workbench(settings, account_id, today=TODAY):
 
 
 def _create_project(client, project_no, **extra):
-    resp = client.post(
-        "/api/projects",
-        json={"project_no": project_no, "name": f"项目{project_no}", **extra},
-    )
+    payload = {
+        "project_no": project_no,
+        "name": f"项目{project_no}",
+        "plan_start_date": "2026-12-01",
+        "plan_finish_date": "2026-12-20",
+        **extra,
+    }
+    resp = client.post("/api/projects", json=payload)
     assert resp.status_code == 201, resp.text
     return resp.json()["project"]["id"]
 
@@ -940,17 +944,17 @@ def test_follows_api_idempotent_pin_sort_and_project_delete(app, settings, ready
     }
 
     followed = ready_client.get("/api/workbench").json()["followed_projects"]
-    assert [row["id"] for row in followed] == [p3, p2, p1, p4]
+    assert [row["id"] for row in followed] == [p1, p3, p2, p4]
     assert [row["pinned"] for row in followed] == [True, True, True, False]
     assert len({row["id"] for row in followed}) == 4
-    assert followed[0]["plan_finish_date"] == "2026-12-22"
+    assert followed[0]["plan_finish_date"] == "2026-12-20"
 
     unpinned = ready_client.patch(
         f"/api/workbench/follows/{p1}", json={"pinned": False}
     )
     assert unpinned.json() == {"project_id": p1, "followed": True, "pinned": False}
     followed = ready_client.get("/api/workbench").json()["followed_projects"]
-    assert [row["id"] for row in followed] == [p3, p2, p4, p1]
+    assert [row["id"] for row in followed] == [p3, p2, p1, p4]
 
     deleted = ready_client.delete(f"/api/workbench/follows/{p1}")
     assert deleted.status_code == 200

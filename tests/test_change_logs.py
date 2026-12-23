@@ -14,6 +14,7 @@ from app.models import (
     ProjectNode,
 )
 from app.nodes import NODE_TEMPLATE
+from app.services import projects as project_service
 from app.services.change_logs import record_node_changes
 from tests.xlsx_factory import ORANGE, build_workbook
 
@@ -129,7 +130,13 @@ def test_record_node_changes_normalizes_and_skips_unchanged(settings, seed_proje
 
 def test_create_project_writes_initial_status_and_role_logs(ready_client, settings):
     resp = ready_client.post(
-        "/api/projects", json={"project_no": "LOG-010", "name": "日志项目"}
+        "/api/projects",
+        json={
+            "project_no": "LOG-010",
+            "name": "日志项目",
+            "plan_start_date": "2026-12-01",
+            "plan_finish_date": "2026-12-20",
+        },
     )
     assert resp.status_code == 201
     project_id = resp.json()["project"]["id"]
@@ -165,8 +172,9 @@ def test_create_project_writes_initial_status_and_role_logs(ready_client, settin
 
 
 def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
-    ready_client, seed_project, settings
+    ready_client, seed_project, settings, monkeypatch
 ):
+    monkeypatch.setattr(project_service, "today_shanghai", lambda: date(2026, 12, 17))
     project_id = seed_project(project_no="LOG-020")
     stopped_id = seed_project(project_no="LOG-021", status="停止", node_status="不适用")
     engine, db = _db(settings)
@@ -192,6 +200,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
         assert [(r.field, r.old_value, r.new_value) for r in rows] == [
             ("状态", "未开始", "已完成"),
             ("节点进度%", None, "100"),
+            ("实际完成日", None, "2026-12-17"),
         ]
         assert all(r.operator == "admin" for r in rows)
         assert all(r.operator_account_id == admin_id for r in rows)
@@ -218,7 +227,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
                 )
             ).all()
         )
-        assert count == 2
+        assert count == 3
         project = db.get(Project, project_id)
         node = db.scalar(
             select(ProjectNode).where(
@@ -244,7 +253,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
                     select(NodeChangeLog).where(NodeChangeLog.project_id == project_id)
                 ).all()
             )
-            == 2
+            == 3
         )
     finally:
         db.close()

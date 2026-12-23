@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -6,6 +8,14 @@ from sqlalchemy.orm import sessionmaker
 from app.db import create_engine_for
 from app.models import Project, ProjectNode, StatusLog
 from app.nodes import NODE_TEMPLATE
+from app.services import projects as project_service
+
+TODAY = date(2026, 12, 17)
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch):
+    monkeypatch.setattr(project_service, "today_shanghai", lambda: TODAY)
 
 
 def _counts(settings):
@@ -22,15 +32,20 @@ def _counts(settings):
 
 
 def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
-    payload = {"project_no": project_no, "name": name, **extra}
+    payload = {
+        "project_no": project_no,
+        "name": name,
+        "plan_start_date": "2026-12-01",
+        "plan_finish_date": "2026-12-20",
+        **extra,
+    }
     return ready_client.post("/api/projects", json=payload)
 
 
 def test_health_reports_version_0_12_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.17.6"
-
+    assert resp.json()["version"] == "0.17.8"
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):
     resp = _create(ready_client)
@@ -42,8 +57,9 @@ def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, setti
     assert project["model"] == ""
     assert project["owner"] == "—"
     assert project["status"] == "进行中"
-    assert project["plan_start_date"] is None
-    assert project["plan_finish_date"] is None
+    assert project["plan_start_date"] == "2026-12-01"
+    assert project["plan_finish_date"] == "2026-12-20"
+    assert project["actual_start_date"] == "2026-12-17"
     assert project["actual_finish_date"] is None
     assert project["next_follow_up"] is None
     assert project["risk_note"] is None
@@ -104,7 +120,8 @@ def test_create_full_fields_trims_and_normalizes(ready_client):
     assert project["status"] == "暂停中"
     assert project["plan_start_date"] == "2026-12-01"
     assert project["plan_finish_date"] == "2027-01-31"
-    assert project["actual_finish_date"] == "2026-12-20"
+    assert project["actual_start_date"] is None
+    assert project["actual_finish_date"] is None
     assert project["next_follow_up"] == "2026-12-25"
     assert project["risk_note"] == "等待物料"
     assert project["node_count"] == 28
@@ -201,7 +218,7 @@ def test_create_plan_finish_before_start_422_specific_message(ready_client, sett
     assert _counts(settings) == (0, 0, 0)
 
 
-def test_create_plan_dates_equal_or_missing_allowed(ready_client):
+def test_create_plan_dates_equal_allowed_and_missing_required(ready_client, settings):
     equal = _create(
         ready_client,
         project_no="R-002",
@@ -213,23 +230,34 @@ def test_create_plan_dates_equal_or_missing_allowed(ready_client):
     assert equal.json()["project"]["plan_start_date"] == "2026-12-20"
     assert equal.json()["project"]["plan_finish_date"] == "2026-12-20"
 
-    only_start = _create(
-        ready_client,
-        project_no="R-003",
-        name="仅开始",
-        plan_start_date="2026-12-20",
+    missing_both = ready_client.post(
+        "/api/projects", json={"project_no": "R-003", "name": "缺计划"}
     )
-    assert only_start.status_code == 201
-    assert only_start.json()["project"]["plan_finish_date"] is None
+    assert missing_both.status_code == 422
+    assert missing_both.json() == {"detail": "计划开始日、计划完成日不能为空"}
 
-    only_finish = _create(
-        ready_client,
-        project_no="R-004",
-        name="仅完成",
-        plan_finish_date="2026-12-18",
+    only_start = ready_client.post(
+        "/api/projects",
+        json={
+            "project_no": "R-004",
+            "name": "仅开始",
+            "plan_start_date": "2026-12-20",
+        },
     )
-    assert only_finish.status_code == 201
-    assert only_finish.json()["project"]["plan_start_date"] is None
+    assert only_start.status_code == 422
+    assert only_start.json() == {"detail": "计划完成日不能为空"}
+
+    only_finish = ready_client.post(
+        "/api/projects",
+        json={
+            "project_no": "R-005",
+            "name": "仅完成",
+            "plan_finish_date": "2026-12-18",
+        },
+    )
+    assert only_finish.status_code == 422
+    assert only_finish.json() == {"detail": "计划开始日不能为空"}
+    assert _counts(settings) == (1, 28, 0)
 
 
 def test_delete_removes_project_nodes_and_logs_and_recreate_succeeds(ready_client, settings):

@@ -50,6 +50,7 @@ const baseRow: ProjectRow = {
   owner_account_id: null,
   plan_start_date: null,
   plan_finish_date: '2026-12-31',
+  actual_start_date: null,
   actual_finish_date: null,
   risk_note: null,
   next_follow_up: null,
@@ -278,6 +279,7 @@ describe('cell helpers', () => {
   it('marks only the three date cells with c-date and aligns them with widened columns', () => {
     const row = makeRow({
       plan_finish_date: '2026-09-27',
+      actual_start_date: null,
       actual_finish_date: '2026-09-28',
       next_follow_up: '2026-12-23',
       is_overdue: true,

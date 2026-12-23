@@ -14,7 +14,7 @@ import StarIcon from '../components/StarIcon';
 import PeriodJump from '../components/PeriodJump';
 import type { PeriodJumpTarget } from '../components/PeriodJump';
 import { apiErrorMessage } from '../api/client';
-import type { Account, AuthUser } from '../api/types';
+import type { Account, AuthUser, StaffOption } from '../api/types';
 import type { NodeEditForm } from './ProjectDetailPage';
 import {
   GT_LW,
@@ -406,33 +406,32 @@ function ganttMonths(first: string, last: string): GanttMonthSeg[] {
   return out;
 }
 
-function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: GanttFocus | null }) {
+export function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: GanttFocus | null }) {
   const x = (iso: string) => Math.round((dayNum(iso) - dayNum(V.first)) * V.px);
   const w = (s: string, e: string) => Math.round((dayNum(e) - dayNum(s) + 1) * V.px);
   const months = ganttMonths(V.first, V.last);
   const labelW = (s: string, fs: number) =>
     [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 127 ? fs : fs * 0.6), 0);
-  const edgeCls = (mo: GanttMonthSeg, label: string, fs: number, cw: number, pad: number) => {
-    if (cw >= labelW(label, fs) + pad) return '';
+  // 放不下完整标签的单元格不输出文字，避免溢出压到相邻月份或裁成半字
+  const labelFit = (mo: GanttMonthSeg, label: string, fs: number, cw: number, pad: number) => {
+    if (cw >= labelW(label, fs) + pad) return { cls: '', text: label };
     const ms = gtDate(mo.y, mo.m, 1);
     const me = gtDate(mo.y, mo.m, daysInMonth(mo.y, mo.m));
-    return `${mo.start > ms ? ' is-lclip' : ''}${mo.end < me ? ' is-rclip' : ''}`;
+    return {
+      cls: `${mo.start > ms ? ' is-lclip' : ''}${mo.end < me ? ' is-rclip' : ''}`,
+      text: '',
+    };
   };
   const monthHeads = months.map((mo) => {
     const label = `${mo.y} 年 ${mo.m} 月`;
+    const { cls, text } = labelFit(mo, label, 12, w(mo.start, mo.end), 18);
     return (
       <div
         key={mo.key}
-        className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}${edgeCls(
-          mo,
-          label,
-          12,
-          w(mo.start, mo.end),
-          18,
-        )}`}
+        className={`gt-rh-mo${ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''}${cls}`}
         style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
       >
-        {label}
+        {text}
       </div>
     );
   });
@@ -484,15 +483,18 @@ function GanttHead({ V, today, focus }: { V: GanttView; today: string; focus: Ga
   const cells: ReactNode[] = months.map((mo) => {
     const isTm = mo.key === today.slice(0, 7);
     const label = `${mo.m} 月`;
+    const lo = Math.round((dayNum(mo.start) - dayNum(V.first)) * V.px);
+    const hi = Math.round((dayNum(mo.end) - dayNum(V.first) + 1) * V.px);
+    const { cls, text } = labelFit(mo, label, 11, hi - lo, 6);
     return (
       <div
         key={mo.key}
         className={`gt-rh-mo2${isTm ? ' is-today' : ''}${
           ganttFocusHit(focus, mo.start, mo.end) ? ' is-focus' : ''
-        }${edgeCls(mo, label, 11, w(mo.start, mo.end), 6)}`}
-        style={{ left: x(mo.start), width: w(mo.start, mo.end) }}
+        }${cls}`}
+        style={{ left: lo, width: hi - lo }}
       >
-        {label}
+        {text}
       </div>
     );
   });
@@ -619,6 +621,7 @@ export function GanttRows({
     const pDone = p.status === '已完成';
     const pPlacement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
     const pDoneOut = pDone && !pPlacement;
+    const projectOwner = ownerDisplay(p.owner, p.ownerRole);
     rows.push(
       <div
         key={`p-${p.id}`}
@@ -678,6 +681,12 @@ export function GanttRows({
           </span>
           {!leftHidden && (
             <>
+              <span
+                className={`gt-c gt-c-owner${projectOwner === '—' ? ' muted' : ''}`}
+                title={projectOwner}
+              >
+                {projectOwner}
+              </span>
               <span className="gt-c gt-c-ps">
                 {p.planStart ? p.planStart : <span className="muted">—</span>}
               </span>
@@ -1102,6 +1111,7 @@ export function GanttBoard({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followedIds,
   onToggleFollow,
@@ -1113,6 +1123,7 @@ export function GanttBoard({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followedIds?: ReadonlySet<number>;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -1590,6 +1601,7 @@ export function GanttBoard({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
         />
       )}
@@ -1602,6 +1614,7 @@ export default function GanttPage({
   user = null,
   accounts = [],
   accountsError = null,
+  staffOptions = [],
   onRetryAccounts,
   followedIds,
   onToggleFollow,
@@ -1610,6 +1623,7 @@ export default function GanttPage({
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
+  staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
   followedIds?: ReadonlySet<number>;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
@@ -1684,6 +1698,7 @@ export default function GanttPage({
           user={user}
           accounts={accounts}
           accountsError={accountsError}
+          staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
           followedIds={followedIds}
           onToggleFollow={onToggleFollow}

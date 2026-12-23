@@ -1309,7 +1309,8 @@ def test_import_leaves_plan_start_date_null_and_preserves_ui_values(
 
     project_id = project_row["id"]
     resp = ready_client.patch(
-        f"/api/projects/{project_id}", json={"plan_start_date": "2026-12-02"}
+        f"/api/projects/{project_id}",
+        json={"plan_start_date": "2026-12-02", "plan_finish_date": "2026-12-31"},
     )
     assert resp.status_code == 200, resp.text
     resp = ready_client.patch(

@@ -39,6 +39,21 @@ ROLE_MIGRATION: dict[str, str] = {
     "生产总监": "生产总监",
 }
 
+# 个人岗位 → 系统 15 岗位（仅明确同义别名）
+ROLE_ALIASES: dict[str, str] = {
+    "硬件工程师": "硬件开发工程师",
+    "硬件研发工程师": "硬件开发工程师",
+    "嵌入式工程师": "嵌入式开发工程师",
+    "结构设计工程师": "结构工程师",
+}
+
+
+def normalize_system_role(text: str | None) -> str | None:
+    cleaned = (text or "").strip()
+    if cleaned in NODE_ROLES:
+        return cleaned
+    return ROLE_ALIASES.get(cleaned)
+
 
 @dataclass(frozen=True)
 class NodeTemplate:

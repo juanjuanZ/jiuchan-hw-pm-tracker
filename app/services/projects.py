@@ -36,6 +36,25 @@ def _iso_date(value: date | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
+def plan_required_message(start: date | None, finish: date | None) -> str | None:
+    if start is None and finish is None:
+        return "计划开始日、计划完成日不能为空"
+    if start is None:
+        return "计划开始日不能为空"
+    if finish is None:
+        return "计划完成日不能为空"
+    return None
+
+
+def plan_range_message(start: date | None, finish: date | None) -> str | None:
+    if start is not None and finish is not None and finish < start:
+        return (
+            "计划完成日不能早于计划开始日"
+            f"（当前：开始 {start.isoformat()}、完成 {finish.isoformat()}）"
+        )
+    return None
+
+
 def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[str, Any]:
     lagging = metrics.lagging_nodes(nodes, today)
     flags = metrics.project_flags(project.status, project.plan_finish_date, lagging, today)
@@ -50,6 +69,7 @@ def build_row(project: Project, nodes: list[ProjectNode], today: date) -> dict[s
         "owner_account_id": project.owner_account_id,
         "plan_start_date": _iso_date(project.plan_start_date),
         "plan_finish_date": _iso_date(project.plan_finish_date),
+        "actual_start_date": _iso_date(project.actual_start_date),
         "actual_finish_date": _iso_date(project.actual_finish_date),
         "risk_note": project.risk_note,
         "next_follow_up": _iso_date(project.next_follow_up),
@@ -266,13 +286,17 @@ def update_node(
         and final["plan_date"] < final["plan_start_date"]
     ):
         raise HTTPException(status_code=422, detail="计划完成日不能早于计划开始日")
+    today = today or today_shanghai()
     if final["status"] != node.status:
         if final["status"] == "进行中":
             if final["actual_start_date"] is None:
-                auto_date = today or today_shanghai()
+                auto_date = today
                 if final["actual_date"] is not None and final["actual_date"] < auto_date:
                     auto_date = final["actual_date"]
                 final["actual_start_date"] = auto_date
+        elif final["status"] == "已完成":
+            if final["actual_date"] is None:
+                final["actual_date"] = today
         elif final["status"] in ("未开始", "不适用"):
             final["actual_start_date"] = None
     if (
@@ -281,6 +305,31 @@ def update_node(
         and final["actual_date"] < final["actual_start_date"]
     ):
         raise HTTPException(status_code=422, detail="实际完成日不能早于实际开始日")
+    if {"status", "actual_start_date", "actual_date"} & set(changes):
+        if (
+            project.actual_start_date is not None
+            and final["actual_start_date"] is not None
+            and final["actual_start_date"] < project.actual_start_date
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"实际开始日 {final['actual_start_date'].isoformat()}"
+                    f" 不能早于项目实际开始日 {project.actual_start_date.isoformat()}"
+                ),
+            )
+        if (
+            project.actual_finish_date is not None
+            and final["actual_date"] is not None
+            and final["actual_date"] > project.actual_finish_date
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"实际完成日 {final['actual_date'].isoformat()}"
+                    f" 不能晚于项目实际完成日 {project.actual_finish_date.isoformat()}"
+                ),
+            )
     if final["status"] == "已完成":
         final["node_progress"] = 100
     elif final["status"] == "不适用":
@@ -338,7 +387,6 @@ def update_project(
         allowed = {
             "plan_start_date",
             "plan_finish_date",
-            "actual_finish_date",
             "risk_note",
             "next_follow_up",
         }
@@ -348,6 +396,17 @@ def update_project(
         raise HTTPException(status_code=422, detail="confirm_required")
 
     final_changes = dict(changes)
+    if actor_role == "admin":
+        final_changes.pop("actual_finish_date", None)
+        final_changes.pop("actual_start_date", None)
+    start = final_changes.get("plan_start_date", project.plan_start_date)
+    finish = final_changes.get("plan_finish_date", project.plan_finish_date)
+    message = plan_required_message(start, finish)
+    if message is not None:
+        raise HTTPException(status_code=422, detail=message)
+    message = plan_range_message(start, finish)
+    if message is not None:
+        raise HTTPException(status_code=422, detail=message)
     if actor_role == "admin":
         if "owner_account_id" in final_changes:
             account_id = final_changes["owner_account_id"]
@@ -362,6 +421,7 @@ def update_project(
             final_changes["owner_account_id"] = None
 
     now = now or utcnow()
+    today = today or today_shanghai()
     old_status = project.status
     status_changed = False
     dirty = False
@@ -374,6 +434,13 @@ def update_project(
         elif getattr(project, field) != value:
             setattr(project, field, value)
             dirty = True
+    new_status = project.status
+    if old_status != "进行中" and new_status == "进行中" and project.actual_start_date is None:
+        project.actual_start_date = today
+        dirty = True
+    if old_status != "已完成" and new_status == "已完成" and project.actual_finish_date is None:
+        project.actual_finish_date = today
+        dirty = True
     if dirty:
         project.updated_at = now
     if status_changed:
@@ -404,6 +471,14 @@ def create_project(
     now: datetime | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
+    start = data.get("plan_start_date")
+    finish = data.get("plan_finish_date")
+    message = plan_required_message(start, finish)
+    if message is not None:
+        raise HTTPException(status_code=422, detail=message)
+    message = plan_range_message(start, finish)
+    if message is not None:
+        raise HTTPException(status_code=422, detail=message)
     existing = db.scalar(
         select(Project).where(
             Project.project_no == data["project_no"], Project.model == data["model"]
@@ -424,6 +499,8 @@ def create_project(
         else:
             owner_role = account.job_role
     now = now or utcnow()
+    today = today or today_shanghai()
+    status = data["status"]
     project = Project(
         project_no=data["project_no"],
         model=data["model"],
@@ -431,10 +508,11 @@ def create_project(
         owner=owner,
         owner_role=owner_role,
         owner_account_id=owner_account_id,
-        status=data["status"],
-        plan_start_date=data["plan_start_date"],
-        plan_finish_date=data["plan_finish_date"],
-        actual_finish_date=data["actual_finish_date"],
+        status=status,
+        plan_start_date=start,
+        plan_finish_date=finish,
+        actual_start_date=today if status == "进行中" else None,
+        actual_finish_date=today if status == "已完成" else None,
         risk_note=data["risk_note"],
         next_follow_up=data["next_follow_up"],
         created_at=now,

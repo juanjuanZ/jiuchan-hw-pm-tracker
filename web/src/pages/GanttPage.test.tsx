@@ -9,6 +9,7 @@ import GanttPage, {
   GanttBoard,
   GanttDateCell,
   GanttFocusOverlay,
+  GanttHead,
   GanttQuickPanel,
   GanttRows,
   bindGanttEscape,
@@ -118,6 +119,7 @@ function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     owner_account_id: null,
     plan_start_date: null,
     plan_finish_date: '2026-12-20',
+    actual_start_date: null,
     actual_finish_date: null,
     risk_note: null,
     next_follow_up: null,
@@ -834,7 +836,8 @@ describe('静态渲染', () => {
     // 月视图今天高亮与今天竖线
     expect(html).toContain('gt-rh-day is-today');
     expect(html).toContain('id="gt-todayline"');
-    expect(html).not.toContain('title=');
+    // 仅项目行负责人单元格带 title
+    expect(html.replace(/<span class="gt-c gt-c-owner[^"]*" title="[^"]*">[^<]*<\/span>/g, '')).not.toContain('title=');
     expect(html).not.toContain('contenteditable');
   });
 });
@@ -896,7 +899,8 @@ describe('隐藏已完成开关', () => {
     expect(html).toContain('type="checkbox"');
     expect(html).toContain('隐藏已完成');
     expect(html).not.toContain('checked=""');
-    expect(html).not.toContain('title=');
+    // 仅项目行负责人单元格带 title
+    expect(html.replace(/<span class="gt-c gt-c-owner[^"]*" title="[^"]*">[^<]*<\/span>/g, '')).not.toContain('title=');
     expect(html).toContain('data-code="P-001"');
     expect(html).toContain('data-code="P-002"');
     expect(html).toContain('data-code="P-003"');
@@ -1716,28 +1720,28 @@ describe('甘特时间轴按最早数据日期自适应', () => {
     expect(yhtml).toMatch(/class="gt-rh-mo2(?: is-today)?" style="left:0;width:\d+px">12 月</);
   });
 
-  it('时间轴月份标签完整显示：今天列 12 月不掉字，跨年与各尺度边缘月不裁切', () => {
+  it('时间轴月份标签完整显示：完整月可读，跨年与各尺度边缘残缺月放不下时不输出文字不压字', () => {
     const today = '2026-12-23';
     saveGanttUi({ ...initGanttUi(today), scale: 'year', anchor: today });
     const yhtml = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
     expect(yhtml).toMatch(
-      /class="gt-rh-mo2 is-today is-lclip" style="left:0;width:18px">12 月<\/div>/,
+      /class="gt-rh-mo2 is-today is-lclip" style="left:0;width:18px"><\/div>/,
     );
-    for (const m of [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
       expect(yhtml).toMatch(new RegExp(`class="gt-rh-mo2[^"]*" style="left:\\d+px;width:\\d+px">${m} 月<`));
     }
     saveGanttUi({ ...initGanttUi(today), scale: 'year', anchor: '2026-12-02' });
     const yEdge = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(yEdge).toMatch(/class="gt-rh-mo2[^"]*is-rclip" style="left:\d+px;width:2px">12 月<\/div>/);
+    expect(yEdge).toMatch(/class="gt-rh-mo2[^"]*is-rclip" style="left:\d+px;width:2px"><\/div>/);
     saveGanttUi({ ...initGanttUi(today), scale: 'quarter', anchor: today });
     const qhtml = renderToStaticMarkup(
       <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
     );
-    expect(qhtml).toMatch(/class="gt-rh-mo is-lclip" style="left:0;width:63px">2026 年 12 月<\/div>/);
+    expect(qhtml).toMatch(/class="gt-rh-mo is-lclip" style="left:0;width:63px"><\/div>/);
     expect(qhtml).toMatch(/class="gt-rh-wk is-today" style="left:0;width:49px">12\/23<\/div>/);
     expect(qhtml).toContain('>2027 年 1 月</div>');
     expect(qhtml).toContain('>2027 年 2 月</div>');
@@ -1754,7 +1758,95 @@ describe('甘特时间轴按最早数据日期自适应', () => {
         const html = renderToStaticMarkup(
           <GanttBoard projects={adaptiveProjects()} today={today} onOpenProject={() => undefined} />,
         );
-        expect(html).toContain('is-today is-lclip" style="left:0;width:18px">12 月</div>');
+        expect(html).toContain('is-today is-lclip" style="left:0;width:18px"></div>');
+      }
+    }
+  });
+
+  it('月/季/年三尺度与 1440/880、左表展开/收起下月份标签互不重叠：放不下完整标签的残缺月不输出文字', () => {
+    const today = '2026-12-23';
+    const textW = (s: string, fs: number) =>
+      [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 127 ? fs : fs * 0.6), 0);
+    const cellsOf = (html: string, cls: string) =>
+      [...html.matchAll(/<div class="([^"]*)" style="left:(\d+)(?:px)?;width:(\d+)px">([^<]*)<\/div>/g)]
+        .filter((m) => m[1].split(' ').includes(cls))
+        .map((m) => ({ cls: m[1], left: Number(m[2]), width: Number(m[3]), text: m[4] }));
+    let sawLeft = false;
+    let sawRight = false;
+    for (const scale of ['month', 'quarter', 'year'] as const) {
+      const cls = scale === 'year' ? 'gt-rh-mo2' : 'gt-rh-mo';
+      const fs = scale === 'year' ? 11 : 12;
+      const pad = scale === 'year' ? 6 : 18;
+      const labelRe = scale === 'year' ? /^(?:[1-9]|1[0-2]) 月$/ : /^\d{4} 年 (?:[1-9]|1[0-2]) 月$/;
+      for (const anchor of ['2026-12-01', '2026-12-02', '2026-12-23', '2026-12-29']) {
+        for (const width of [1440, 880]) {
+          for (const leftHidden of [false, true]) {
+            const V = ganttViewForWidth(gtView(scale, anchor), leftHidden, width - GT_PANEL_W - 8);
+            const html = renderToStaticMarkup(<GanttHead V={V} today={today} focus={null} />);
+            const cells = cellsOf(html, cls);
+            expect(cells.length).toBeGreaterThan(0);
+            let cellRight = -Infinity;
+            let textRight = -Infinity;
+            let visible = 0;
+            for (const c of cells) {
+              expect(c.left).toBeGreaterThanOrEqual(cellRight - 1);
+              if (scale === 'year' && cellRight !== -Infinity) expect(c.left).toBe(cellRight);
+              cellRight = c.left + c.width;
+              const tokens = c.cls.split(' ');
+              const isL = tokens.includes('is-lclip');
+              const isR = tokens.includes('is-rclip');
+              sawLeft = sawLeft || isL;
+              sawRight = sawRight || isR;
+              if (isL || isR) {
+                expect(c.text).toBe('');
+                continue;
+              }
+              if (!c.text) continue;
+              visible++;
+              expect(c.text).toMatch(labelRe);
+              const tw = textW(c.text, fs);
+              expect(tw + pad).toBeLessThanOrEqual(c.width + 0.001);
+              const tl = c.left + (c.width - tw) / 2;
+              expect(tl).toBeGreaterThanOrEqual(c.left);
+              expect(tl + tw).toBeLessThanOrEqual(c.left + c.width);
+              expect(tl).toBeGreaterThanOrEqual(textRight);
+              textRight = tl + tw;
+            }
+            expect(visible).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+    expect(sawLeft).toBe(true);
+    expect(sawRight).toBe(true);
+  });
+
+  it('年视图月格取整后相邻边界不相交（含 19 个月长跨度）', () => {
+    const today = '2026-12-23';
+    const cases: [string, string | null][] = [
+      ['2026-12-23', null],
+      ['2026-12-02', null],
+      ['2026-01-01', '2027-07-31'],
+      ['2026-03-15', '2027-09-30'],
+    ];
+    for (const [anchor, lastData] of cases) {
+      for (const width of [1440, 880]) {
+        for (const leftHidden of [false, true]) {
+          const V = ganttViewForWidth(
+            gtView('year', anchor, lastData),
+            leftHidden,
+            width - GT_PANEL_W - 8,
+          );
+          const html = renderToStaticMarkup(<GanttHead V={V} today={today} focus={null} />);
+          const cells = [
+            ...html.matchAll(/<div class="gt-rh-mo2[^"]*" style="left:(\d+)(?:px)?;width:(\d+)px"/g),
+          ].map((m) => ({ left: Number(m[1]), width: Number(m[2]) }));
+          expect(cells.length).toBeGreaterThan(5);
+          for (let i = 0; i < cells.length; i++) {
+            expect(cells[i].width).toBeGreaterThan(0);
+            if (i > 0) expect(cells[i].left).toBe(cells[i - 1].left + cells[i - 1].width);
+          }
+        }
       }
     }
   });
@@ -2512,6 +2604,131 @@ describe('甘特左表节点负责人展示', () => {
     expect(blankName).toContain('title="—"');
     expect(blankName).toContain('>—</span>');
     expect(blankName).not.toContain('结构工程师');
+  });
+});
+
+describe('甘特左表项目行负责人列与 9 列对齐', () => {
+  const today = '2026-12-17';
+  const V = gtView('month', '2026-12-01');
+
+  function renderProjectRows(overrides: Partial<GanttProject> = {}) {
+    return renderToStaticMarkup(
+      <GanttRows
+        projects={[makeProject({ id: 1, code: 'P-001', name: '项目A', nodes: [], ...overrides })]}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+  }
+
+  it('项目行渲染负责人单元格：姓名 · 岗位，岗位空为姓名 · —，无负责人 muted 并显 —', () => {
+    const withRole = renderProjectRows({ owner: '王工', ownerRole: '结构工程师' });
+    expect(withRole).toContain(
+      '<span class="gt-c gt-c-owner" title="王工 · 结构工程师">王工 · 结构工程师</span>',
+    );
+
+    const blankRole = renderProjectRows({ owner: '王工', ownerRole: '' });
+    expect(blankRole).toContain('title="王工 · —"');
+    expect(blankRole).toContain('>王工 · —</span>');
+
+    const blankName = renderProjectRows({ owner: '', ownerRole: '结构工程师' });
+    expect(blankName).toContain('class="gt-c gt-c-owner muted" title="—">—</span>');
+    expect(blankName).not.toContain('结构工程师');
+  });
+
+  it('项目行负责人为 —（后端无负责人落库值）时也加 muted', () => {
+    const dash = renderProjectRows({ owner: '—', ownerRole: '' });
+    expect(dash).toContain('class="gt-c gt-c-owner muted" title="—">—</span>');
+  });
+
+  it('表头、项目行、节点行 9 列列序一致（月/季/年 × 隐藏已完成开关），左表收起时一致隐藏扩展列', () => {
+    const colClasses = (leftHtml: string) =>
+      [...leftHtml.matchAll(/class="gt-c ([^"]+)"/g)].map((m) => m[1].split(' ')[0]);
+    const leftOf = (html: string, row: 'prow' | 'nrow') => {
+      const m = html.match(
+        new RegExp(`<div class="gt-row gt-${row}[^"]*"[^>]*><div class="gt-l">(.*?)</div><div class="gt-r">`),
+      );
+      expect(m, row).toBeTruthy();
+      return colClasses(m![1]);
+    };
+    const expected = [
+      'gt-c-arrow',
+      'gt-c-seq',
+      '',
+      'gt-c-owner',
+      'gt-c-ps',
+      'gt-c-pe',
+      'gt-c-ae',
+      'gt-c-pg',
+      'gt-c-st',
+    ];
+
+    for (const scale of ['month', 'quarter', 'year'] as const) {
+      for (const hideDone of [false, true]) {
+        clearGanttUi();
+        saveGanttUi({
+          ...initGanttUi(today),
+          scale,
+          anchor: '2026-12-01',
+          open: { 1: true },
+          hideDone,
+        });
+        const html = renderToStaticMarkup(
+          <GanttBoard projects={panelFixture()} today={today} onOpenProject={() => undefined} />,
+        );
+        const head = html.match(/<div class="gt-lhead">(.*?)<\/div>/)?.[1];
+        expect(head, 'gt-lhead').toBeTruthy();
+        expect(colClasses(head!)).toEqual([
+          ...expected.slice(0, 2),
+          'gt-c-name',
+          ...expected.slice(3),
+        ]);
+        expect(leftOf(html, 'prow')).toEqual([
+          ...expected.slice(0, 2),
+          'gt-c-pname',
+          ...expected.slice(3),
+        ]);
+        expect(leftOf(html, 'nrow')).toEqual([
+          ...expected.slice(0, 2),
+          'gt-c-nname',
+          ...expected.slice(3),
+        ]);
+      }
+    }
+    clearGanttUi();
+
+    const narrow = renderToStaticMarkup(
+      <GanttRows
+        projects={panelFixture()}
+        open={{ 1: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        leftHidden
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(leftOf(narrow, 'prow')).toEqual(['gt-c-arrow', 'gt-c-seq', 'gt-c-pname', 'gt-c-pg']);
+    expect(leftOf(narrow, 'nrow')).toEqual(['gt-c-arrow', 'gt-c-seq', 'gt-c-nname', 'gt-c-pg']);
+    expect(narrow).not.toContain('gt-c-owner');
+  });
+
+  it('项目行名称列宽与表头/节点名称列一致，不再挤占负责人列', () => {
+    const ganttCss = readFileSync(new URL('./GanttPage.css', import.meta.url), 'utf8');
+    const widthOf = (cls: string) => {
+      const m = ganttCss.match(new RegExp(`\\.${cls}(?:,[^{]*)?\\{[^}]*?width:(\\d+)px`));
+      expect(m, cls).toBeTruthy();
+      return Number(m![1]);
+    };
+    expect(widthOf('gt-c-pname')).toBe(widthOf('gt-c-name'));
+    expect(widthOf('gt-c-pname')).toBe(widthOf('gt-c-nname'));
   });
 });
 

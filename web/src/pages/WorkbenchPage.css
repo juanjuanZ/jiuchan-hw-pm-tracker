@@ -131,7 +131,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 42px;
+  height: auto;
+  min-height: 42px;
   min-width: 0;
   cursor: pointer;
 }
@@ -241,9 +242,10 @@
   flex: 0 1 auto;
   min-width: 0;
   font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
   border: 0;
   background: none;
   padding: 0;
@@ -263,17 +265,19 @@
 }
 
 .workbench-page .t-proj {
-  flex: 0 0 auto;
-  max-width: 92px;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
   font-size: 12px;
   color: var(--ink2);
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r-tag);
   padding: 1px 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
   cursor: pointer;
   font-family: inherit;
 }
@@ -654,9 +658,10 @@
   background: var(--line2);
   color: var(--ink2);
   max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
   font-family: inherit;
 }
 
@@ -751,9 +756,10 @@
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
   color: var(--ink);
   cursor: pointer;
   font-family: inherit;
@@ -769,9 +775,10 @@
   color: var(--ink2);
   margin-top: 1px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 .workbench-page .pc-actions {
@@ -941,7 +948,9 @@
   z-index: 80;
   box-shadow: var(--shadow-pop);
   pointer-events: none;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: min(560px, calc(100vw - 32px));
 }
 
 .workbench-page .state-box {

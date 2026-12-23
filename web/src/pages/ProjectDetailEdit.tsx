@@ -8,12 +8,13 @@ import type {
   ProjectPatch,
   ProjectRow,
   ProjectStatus,
+  StaffOption,
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import DateBox, { parseLoose } from '../components/DateBox';
 import OwnerCombo, { ownerPickRole } from '../components/OwnerCombo';
 import Select from '../components/Select';
-import { dateFormatError } from '../components/formValidation';
+import { dateFormatError, readableValidationMessages } from '../components/formValidation';
 import { saveFailureMessage } from '../components/nodeValidation';
 import { placePop } from '../components/popPosition';
 import './ProjectDetailPage.css';
@@ -25,6 +26,7 @@ export type ProjectEditFieldKey =
   | 'status'
   | 'planStart'
   | 'planEnd'
+  | 'actualStart'
   | 'actualEnd'
   | 'risk'
   | 'follow';
@@ -36,6 +38,7 @@ export const EDIT_FIELD_LABELS: Record<ProjectEditFieldKey, string> = {
   status: '项目状态',
   planStart: '计划开始日',
   planEnd: '计划完成日',
+  actualStart: '实际开始日',
   actualEnd: '实际完成日',
   risk: '风险备注',
   follow: '下次跟进日期',
@@ -110,8 +113,8 @@ function stopDialogKeyDown(
     onCancel();
   }
 }
-const MEMBER_EDIT_FIELDS: ProjectEditFieldKey[] = ['planStart', 'planEnd', 'actualEnd', 'risk', 'follow'];
-const DATE_KEYS = ['planStart', 'planEnd', 'actualEnd'] as const;
+const MEMBER_EDIT_FIELDS: ProjectEditFieldKey[] = ['planStart', 'planEnd', 'risk', 'follow'];
+const DATE_KEYS = ['planStart', 'planEnd'] as const;
 type DateKey = (typeof DATE_KEYS)[number];
 
 function PencilIcon({ staticStyle = false }: { staticStyle?: boolean }) {
@@ -180,7 +183,11 @@ export function projectEditErrorMessage(err: unknown, currentInput = ''): string
     else if (err.status === 409 || code === 'project_stopped') reason = '项目已终止，不能再修改';
     else if (err.status === 404) reason = '项目不存在';
     else if (err.status === 401) reason = '登录已失效，请重新登录';
-    else if (err.status === 422) reason = '填写内容未通过校验，请按提示修改';
+    else if (err.status === 422) {
+      const messages = readableValidationMessages(err.body);
+      if (messages.length > 0) return messages.join('；');
+      reason = '填写内容未通过校验，请按提示修改';
+    }
   }
   return saveFailureMessage(reason, currentInput);
 }
@@ -214,7 +221,7 @@ export function projectRiskModalError(raw: string): string {
 export function projectDatePairError(
   field: DateKey,
   value: string,
-  dates: { planStart: string; planEnd: string; actualEnd: string },
+  dates: { planStart: string; planEnd: string },
 ): string {
   if (!value) return '';
   if (field === 'planEnd' && dates.planStart && value < dates.planStart) {
@@ -223,18 +230,13 @@ export function projectDatePairError(
   if (field === 'planStart' && dates.planEnd && value > dates.planEnd) {
     return `计划开始日不能晚于计划完成日：请改到 ${dates.planEnd} 或之前（当前输入 ${value}）`;
   }
-  if (field === 'planStart' && dates.actualEnd && value > dates.actualEnd) {
-    return `计划开始日不能晚于实际完成日：请改到 ${dates.actualEnd} 或之前（当前输入 ${value}）`;
-  }
-  if (field === 'actualEnd' && dates.planStart && value < dates.planStart) {
-    return `实际完成日不能早于计划开始日：请改到 ${dates.planStart} 或之后（当前输入 ${value}）`;
-  }
   return '';
 }
 
 function projectDateValue(project: ProjectRow, field: ProjectEditFieldKey): string {
   if (field === 'planStart') return project.plan_start_date ?? '';
   if (field === 'planEnd') return project.plan_finish_date ?? '';
+  if (field === 'actualStart') return project.actual_start_date ?? '';
   if (field === 'actualEnd') return project.actual_finish_date ?? '';
   if (field === 'follow') return project.next_follow_up ?? '';
   return '';
@@ -244,7 +246,6 @@ function projectDatePairDates(project: ProjectRow) {
   return {
     planStart: project.plan_start_date ?? '',
     planEnd: project.plan_finish_date ?? '',
-    actualEnd: project.actual_finish_date ?? '',
   };
 }
 
@@ -266,6 +267,7 @@ export function canEditProjectField(
   field: ProjectEditFieldKey,
 ): boolean {
   if (!user || project.status === '停止') return false;
+  if (field === 'actualStart' || field === 'actualEnd') return false;
   if (user.role === 'admin') return true;
   if (user.role !== 'member') return false;
   if (project.owner_account_id !== user.id) return false;
@@ -276,6 +278,7 @@ export type ProjectDetailHeaderProps = {
   project: ProjectRow;
   user: AuthUser | null;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   onSaved?: (detail: ProjectDetail) => void;
   showToast?: (message: string) => void;
 };
@@ -286,6 +289,7 @@ export default function ProjectDetailHeader({
   project,
   user,
   accounts = [],
+  staffOptions = [],
   onSaved,
   showToast,
 }: ProjectDetailHeaderProps) {
@@ -521,10 +525,18 @@ export default function ProjectDetailHeader({
     else setActiveIdx(attemptedIdx);
   }
 
-  async function handleOwnerPick(name: string, role: string | null, isAccount: boolean) {
+  async function handleOwnerPick(
+    name: string,
+    role: string | null,
+    isAccount: boolean,
+    pickedAccountId?: number | null,
+  ) {
     if (savingRef.current) return;
     const nextRole = ownerPickRole(role, current.owner_role, '产品经理');
-    const accountId = accountIdFor(accounts, name, role, isAccount);
+    const accountId =
+      pickedAccountId !== undefined
+        ? pickedAccountId
+        : accountIdFor(accounts, name, role, isAccount);
     const result = await patchAndApply(
       { owner: name, owner_role: nextRole, owner_account_id: accountId },
       undefined,
@@ -556,12 +568,17 @@ export default function ProjectDetailHeader({
   }
 
   function handleInlineDateCommit(
-    field: 'planStart' | 'planEnd' | 'actualEnd' | 'follow',
+    field: 'planStart' | 'planEnd' | 'follow',
     value: string,
   ): string | null {
     if (savingRef.current) return null;
     const currentRaw = projectDateValue(current, field);
-    if (field !== 'follow') {
+    if (field === 'planStart' || field === 'planEnd') {
+      if (!value) {
+        const msg = field === 'planStart' ? '计划开始日不能为空' : '计划完成日不能为空';
+        setFieldErr(field, msg);
+        return msg;
+      }
       const pairErr = projectDatePairError(field, value, projectDatePairDates(current));
       if (pairErr) {
         setFieldErr(field, pairErr);
@@ -575,12 +592,10 @@ export default function ProjectDetailHeader({
     }
     const patch: ProjectPatch =
       field === 'planStart'
-        ? { plan_start_date: value || null }
+        ? { plan_start_date: value }
         : field === 'planEnd'
-          ? { plan_finish_date: value || null }
-          : field === 'actualEnd'
-            ? { actual_finish_date: value || null }
-            : { next_follow_up: value || null };
+          ? { plan_finish_date: value }
+          : { next_follow_up: value || null };
     void (async () => {
       const result = await patchAndApply(patch, undefined, field, '已保存', value || '空');
       if (result.ok) closeInlineAfterSave(field);
@@ -687,6 +702,7 @@ export default function ProjectDetailHeader({
               inputId="inline-owner"
               ariaLabel="项目负责人"
               accounts={accounts}
+              staffOptions={staffOptions}
               query={ownerDraft}
               selected={{
                 name: current.owner || '',
@@ -748,7 +764,7 @@ export default function ProjectDetailHeader({
               errorClass="none"
               onErrorChange={(msg) => setFieldErr(field, msg)}
               onCommit={(value) =>
-                handleInlineDateCommit(field as 'planStart' | 'planEnd' | 'actualEnd' | 'follow', value)
+                handleInlineDateCommit(field as 'planStart' | 'planEnd' | 'follow', value)
               }
               onCancel={() => closeInline(true)}
             />
@@ -939,6 +955,7 @@ export default function ProjectDetailHeader({
           )}
           {renderFieldCell('planStart', dateInner('planStart'))}
           {renderFieldCell('planEnd', dateInner('planEnd'))}
+          {renderFieldCell('actualStart', dateInner('actualStart'))}
           {renderFieldCell('actualEnd', dateInner('actualEnd'))}
           {renderFieldCell('risk', current.risk_note ? current.risk_note : DASH, { spanAll: true })}
           {renderFieldCell('follow', dateInner('follow'))}
@@ -950,6 +967,7 @@ export default function ProjectDetailHeader({
           project={current}
           user={user}
           accounts={accounts}
+          staffOptions={staffOptions}
           onClose={() => {
             setModalOpen(false);
             setStopConfirm(null);
@@ -1028,7 +1046,6 @@ type EditDraft = {
   risk: string;
   planStart: string;
   planEnd: string;
-  actualEnd: string;
   follow: string;
 };
 
@@ -1036,6 +1053,7 @@ export type ProjectEditModalProps = {
   project: ProjectRow;
   user: AuthUser | null;
   accounts?: Account[];
+  staffOptions?: StaffOption[];
   onClose: (focusTrigger?: boolean) => void;
   onSaved: (detail: ProjectDetail) => void;
   showToast?: (message: string) => void;
@@ -1045,6 +1063,7 @@ export function ProjectEditModal({
   project,
   user,
   accounts = [],
+  staffOptions = [],
   onClose,
   onSaved,
   showToast,
@@ -1060,13 +1079,11 @@ export function ProjectEditModal({
     risk: project.risk_note ?? '',
     planStart: project.plan_start_date ?? '',
     planEnd: project.plan_finish_date ?? '',
-    actualEnd: project.actual_finish_date ?? '',
     follow: project.next_follow_up ?? '',
   }));
   const [rawDates, setRawDates] = useState({
     planStart: project.plan_start_date ?? '',
     planEnd: project.plan_finish_date ?? '',
-    actualEnd: project.actual_finish_date ?? '',
     follow: project.next_follow_up ?? '',
   });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -1123,6 +1140,10 @@ export function ProjectEditModal({
     const parsedDates: Record<string, string> = {};
     for (const key of [...DATE_KEYS, 'follow'] as const) {
       const raw = rawDates[key] ?? '';
+      if (key !== 'follow' && raw.trim() === '') {
+        errors[key] = key === 'planStart' ? '计划开始日不能为空' : '计划完成日不能为空';
+        continue;
+      }
       const parsed = parseLoose(raw);
       if (parsed === null) {
         errors[key] = dateFormatError(raw.trim());
@@ -1134,7 +1155,6 @@ export function ProjectEditModal({
         const pairErr = projectDatePairError(key, parsed, {
           planStart: parsedDates.planStart ?? parseLoose(rawDates.planStart) ?? '',
           planEnd: parsedDates.planEnd ?? parseLoose(rawDates.planEnd) ?? '',
-          actualEnd: parsedDates.actualEnd ?? parseLoose(rawDates.actualEnd) ?? '',
         });
         if (pairErr) errors[key] = pairErr;
       }
@@ -1162,9 +1182,6 @@ export function ProjectEditModal({
     if (normalized.planEnd !== (project.plan_finish_date ?? '')) {
       patch.plan_finish_date = normalized.planEnd || null;
     }
-    if (normalized.actualEnd !== (project.actual_finish_date ?? '')) {
-      patch.actual_finish_date = normalized.actualEnd || null;
-    }
     if (normalized.follow !== (project.next_follow_up ?? '')) {
       patch.next_follow_up = normalized.follow || null;
     }
@@ -1186,9 +1203,6 @@ export function ProjectEditModal({
     }
     if (normalized.planEnd !== (project.plan_finish_date ?? '')) {
       parts.push(`计划完成日 ${normalized.planEnd || '空'}`);
-    }
-    if (normalized.actualEnd !== (project.actual_finish_date ?? '')) {
-      parts.push(`实际完成日 ${normalized.actualEnd || '空'}`);
     }
     if (normalized.risk !== (project.risk_note ?? '')) {
       parts.push(`风险备注 ${normalized.risk || '空'}`);
@@ -1233,8 +1247,8 @@ export function ProjectEditModal({
     const { errors, normalized } = validateAll();
     setFieldErrors(errors);
     const order = isAdmin
-      ? ['name', 'risk', 'planStart', 'planEnd', 'actualEnd', 'follow']
-      : ['risk', 'planStart', 'planEnd', 'actualEnd', 'follow'];
+      ? ['name', 'risk', 'planStart', 'planEnd', 'follow']
+      : ['risk', 'planStart', 'planEnd', 'follow'];
     const first = order.find((key) => errors[key]);
     if (first) {
       if (typeof document !== 'undefined') {
@@ -1291,7 +1305,7 @@ export function ProjectEditModal({
       <div className="mf" data-mfield={key} key={key}>
         <label className="mf-k" htmlFor={`e-${key}`}>
           {EDIT_FIELD_LABELS[key]}
-          <span className="opt">选填</span>
+          {key === 'follow' ? <span className="opt">选填</span> : <span className="req">*</span>}
         </label>
         <DateBox
           id={`e-${key}`}
@@ -1412,20 +1426,24 @@ export function ProjectEditModal({
                         inputId="e-owner"
                         ariaLabel="项目负责人"
                         accounts={accounts}
+                        staffOptions={staffOptions}
                         selected={{
                           name: draft.owner,
                           role: draft.ownerRole,
                           isAccount: draft.ownerIsAccount,
                         }}
                         defaultRole="产品经理"
-                        onPick={(name, role, isAccount) => {
+                        onPick={(name, role, isAccount, pickedAccountId) => {
                           const nextRole = ownerPickRole(role, draft.ownerRole, '产品经理');
                           setDraft((prev) => ({
                             ...prev,
                             owner: name,
                             ownerRole: nextRole,
                             ownerIsAccount: isAccount,
-                            ownerAccountId: accountIdFor(accounts, name, role, isAccount),
+                            ownerAccountId:
+                              pickedAccountId !== undefined
+                                ? pickedAccountId
+                                : accountIdFor(accounts, name, role, isAccount),
                           }));
                         }}
                         onClear={() => {
@@ -1492,7 +1510,24 @@ export function ProjectEditModal({
               )}
               {dateField('planStart')}
               {dateField('planEnd')}
-              {dateField('actualEnd')}
+              <div className="mf" data-mfield="actualStart">
+                <div className="mf-k">
+                  实际开始日
+                  <span className="ro-tag">只读</span>
+                </div>
+                <div className="ro" title={project.actual_start_date ?? ''}>
+                  {project.actual_start_date ? project.actual_start_date : DASH}
+                </div>
+              </div>
+              <div className="mf" data-mfield="actualEnd">
+                <div className="mf-k">
+                  实际完成日
+                  <span className="ro-tag">只读</span>
+                </div>
+                <div className="ro" title={project.actual_finish_date ?? ''}>
+                  {project.actual_finish_date ? project.actual_finish_date : DASH}
+                </div>
+              </div>
               <div className="mf span-all" data-mfield="risk">
                 <label className="mf-k" htmlFor="e-risk">
                   风险备注<span className="opt">选填</span>

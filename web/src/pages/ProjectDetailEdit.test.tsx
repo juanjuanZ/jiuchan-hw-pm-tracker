@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, patchProject } from '../api/client';
-import type { Account, AuthUser, ProjectDetail, ProjectRow } from '../api/types';
+import type { Account, AuthUser, ProjectDetail, ProjectRow, StaffOption } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 import ProjectDetailHeader, {
   EDIT_FIELD_LABELS,
@@ -43,6 +43,7 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     owner_account_id: 1,
     plan_start_date: '2026-12-01',
     plan_finish_date: '2026-12-31',
+    actual_start_date: null,
     actual_finish_date: null,
     risk_note: '旧风险',
     next_follow_up: null,
@@ -149,20 +150,16 @@ describe('project detail edit helpers', () => {
     expect(projectRiskModalError(longRisk)).toBe('风险备注最多 200 个字：请删减后再保存（当前 201 字）');
   });
 
-  it('validates every date pair with exact messages', () => {
-    const dates = { planStart: '2026-12-10', planEnd: '2026-12-20', actualEnd: '2026-12-25' };
+  it('validates plan date pairs with exact messages', () => {
+    const dates = { planStart: '2026-12-10', planEnd: '2026-12-20' };
     expect(projectDatePairError('planEnd', '2026-12-01', dates)).toBe(
       '计划完成日不能早于计划开始日：请改到 2026-12-10 或之后（当前输入 2026-12-01）',
     );
-    expect(
-      projectDatePairError('planStart', '2026-12-21', { ...dates, actualEnd: '' }),
-    ).toBe('计划开始日不能晚于计划完成日：请改到 2026-12-20 或之前（当前输入 2026-12-21）');
-    expect(projectDatePairError('planStart', '2026-12-26', { ...dates, planEnd: '' })).toBe(
-      '计划开始日不能晚于实际完成日：请改到 2026-12-25 或之前（当前输入 2026-12-26）',
+    expect(projectDatePairError('planStart', '2026-12-21', dates)).toBe(
+      '计划开始日不能晚于计划完成日：请改到 2026-12-20 或之前（当前输入 2026-12-21）',
     );
-    expect(projectDatePairError('actualEnd', '2026-12-02', { ...dates, planEnd: '' })).toBe(
-      '实际完成日不能早于计划开始日：请改到 2026-12-10 或之后（当前输入 2026-12-02）',
-    );
+    expect(projectDatePairError('planStart', '2026-12-26', { ...dates, planEnd: '' })).toBe('');
+    expect(projectDatePairError('planEnd', '2026-12-01', { ...dates, planStart: '' })).toBe('');
   });
 
   it('maps errors and permissions per project ownership model', () => {
@@ -179,12 +176,36 @@ describe('project detail edit helpers', () => {
     expect(projectEditErrorMessage(new Error('x'))).toBe(
       '保存失败：操作失败，请重试（当前输入 空）',
     );
+    expect(projectEditErrorMessage(new ApiError(422, { detail: '计划开始日不能为空' }))).toBe(
+      '计划开始日不能为空',
+    );
+    expect(
+      projectEditErrorMessage(
+        new ApiError(422, {
+          detail: [
+            { loc: ['body'], msg: 'Value error, 计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）', type: 'value_error' },
+            { loc: ['body'], msg: '实际开始日 2026-12-01 不能早于项目实际开始日 2026-12-05', type: 'value_error' },
+          ],
+        }),
+        '计划完成日 2026-12-18',
+      ),
+    ).toBe(
+      '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）；实际开始日 2026-12-01 不能早于项目实际开始日 2026-12-05',
+    );
+    expect(
+      projectEditErrorMessage(new ApiError(422, { detail: [{ loc: ['body'], msg: 'bad', type: 'value_error' }] })),
+    ).toBe('保存失败：填写内容未通过校验，请按提示修改，请重试（当前输入 空）');
     expect(partAStatusLabel('停止')).toBe('已终止');
     expect(partAStatusLabel('进行中')).toBe('进行中');
     const project = projectRow();
     expect(canEditProjectField(project, admin, 'name')).toBe(true);
-    expect(canEditProjectField(project, ownerMember, 'planStart')).toBe(true);
-    expect(canEditProjectField(project, ownerMember, 'risk')).toBe(true);
+    expect(canEditProjectField(project, admin, 'actualStart')).toBe(false);
+    expect(canEditProjectField(project, admin, 'actualEnd')).toBe(false);
+    for (const field of ['planStart', 'planEnd', 'risk', 'follow'] as const) {
+      expect(canEditProjectField(project, ownerMember, field)).toBe(true);
+    }
+    expect(canEditProjectField(project, ownerMember, 'actualStart')).toBe(false);
+    expect(canEditProjectField(project, ownerMember, 'actualEnd')).toBe(false);
     expect(canEditProjectField(project, ownerMember, 'name')).toBe(false);
     expect(canEditProjectField(project, ownerMember, 'status')).toBe(false);
     expect(canEditProjectField(project, otherMember, 'risk')).toBe(false);
@@ -206,7 +227,7 @@ describe('ProjectDetailHeader read-only grid and header', () => {
     expect(html).toContain('当前阶段');
     expect(html).toContain('项目编号 <b>P-0007</b>');
     expect(html).toContain('型号 <b>M-7</b>');
-    const order = ['name', 'owner', 'role', 'status', 'planStart', 'planEnd', 'actualEnd', 'risk', 'follow'];
+    const order = ['name', 'owner', 'role', 'status', 'planStart', 'planEnd', 'actualStart', 'actualEnd', 'risk', 'follow'];
     let last = -1;
     for (const field of order) {
       const index = html.indexOf(`data-field="${field}"`);
@@ -225,15 +246,21 @@ describe('ProjectDetailHeader read-only grid and header', () => {
     expect(adminHtml).toContain('id="btn-edit"');
     expect(adminHtml).toContain('id="name-ctl"');
     expect(adminHtml).toContain('class="fld-v edit" id="f-status"');
-    for (const field of ['owner', 'role', 'status', 'planStart', 'planEnd', 'actualEnd', 'risk', 'follow']) {
-      expect(adminHtml).toContain(`id="f-${field}"`);
+    for (const field of ['owner', 'role', 'status', 'planStart', 'planEnd', 'risk', 'follow']) {
+      expect(adminHtml).toContain(`class="fld-v edit" id="f-${field}"`.replace('class="fld-v edit" ', ''));
     }
+    expect(adminHtml).toContain('class="fld-v ro" id="f-actualStart"');
+    expect(adminHtml).toContain('class="fld-v ro" id="f-actualEnd"');
+    expect(adminHtml).not.toContain('class="fld-v edit" id="f-actualStart"');
+    expect(adminHtml).not.toContain('class="fld-v edit" id="f-actualEnd"');
 
     const memberHtml = renderToStaticMarkup(
       <ProjectDetailHeader project={projectRow()} user={ownerMember} accounts={accounts} />,
     );
     expect(memberHtml).toContain('id="btn-edit"');
     expect(memberHtml).toContain('id="f-planStart"');
+    expect(memberHtml).toContain('class="fld-v ro" id="f-actualStart"');
+    expect(memberHtml).toContain('class="fld-v ro" id="f-actualEnd"');
     expect(memberHtml).toContain('class="fld-v ro" id="f-name"'.replace('f-name', 'f-owner'));
     expect(memberHtml).toContain('class="fld-v ro" id="f-status"');
     expect(memberHtml).toContain('class="dh-name-txt"');
@@ -258,7 +285,7 @@ describe('ProjectDetailHeader read-only grid and header', () => {
 });
 
 describe('ProjectEditModal', () => {
-  it('renders admin 9 fields with required name, read-only strip and custom selects', () => {
+  it('renders admin fields with required plan dates, read-only actual dates and custom selects', () => {
     const html = renderToStaticMarkup(
       <ProjectEditModal
         project={projectRow()}
@@ -282,10 +309,20 @@ describe('ProjectEditModal', () => {
     expect(html).toContain('id="e-risk"');
     expect(html).toContain('保存修改');
     expect(html).toContain('取消');
-    for (const field of ['planStart', 'planEnd', 'actualEnd', 'risk', 'follow']) {
+    for (const field of ['planStart', 'planEnd', 'risk', 'follow']) {
       expect(html).toContain(`id="e-${field}"`);
     }
-    const labels = ['项目名称', '项目负责人', '岗位', '项目状态', '计划开始日', '计划完成日', '实际完成日', '风险备注', '下次跟进日期'];
+    expect(html).not.toContain('id="e-actualEnd"');
+    expect(html).not.toContain('id="e-actualStart"');
+    expect(html).toContain('data-mfield="actualStart"');
+    expect(html).toContain('data-mfield="actualEnd"');
+    expect(html).toContain(
+      '<div class="mf-k">实际开始日<span class="ro-tag">只读</span></div><div class="ro" title=""><span class="empty-v">—</span></div>',
+    );
+    expect(html).toContain(
+      '<div class="mf-k">实际完成日<span class="ro-tag">只读</span></div><div class="ro" title=""><span class="empty-v">—</span></div>',
+    );
+    const labels = ['项目名称', '项目负责人', '岗位', '项目状态', '计划开始日', '计划完成日', '实际开始日', '实际完成日', '风险备注', '下次跟进日期'];
     let last = -1;
     for (const label of labels) {
       const index = html.indexOf(label, last + 1);
@@ -293,10 +330,13 @@ describe('ProjectEditModal', () => {
       last = index;
     }
     expect(html).toContain('项目名称<span class="req">*</span>');
-    expect(html.match(/class="req"/g)).toHaveLength(1);
+    expect(html).toContain('计划开始日<span class="req">*</span>');
+    expect(html).toContain('计划完成日<span class="req">*</span>');
+    expect(html.match(/class="req"/g)).toHaveLength(3);
+    expect(html).toContain('下次跟进日期<span class="opt">选填</span>');
   });
 
-  it('renders member modal with only 5 editable fields and name in readonly strip', () => {
+  it('renders member modal with only 4 editable fields and read-only actual dates', () => {
     const html = renderToStaticMarkup(
       <ProjectEditModal
         project={projectRow()}
@@ -307,12 +347,18 @@ describe('ProjectEditModal', () => {
       />,
     );
     expect(html).toContain('项目名称 <b>旧项目名</b>');
-    for (const field of ['planStart', 'planEnd', 'actualEnd', 'risk', 'follow']) {
+    for (const field of ['planStart', 'planEnd', 'risk', 'follow']) {
       expect(html).toContain(`data-mfield="${field}"`);
     }
     for (const field of ['name', 'owner', 'role', 'status']) {
       expect(html).not.toContain(`data-mfield="${field}"`);
     }
+    for (const field of ['actualStart', 'actualEnd']) {
+      expect(html).toContain(`data-mfield="${field}"`);
+    }
+    expect(html).toContain('data-mfield="actualStart"');
+    expect(html).toContain('实际开始日<span class="ro-tag">只读</span>');
+    expect(html).toContain('实际完成日<span class="ro-tag">只读</span>');
     expect(html).toBeTruthy();
   });
 
@@ -485,6 +531,81 @@ describe('ProjectEditModal', () => {
     click(byId(h.tree(), 'stop-cancel'));
     h.render();
     expect(collectElements(h.tree()).some((el) => el.props.id === 'dlg-stop')).toBe(false);
+  });
+});
+
+describe('project detail plan date required and 422 detail', () => {
+  it('shows exact required errors for cleared plan dates in modal without calling api', () => {
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    (byId(h.tree(), 'e-planStart').props.onInputChange as (raw: string) => void)('');
+    h.render();
+    (byId(h.tree(), 'e-planEnd').props.onInputChange as (raw: string) => void)('');
+    h.render();
+    click(byId(h.tree(), 'e-save'));
+    h.render();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    const errors = allByClass(h.tree(), 'mf-err').map((el) => el.props.children);
+    expect(errors).toContain('计划开始日不能为空');
+    expect(errors).toContain('计划完成日不能为空');
+  });
+
+  it('shows raw server 422 Chinese validation detail in modal error area', async () => {
+    const detail =
+      '计划完成日不能早于计划开始日（当前：开始 2026-12-20、完成 2026-12-18）';
+    mockedPatchProject.mockRejectedValue(new ApiError(422, { detail }));
+    const showToast = vi.fn();
+    const onClose = vi.fn();
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose,
+      onSaved: vi.fn(),
+      showToast,
+    });
+    (byId(h.tree(), 'e-name').props.onChange as (event: unknown) => void)({
+      target: { value: '改名' },
+    });
+    h.render();
+    click(byId(h.tree(), 'e-save'));
+    await flush();
+    h.render();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      allByClass(h.tree(), 'mf-err').some((el) => el.props.children === detail),
+    ).toBe(true);
+    expect(showToast).toHaveBeenCalledWith(detail);
+  });
+
+  it('keeps actual start/finish read-only in header while plan dates are editable', () => {
+    const h = headerHarness();
+    expect(byId(h.tree(), 'f-actualStart').props.className).toBe('fld-v ro');
+    expect(byId(h.tree(), 'f-actualEnd').props.className).toBe('fld-v ro');
+    click(byId(h.tree(), 'f-actualEnd'));
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-actualEnd')).toBe(false);
+    click(byId(h.tree(), 'f-actualStart'));
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-actualStart')).toBe(false);
+    click(byId(h.tree(), 'f-planStart'));
+    h.render();
+    const dateBox = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planStart');
+    expect((dateBox?.props.onCommit as (value: string) => string | null)('')).toBe(
+      '计划开始日不能为空',
+    );
+    h.render();
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.props.className === 'fld-err' && el.props.children === '计划开始日不能为空',
+      ),
+    ).toBe(true);
+    expect(mockedPatchProject).not.toHaveBeenCalled();
   });
 });
 
@@ -720,6 +841,41 @@ describe('ProjectDetailHeader inline editing', () => {
     h4.render();
     expect(collectElements(h4.tree()).some((el) => el.props.inputId === 'inline-owner')).toBe(false);
     expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('owner inline forwards staff options and saves picked linked staff with explicit account id', async () => {
+    const staffOptions = [
+      {
+        id: 31,
+        name: '员工丁',
+        job_role: '结构工程师',
+        system_role: null,
+        department: '生产部',
+        account_id: 77,
+      },
+    ];
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ owner: '员工丁', owner_role: '产品经理', owner_account_id: 77 })),
+    );
+    const h = headerHarness({ staffOptions });
+    click(byId(h.tree(), 'f-owner'));
+    h.render();
+    const combo = collectElements(h.tree()).find((el) => el.props.inputId === 'inline-owner');
+    expect(combo?.props.staffOptions).toEqual(staffOptions);
+    (
+      combo?.props.onPick as (
+        name: string,
+        role: string | null,
+        isAccount: boolean,
+        accountId?: number | null,
+      ) => void
+    )('员工丁', null, true, 77);
+    await flush();
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { owner: '员工丁', owner_role: '产品经理', owner_account_id: 77 },
+      undefined,
+    );
   });
 
   it('date inline validates pairs, saves valid/clear values with toast, cancels on Esc', async () => {

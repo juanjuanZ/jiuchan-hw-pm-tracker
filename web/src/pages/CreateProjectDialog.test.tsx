@@ -32,7 +32,13 @@ const noop = () => undefined;
 
 describe('buildCreatePayload', () => {
   it('requires trimmed project_no and name', () => {
-    const empty = buildCreatePayload({ ...EMPTY_CREATE_FORM, project_no: '   ', name: '  ' });
+    const empty = buildCreatePayload({
+      ...EMPTY_CREATE_FORM,
+      project_no: '   ',
+      name: '  ',
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
+    });
     expect(empty.body).toBeUndefined();
     expect(empty.errors).toEqual({
       project_no: '项目编号不能为空，请填写项目编号（当前为空）',
@@ -46,6 +52,7 @@ describe('buildCreatePayload', () => {
       project_no: 'P-1',
       name: '项目',
       plan_start_date: '2026/01/02',
+      plan_finish_date: '2026-01-03',
       next_follow_up: '明天',
     });
     expect(result.body).toBeUndefined();
@@ -55,7 +62,7 @@ describe('buildCreatePayload', () => {
     });
   });
 
-  it('rejects plan finish earlier than start and allows equal or empty dates', () => {
+  it('requires both plan dates and rejects plan finish earlier than start', () => {
     const base = { ...EMPTY_CREATE_FORM, project_no: 'P-1', name: '项目' };
     expect(
       buildCreatePayload({
@@ -73,8 +80,16 @@ describe('buildCreatePayload', () => {
         plan_finish_date: '2026-12-20',
       }).errors,
     ).toEqual({});
-    expect(buildCreatePayload({ ...base, plan_finish_date: '2026-12-18' }).errors).toEqual({});
-    expect(buildCreatePayload({ ...base, plan_start_date: '2026-12-20' }).errors).toEqual({});
+    expect(buildCreatePayload({ ...base, plan_finish_date: '2026-12-18' }).errors).toEqual({
+      plan_start_date: '计划开始日不能为空',
+    });
+    expect(buildCreatePayload({ ...base, plan_start_date: '2026-12-20' }).errors).toEqual({
+      plan_finish_date: '计划完成日不能为空',
+    });
+    expect(buildCreatePayload({ ...base }).errors).toEqual({
+      plan_start_date: '计划开始日不能为空',
+      plan_finish_date: '计划完成日不能为空',
+    });
   });
 
   it('builds a normalized payload with null empty optionals', () => {
@@ -85,7 +100,7 @@ describe('buildCreatePayload', () => {
       model: ' M-1 ',
       owner: ' 张三 ',
       plan_start_date: ' 2026-01-02 ',
-      actual_finish_date: '2026-02-03',
+      plan_finish_date: ' 2026-01-20 ',
       risk_note: '  风险说明 ',
     });
     expect(errors).toEqual({});
@@ -98,11 +113,12 @@ describe('buildCreatePayload', () => {
       owner_account_id: null,
       status: '进行中',
       plan_start_date: '2026-01-02',
-      plan_finish_date: null,
-      actual_finish_date: '2026-02-03',
+      plan_finish_date: '2026-01-20',
       next_follow_up: null,
       risk_note: '风险说明',
     });
+    expect(body).not.toHaveProperty('actual_finish_date');
+    expect(body).not.toHaveProperty('actual_start_date');
   });
 
   it('keeps empty owner as empty string, model trimmed, and blank risk as null', () => {
@@ -113,6 +129,8 @@ describe('buildCreatePayload', () => {
       model: '   ',
       owner: '',
       status: '暂停中',
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
       risk_note: '   ',
     });
     expect(body).toMatchObject({
@@ -164,6 +182,8 @@ describe('submitCreateProject', () => {
       fieldErrors: {
         project_no: '项目编号不能为空，请填写项目编号（当前为空）',
         name: '项目名称不能为空，请填写项目名称（当前为空）',
+        plan_start_date: '计划开始日不能为空',
+        plan_finish_date: '计划完成日不能为空',
       },
     });
     expect(mockedCreate).not.toHaveBeenCalled();
@@ -180,6 +200,7 @@ describe('submitCreateProject', () => {
       owner: '',
       plan_start_date: null,
       plan_finish_date: null,
+      actual_start_date: null,
       actual_finish_date: null,
       next_follow_up: null,
       risk_note: null,
@@ -191,6 +212,8 @@ describe('submitCreateProject', () => {
       ...EMPTY_CREATE_FORM,
       project_no: 'P-1',
       name: '项目',
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
     };
     const result = await submitCreateProject(form);
     expect(result).toEqual({ ok: true });
@@ -203,17 +226,23 @@ describe('submitCreateProject', () => {
       owner_role: '产品经理',
       owner_account_id: null,
       status: '进行中',
-      plan_start_date: null,
-      plan_finish_date: null,
-      actual_finish_date: null,
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
       next_follow_up: null,
       risk_note: null,
     });
+    expect(mockedCreate.mock.calls[0][0]).not.toHaveProperty('actual_finish_date');
   });
 
   it('maps duplicate and other API errors', async () => {
     mockedCreate.mockReset();
-    const form = { ...EMPTY_CREATE_FORM, project_no: 'P-1', name: '项目' };
+    const form = {
+      ...EMPTY_CREATE_FORM,
+      project_no: 'P-1',
+      name: '项目',
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
+    };
     mockedCreate.mockRejectedValueOnce(new ApiError(409, { detail: 'duplicate_project' }));
     await expect(submitCreateProject(form)).resolves.toEqual({
       ok: false,
@@ -238,7 +267,10 @@ describe('create 3-step validation', () => {
       project_no: '项目编号不能为空，请填写项目编号（当前为空）',
       name: '项目名称不能为空，请填写项目名称（当前为空）',
     });
-    expect(validateCreateStep(2, EMPTY_CREATE_FORM)).toEqual({});
+    expect(validateCreateStep(2, EMPTY_CREATE_FORM)).toEqual({
+      plan_start_date: '计划开始日不能为空',
+      plan_finish_date: '计划完成日不能为空',
+    });
     expect(validateCreateStep(3, EMPTY_CREATE_FORM)).toEqual({});
 
     const base = { ...EMPTY_CREATE_FORM, project_no: 'P-1', name: '项目' };
@@ -258,7 +290,13 @@ describe('create 3-step validation', () => {
         plan_finish_date: '2026-12-20',
       }),
     ).toEqual({});
-    expect(validateCreateStep(2, { ...base, plan_start_date: '2026/12/20' })).toEqual({
+    expect(
+      validateCreateStep(2, {
+        ...base,
+        plan_start_date: '2026/12/20',
+        plan_finish_date: '2026-12-21',
+      }),
+    ).toEqual({
       plan_start_date: '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026/12/20」）',
     });
     expect(validateCreateForm(EMPTY_CREATE_FORM)).toMatchObject({
@@ -285,7 +323,7 @@ describe('create 3-step validation', () => {
       'c-plan-start',
       'c-plan-finish',
     ]);
-    expect(createFieldIdsForStep(3)).toEqual(['c-actual-finish', 'c-next-follow', 'c-risk']);
+    expect(createFieldIdsForStep(3)).toEqual(['c-next-follow', 'c-risk']);
     expect(CREATE_SUCCESS_TOAST).toBe('已创建，可继续维护节点');
   });
 
@@ -322,6 +360,8 @@ describe('create 3-step validation', () => {
         ...EMPTY_CREATE_FORM,
         project_no: 'P-1',
         name: '项目',
+        plan_start_date: '2026-12-20',
+        plan_finish_date: '2026-12-21',
       }),
     ).resolves.toEqual({
       ok: false,
@@ -368,7 +408,6 @@ describe('CreateProjectDialog markup', () => {
       ['c-status', '状态'],
       ['c-plan-start', '计划开始日'],
       ['c-plan-finish', '计划完成日'],
-      ['c-actual-finish', '实际完成日'],
       ['c-next-follow', '下次跟进'],
       ['c-risk', '风险备注'],
     ];
@@ -379,11 +418,15 @@ describe('CreateProjectDialog markup', () => {
       expect(idx, label).toBeGreaterThan(last);
       last = idx;
     }
-    expect(html.match(/<label class="field-label"/g)?.length).toBe(11);
-    expect(html.match(/class="req" aria-label="必填">\*<\/span>/g)?.length).toBe(2);
-    expect(html.match(/class="opt">选填<\/span>/g)?.length).toBe(9);
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(10);
+    expect(html.match(/class="req" aria-label="必填">\*<\/span>/g)?.length).toBe(4);
+    expect(html.match(/class="opt">选填<\/span>/g)?.length).toBe(6);
     expect(html).toMatch(/for="c-project-no">项目编号<span class="req" aria-label="必填">\*<\/span><\/label>/);
     expect(html).toMatch(/for="c-name">项目名称<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toMatch(/for="c-plan-start">计划开始日<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).toMatch(/for="c-plan-finish">计划完成日<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html).not.toContain('c-actual-finish');
+    expect(html).not.toContain('实际完成日');
     expect(html).toContain('id="c-plan-start"');
     expect(html).toContain('id="c-next-follow"');
     expect(html).toMatch(/id="c-risk"[^>]*rows="2"/);
@@ -445,6 +488,8 @@ describe('CreateProjectDialog markup', () => {
       project_no: 'P-3',
       name: '岗位项目',
       owner_role: '项目经理',
+      plan_start_date: '2026-01-02',
+      plan_finish_date: '2026-01-20',
     });
     expect(errors).toEqual({});
     expect(body?.owner_role).toBe('项目经理');

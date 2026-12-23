@@ -113,6 +113,7 @@ export type ProjectRow = {
   owner_account_id: number | null;
   plan_start_date: string | null;
   plan_finish_date: string | null;
+  actual_start_date: string | null;
   actual_finish_date: string | null;
   risk_note: string | null;
   next_follow_up: string | null;
@@ -166,7 +167,6 @@ export type ProjectPatch = {
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
-  actual_finish_date?: string | null;
   risk_note?: string | null;
   next_follow_up?: string | null;
 };
@@ -181,7 +181,6 @@ export type ProjectCreate = {
   status?: ProjectStatus;
   plan_start_date?: string | null;
   plan_finish_date?: string | null;
-  actual_finish_date?: string | null;
   next_follow_up?: string | null;
   risk_note?: string | null;
 };
@@ -606,4 +605,88 @@ export type WorkbenchFollowResponse = {
   project_id: number;
   followed: boolean;
   pinned: boolean;
+};
+
+export type StaffStatus = 'active' | 'left' | 'disabled';
+
+export type Staff = {
+  id: number;
+  name: string;
+  department: string;
+  job_role: string;
+  system_role: string | null;
+  status: StaffStatus;
+  dingtalk_userid: string | null;
+  account_id: number | null;
+  account_username: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StaffOption = {
+  id: number;
+  name: string;
+  job_role: string;
+  system_role: string | null;
+  department: string;
+  account_id: number | null;
+};
+
+export type StaffOptionsResponse = {
+  items: StaffOption[];
+};
+
+export type StaffFilters = {
+  q?: string;
+  department?: string;
+  job_role?: string;
+  status?: StaffStatus;
+  page?: number;
+  page_size?: number;
+};
+
+export type StaffListResponse = {
+  items: Staff[];
+  total: number;
+  page: number;
+  page_size: number;
+  departments: string[];
+  job_roles: string[];
+};
+
+export type StaffCreate = {
+  name: string;
+  department?: string;
+  job_role?: string;
+  status?: StaffStatus;
+  dingtalk_userid?: string;
+};
+
+export type StaffPatch = {
+  name?: string;
+  department?: string;
+  job_role?: string;
+  status?: StaffStatus;
+};
+
+export type StaffImportInvalid = {
+  row: number;
+  reason: string;
+};
+
+export type StaffImportPreview = {
+  total: number;
+  to_create: number;
+  to_update: number;
+  to_left: number;
+  invalid: StaffImportInvalid[];
+};
+
+export type StaffImportResult = {
+  created: number;
+  updated: number;
+  left: number;
+  unchanged: number;
+  total: number;
+  invalid: StaffImportInvalid[];
 };

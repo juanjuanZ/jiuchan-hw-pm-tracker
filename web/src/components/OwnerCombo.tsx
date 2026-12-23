@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { Account } from '../api/types';
+import type { Account, StaffOption } from '../api/types';
 import {
   DEFAULT_OWNER_ROLE,
   activeOwnerOptions,
   normalizeOwnerSearch,
+  ownerAccountLabel,
   ownerOptionLabel,
+  ownerStaffLabel,
   scrollOwnerOptionIntoView,
+  staffPickRole,
+  uncoveredOwnerAccounts,
 } from './OwnerPicker';
 import { placePop, portalToBody } from './popPosition';
 import './OwnerPicker.css';
@@ -14,6 +18,7 @@ export type OwnerComboSelected = { name: string; role?: string; isAccount?: bool
 
 type ComboOption =
   | { kind: 'account'; account: Account; label: string; key: string }
+  | { kind: 'staff'; staff: StaffOption; label: string; key: string }
   | { kind: 'manual'; name: string; label: string; key: string };
 
 export type OwnerComboProps = {
@@ -21,43 +26,70 @@ export type OwnerComboProps = {
   inputId: string;
   ariaLabel: string;
   accounts: Account[];
+  staffOptions?: StaffOption[];
   selected: OwnerComboSelected;
   defaultRole?: string;
-  onPick: (name: string, role: string | null, isAccount: boolean) => void;
+  onPick: (
+    name: string,
+    role: string | null,
+    isAccount: boolean,
+    accountId?: number | null,
+  ) => void;
   onClear: () => void;
   onCancel?: () => void;
   query?: string | null;
 };
 
-function buildOptions(accounts: Account[], rawQuery: string): { options: ComboOption[]; more: number } {
+function buildOptions(
+  accounts: Account[],
+  rawQuery: string,
+  staffOptions: StaffOption[] = [],
+): { options: ComboOption[]; more: number } {
   const active = activeOwnerOptions(accounts);
+  const uncovered = uncoveredOwnerAccounts(accounts, staffOptions);
   const trimmed = rawQuery.trim();
   const q = normalizeOwnerSearch(rawQuery);
-  const matched = q
-    ? active.filter((account) =>
+  const matchedStaff = q
+    ? staffOptions.filter((staff) =>
+        [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
+          normalizeOwnerSearch(field ?? '').includes(q),
+        ),
+      )
+    : staffOptions;
+  const matchedAccounts = q
+    ? uncovered.filter((account) =>
         [account.display_name, account.username, account.job_role].some((field) =>
           normalizeOwnerSearch(field).includes(q),
         ),
       )
-    : active;
-  const shown = matched.slice(0, 8);
-  const options: ComboOption[] = shown.map((account) => ({
-    kind: 'account',
-    account,
-    label: ownerOptionLabel(account, active),
-    key: `a-${account.id}`,
-  }));
+    : uncovered;
+  const all: ComboOption[] = [
+    ...matchedStaff.map((staff) => ({
+      kind: 'staff' as const,
+      staff,
+      label: ownerStaffLabel(staff, staffOptions, uncovered),
+      key: `s-${staff.id}`,
+    })),
+    ...matchedAccounts.map((account) => ({
+      kind: 'account' as const,
+      account,
+      label: ownerAccountLabel(account, active, staffOptions),
+      key: `a-${account.id}`,
+    })),
+  ];
+  const shown = all.slice(0, 8);
+  const options: ComboOption[] = [...shown];
   if (trimmed) {
     options.push({
       kind: 'manual',
       name: trimmed,
-      label: matched.length > 0
+      label: all.length > 0
         ? `仍按手填『${trimmed}』使用`
         : `使用『${trimmed}』作为负责人（手填，不关联账号）`,
       key: 'manual',
     });
   }
-  return { options, more: Math.max(0, matched.length - shown.length) };
+  return { options, more: Math.max(0, all.length - shown.length) };
 }
 
 export default function OwnerCombo({
@@ -65,6 +97,7 @@ export default function OwnerCombo({
   inputId,
   ariaLabel,
   accounts,
+  staffOptions = [],
   selected,
   defaultRole = DEFAULT_OWNER_ROLE,
   onPick,
@@ -86,7 +119,7 @@ export default function OwnerCombo({
   const inputRef = useRef<HTMLInputElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const listId = `${inputId}-list`;
-  const { options, more } = buildOptions(accounts, filterText);
+  const { options, more } = buildOptions(accounts, filterText, staffOptions);
   const hasClear = !!selected.name || text.trim().length > 0;
 
   useEffect(() => {
@@ -148,7 +181,7 @@ export default function OwnerCombo({
     setText(display);
     setFilterText(next);
     setOpen(true);
-    setActiveIdx(buildOptions(accounts, next).options.length > 0 ? 0 : -1);
+    setActiveIdx(buildOptions(accounts, next, staffOptions).options.length > 0 ? 0 : -1);
   }
 
   function close() {
@@ -159,7 +192,14 @@ export default function OwnerCombo({
   function pick(option: ComboOption) {
     close();
     if (option.kind === 'account') {
-      onPick(option.account.display_name, option.account.job_role, true);
+      onPick(option.account.display_name, option.account.job_role, true, option.account.id);
+    } else if (option.kind === 'staff') {
+      onPick(
+        option.staff.name,
+        staffPickRole(option.staff),
+        option.staff.account_id !== null,
+        option.staff.account_id,
+      );
     } else {
       onPick(option.name, null, false);
     }
@@ -286,7 +326,13 @@ export default function OwnerCombo({
                     role="option"
                     data-idx={index}
                     data-kind={option.kind}
-                    data-name={option.kind === 'account' ? option.account.display_name : option.name}
+                    data-name={
+                      option.kind === 'account'
+                        ? option.account.display_name
+                        : option.kind === 'staff'
+                          ? option.staff.name
+                          : option.name
+                    }
                     aria-selected={isSelected}
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setActiveIdx(index)}
@@ -338,7 +384,13 @@ export default function OwnerCombo({
                     role="option"
                     data-idx={index}
                     data-kind={option.kind}
-                    data-name={option.kind === 'account' ? option.account.display_name : option.name}
+                    data-name={
+                      option.kind === 'account'
+                        ? option.account.display_name
+                        : option.kind === 'staff'
+                          ? option.staff.name
+                          : option.name
+                    }
                     aria-selected={isSelected}
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setActiveIdx(index)}

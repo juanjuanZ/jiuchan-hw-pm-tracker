@@ -21,6 +21,32 @@ class Base(DeclarativeBase):
     pass
 
 
+class Staff(Base):
+    __tablename__ = "staff"
+    __table_args__ = (
+        UniqueConstraint("dingtalk_userid", name="uq_staff_dingtalk_userid"),
+        CheckConstraint(
+            "status IN ('active','left','disabled')", name="ck_staff_status"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    department: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=""
+    )
+    job_role: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    system_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="active", server_default="active"
+    )
+    dingtalk_userid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class Admin(Base):
     __tablename__ = "admin"
 
@@ -46,6 +72,9 @@ class Admin(Base):
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    staff_id: Mapped[int | None] = mapped_column(
+        ForeignKey("staff.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
@@ -68,6 +97,7 @@ class Project(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_finish_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     risk_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_follow_up: Mapped[date | None] = mapped_column(Date, nullable=True)

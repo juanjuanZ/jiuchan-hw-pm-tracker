@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
@@ -10,9 +12,14 @@ from tests.xlsx_factory import build_workbook
 
 
 def _create(client, project_no="ROLE-001", **extra):
-    return client.post(
-        "/api/projects", json={"project_no": project_no, "name": "岗位项目", **extra}
-    )
+    payload = {
+        "project_no": project_no,
+        "name": "岗位项目",
+        "plan_start_date": "2026-12-01",
+        "plan_finish_date": "2026-12-20",
+        **extra,
+    }
+    return client.post("/api/projects", json=payload)
 
 
 def _patch_project(client, project_id, body):
@@ -62,7 +69,12 @@ def test_create_project_owner_role_invalid_and_blank(ready_client):
 
 
 def test_patch_project_owner_role_updates_and_rejects(ready_client, seed_project):
-    project_id = seed_project(project_no="ROLE-P1", model="M-1")
+    project_id = seed_project(
+        project_no="ROLE-P1",
+        model="M-1",
+        plan_start_date=date(2026, 12, 1),
+        plan_finish_date=date(2026, 12, 20),
+    )
     resp = _patch_project(ready_client, project_id, {"owner_role": "品质主管"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["project"]["owner_role"] == "品质主管"
