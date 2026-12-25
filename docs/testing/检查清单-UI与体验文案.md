@@ -2,7 +2,7 @@
 
 适用：`/tracker/` 每版测试环境友好测试。**六类报告（功能正确/口径数字/UI 对齐/文案术语/边界数据/导出）任一缺项不出验收票**。清单版本随裁定升版（见标准 §10）。
 
-清单版本：v1.5（2026-12-21，数据可视化可辨性 UI 核点；随标准 v1.5）
+清单版本：v1.6（2026-12-25，新增 token v2.0 对齐核点节；随标准 v1.6）
 
 ## 一、UI 对齐与几何
 
@@ -58,6 +58,17 @@
 4. prefers-reduced-motion 关闭位移。
 5. focus 环（outline 品牌＋focus-ring）；1440/880 不破版；不用说明小字/tooltip 堆砌。
 6. 逐处取计算样式 px 值比对（th/td padding/高度/圆角），不只目测。
+
+## token v2.0 对齐核点（v1.6 起，每版 UI 验收执行）
+
+适用：全站 UI（基线：现行 token 文件《风格对齐要点（token 级）v2.0》＋ v1.0 字号阶梯/间距密度；现行文件后续原地升版以其为准）。**必须实测 computed styles（getComputedStyle）逐组件读取，不能只看图**；逐 token PASS/FAIL 填报告 §二 差异表（选择器/token/期望/实测/页面），FAIL 标 P3/P2 并挂账：
+
+1. 圆角档位：--r-card 12（kpi/hcard/table-wrap/gt-scroll/fields-grid/stats-strip/auth-panel）、--r-card-sm 10（toast）、--r-pop 14（dialog）、--r-pop-sm 12（dd-menu/cal-pop）、--r-ctl 8（btn/icon-btn/sel/fld/seg/sb-item）、--r-tag 6（badge/nbadge/dd-item/detail-link/gt-exp）、--r-pill 999（chip/lag-pill）；表格行无圆角、cal-d 2px、gt-bar 3px。
+2. 阴影三态＋浮层：--shadow-amb／--shadow-hover／--shadow-active／--shadow-pop（dialog/dd-menu/cal-pop/toast）；focus-ring 3px rgba(42,111,151,.18)；边色 --line／--line-hover／--line-active；只允许低透明中性灰 rgba(31,35,41,·)。
+3. hover/active/位移：卡片 translateY(-2px)（table-wrap/gt-scroll 大容器 -1px）＋shadow-hover＋边变；按钮/菜单项/未选中胶囊 hover -1px；按下回 0＋shadow-active；表格行/热力格/甘特条/图表元素不位移（行只换浅底色）；无旋转/倾斜/缩放/跟随鼠标；过渡 --motion（180ms ease-out，transform+shadow+border+bg）；prefers-reduced-motion 全关。
+4. 全站下拉统一：触发器 32px 高/8px 圆角/13px 字/自定义灰 SVG 箭头/.sel 挂类/is-set 保留；弹层 --r-pop-sm 12px＋--shadow-pop；dd-item 行高一致、hover 轻吸起（-1px＋shadow-hover）、选中态规范色；输入/下拉 hover 不位移。
+5. 颜色语义/字号阶梯/间距密度沿用 v1.0（红=滞后超期删除、橙=临期、绿=完成；字号/间距不改）；并测 --ink3 ≥4.5:1 对比度。
+6. 实测手段：Orca eval 逐组件 getComputedStyle 读 --r-*/--shadow-*/transform/transition，与现行 token 表逐项比对；存量差异按盘点清单逐项关闭后复测。
 
 ## 数据可视化可辨性 UI 核点（v1.5 起）
 
