@@ -452,18 +452,22 @@ export function ProjectRowView({
       <td className="c-progress num">{formatProgress(row.progress_pct)}</td>
       <td className="num c-lag">
         {row.lagging_nodes > 0 ? (
-          <button
-            type="button"
-            className="lag-pill lag-pill-btn"
-            title="只看滞后节点"
-            aria-label={`查看 ${row.project_no} 的滞后节点`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenProject?.(row.id, true);
-            }}
-          >
-            {row.lagging_nodes}
-          </button>
+          interactive ? (
+            <button
+              type="button"
+              className="lag-pill lag-pill-btn"
+              title="只看滞后节点"
+              aria-label={`查看 ${row.project_no} 的滞后节点`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenProject?.(row.id, true);
+              }}
+            >
+              {row.lagging_nodes}
+            </button>
+          ) : (
+            <span className="lag-pill">{row.lagging_nodes}</span>
+          )
         ) : (
           <span className="lag-zero">{displayValue(row.lagging_nodes)}</span>
         )}

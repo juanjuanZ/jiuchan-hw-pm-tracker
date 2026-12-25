@@ -58,7 +58,8 @@ button.gt-lag{border:0;background:transparent;padding:0;font-family:inherit;curs
 button.gt-lag:hover{text-decoration:underline}
 button.gt-lag:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-radius:4px}
 .gt-grow .gt-l{background:#fafbfc}
-.gt-glabel{width:var(--lw,480px);height:auto;min-height:28px;padding:3px 8px 3px 20px;font-size:12px;font-weight:600;color:var(--ink2);white-space:normal;overflow-wrap:anywhere;line-height:1.25;display:flex;align-items:center;gap:4px;text-align:left}
+.gt-glabel{width:var(--lw,480px);height:auto;min-height:28px;padding:3px 8px 3px 20px;font-size:12px;font-weight:600;color:var(--ink2);white-space:normal;overflow-wrap:anywhere;line-height:1.25;display:flex;align-items:center;gap:4px;text-align:left;cursor:pointer;transition:background .12s,color .12s}
+.gt-glabel:hover{background:#f8fafb;color:var(--ink)}
 .gt-gchev-btn{flex:none;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s}
 .gt-gchev-btn:hover{background:var(--gray-soft,#f2f3f5)}
 .gt-gchev-btn:focus-visible{outline:2px solid var(--brand,#2a6f97);outline-offset:1px;box-shadow:var(--focus-ring,0 0 0 3px rgba(42,111,151,.18))}

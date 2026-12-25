@@ -103,6 +103,10 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(detailCss).toContain('.only-mine-toggle.is-disabled');
     expect(detailCss).toContain('.seg-range');
     expect(detailCss).toContain('button.auto-lag-btn');
+    expect(detailCss).toMatch(
+      /\.nrow\.is-focused \{\s*background: var\(--brand-soft\);\s*box-shadow: inset 0 0 0 2px var\(--brand-line\);\s*\}/,
+    );
+    expect(detailCss).toContain('.node-row.is-focused td {');
   });
 
   it('has no token baseline comments in application source', () => {

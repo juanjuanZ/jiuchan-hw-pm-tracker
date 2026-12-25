@@ -379,6 +379,35 @@ describe('ProjectNodeTable layout and permissions', () => {
     expect(html).toContain('100%');
     expect(html).toContain('class="empty-v">—</span>');
   });
+
+  it('marks only the focused interactive row with nrow is-focused', () => {
+    const h = tableHarness({
+      groups: makeGroups([node({ node_no: 4 }), node({ node_no: 5, name: '节点5' })]),
+      focusedNodeNo: 4,
+    });
+    const rows = allByClass(h.tree(), 'nrow').filter((el) =>
+      String(el.props['data-node']).startsWith('p7-n'),
+    );
+    expect(rows.map((el) => el.props['data-node'])).toEqual(['p7-n4', 'p7-n5']);
+    expect(rows[0].props.className).toBe('nrow is-focused');
+    expect(rows[1].props.className).toBe('nrow');
+
+    const html = renderToStaticMarkup(
+      <ProjectNodeTable
+        groups={makeGroups([node({ node_no: 4 }), node({ node_no: 5, name: '节点5' })])}
+        phaseProgress={phaseProgress}
+        stopped={false}
+        today="2026-12-22"
+        projectId={7}
+        accounts={accounts}
+        user={admin}
+        member={false}
+        focusedNodeNo={4}
+      />,
+    );
+    expect(html).toContain('class="nrow is-focused"');
+    expect((html.match(/is-focused/g) ?? []).length).toBe(1);
+  });
 });
 
 describe('ProjectNodeTable inline editing', () => {

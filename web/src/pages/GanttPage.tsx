@@ -777,7 +777,7 @@ export function GanttRows({
       rows.push(
         <div key={`g-${p.id}-${stage.key}`} className="gt-row gt-grow">
           <div className="gt-l">
-            <div className="gt-glabel">
+            <div className="gt-glabel" onClick={() => onToggleGroup?.(groupKey)}>
               <button
                 type="button"
                 className="gt-gchev-btn"

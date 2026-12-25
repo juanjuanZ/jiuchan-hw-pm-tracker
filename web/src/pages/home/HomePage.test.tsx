@@ -452,6 +452,24 @@ describe('HomeListView', () => {
     expect(emptyProps.onClear).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards lagOnly when the home list lag count is clicked', () => {
+    const onOpenProject = vi.fn();
+    const props = listProps({
+      summary: makeSummary([makeRow({ lagging_nodes: 2, is_lagging: true })]),
+      onOpenProject,
+    });
+    const tree = collect(HomeListView(props));
+    const lagBtn = tree.find(
+      (el) =>
+        el.type === 'button' &&
+        el.props?.['aria-label'] === '查看 P-031 的滞后节点',
+    )!;
+    const stop = vi.fn();
+    lagBtn.props!.onClick({ stopPropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenCalledWith(31, true);
+  });
+
   it('shows list error with retry', () => {
     const onRetry = vi.fn();
     const props = listProps({ error: '加载失败，请重试', onRetry });

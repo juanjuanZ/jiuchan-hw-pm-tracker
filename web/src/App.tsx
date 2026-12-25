@@ -1090,8 +1090,8 @@ export function ShellView({
           )}
           {view.name === 'home' && (
             <HomePage
-              onOpenProject={(projectId: number, nodeNo?: number) =>
-                onOpenProject(projectId, 'home', nodeNo)
+              onOpenProject={(projectId: number, nodeNo?: number, lagOnly?: boolean) =>
+                onOpenProject(projectId, 'home', nodeNo, lagOnly)
               }
               onViewAll={() => onNavigate('list')}
               refreshKey={dataRefresh}

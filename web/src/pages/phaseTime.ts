@@ -83,11 +83,12 @@ export function phaseState(
   }
   const started = phaseNodes.some(
     (node) =>
-      node.status === '进行中' ||
-      node.status === '已完成' ||
-      nonEmpty(node.actual_start_date) !== null ||
-      nonEmpty(node.actual_date) !== null ||
-      (node.node_progress ?? 0) > 0,
+      node.status !== '不适用' &&
+      (node.status === '进行中' ||
+        node.status === '已完成' ||
+        nonEmpty(node.actual_start_date) !== null ||
+        nonEmpty(node.actual_date) !== null ||
+        (node.node_progress ?? 0) > 0),
   );
   return started ? 'running' : 'idle';
 }

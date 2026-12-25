@@ -170,6 +170,37 @@ describe('phaseCounts and phaseState', () => {
     ).toBe('idle');
   });
 
+  it('ignores 不适用 leftover dates and progress when deciding started', () => {
+    expect(
+      phaseState(
+        [
+          pnode({
+            status: '不适用',
+            actual_date: '2026-12-01',
+            node_progress: 50,
+          }),
+        ],
+        '立项',
+        today,
+      ),
+    ).toBe('idle');
+    expect(
+      phaseState(
+        [
+          pnode({ status: '未开始' }),
+          pnode({
+            status: '不适用',
+            actual_start_date: '2026-12-01',
+            actual_date: '2026-12-02',
+            node_progress: 100,
+          }),
+        ],
+        '立项',
+        today,
+      ),
+    ).toBe('idle');
+  });
+
   it('lagging boundary uses today strictly (plan_date === today is not lagging)', () => {
     expect(
       phaseState([pnode({ status: '进行中', plan_date: '2026-12-25' })], '立项', today),

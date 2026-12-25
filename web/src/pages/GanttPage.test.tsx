@@ -2739,6 +2739,47 @@ describe('阶段计划条、四色状态与点击联动（v0.19.0）', () => {
     expect(onSelectProject).not.toHaveBeenCalled();
   });
 
+  it('clicks the blank stage title row to toggle the group while name jumps and arrow toggles', () => {
+    const onOpenProject = vi.fn();
+    const onToggleGroup = vi.fn();
+    const tree = GanttRows({
+      projects: fixture(),
+      open: { 1: true },
+      hideDone: false,
+      today,
+      V,
+      onSelectProject: () => undefined,
+      onSelectNode: () => undefined,
+      onToggleProject: () => undefined,
+      onToggleGroup,
+      onOpenProject,
+    });
+    const els = collectGantt(tree);
+    const labels = els.filter((el) => el.props?.className === 'gt-glabel');
+    expect(labels).toHaveLength(3);
+    labels[1].props?.onClick();
+    expect(onToggleGroup).toHaveBeenLastCalledWith('1:evt');
+    expect(onOpenProject).not.toHaveBeenCalled();
+
+    const evtName = els.find(
+      (el) =>
+        el.props?.className === 'gt-gname-btn' &&
+        el.props?.['aria-label'] === '查看 EVT 阶段节点',
+    )!;
+    const stopName = vi.fn();
+    evtName.props?.onClick({ stopPropagation: stopName });
+    expect(stopName).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenLastCalledWith(1, 4);
+    expect(onToggleGroup).toHaveBeenCalledTimes(1);
+
+    const arrow = els.find((el) => el.props?.className === 'gt-gchev-btn')!;
+    const stopArrow = vi.fn();
+    arrow.props?.onClick({ stopPropagation: stopArrow });
+    expect(stopArrow).toHaveBeenCalledTimes(1);
+    expect(onToggleGroup).toHaveBeenLastCalledWith('1:lx');
+    expect(onToggleGroup).toHaveBeenCalledTimes(2);
+  });
+
   it('clicking gantt lag count opens detail with lagOnly and first lagging node', () => {
     const onOpenProject = vi.fn();
     const onSelectProject = vi.fn();

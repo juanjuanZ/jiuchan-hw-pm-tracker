@@ -321,7 +321,7 @@ export type HomeListViewProps = {
   onFiltersChange: (next: ProjectFilters) => void;
   onClear: () => void;
   onRetry: () => void;
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, lagOnly?: boolean) => void;
 };
 
 export function HomeListView({
@@ -373,7 +373,7 @@ export function HomeListView({
             id="report-table"
             rows={summary.items}
             ariaLabel="首页项目清单"
-            onOpenProject={(projectId) => onOpenProject(projectId)}
+            onOpenProject={onOpenProject}
           />
         )
       ) : null}
@@ -386,7 +386,7 @@ export default function HomePage({
   onViewAll,
   refreshKey = 0,
 }: {
-  onOpenProject: (projectId: number, nodeNo?: number) => void;
+  onOpenProject: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
   onViewAll: () => void;
   refreshKey?: number;
 }) {
@@ -666,7 +666,9 @@ export default function HomePage({
           onFiltersChange={updateFilters}
           onClear={() => updateFilters({})}
           onRetry={() => setSumReloadKey((key) => key + 1)}
-          onOpenProject={onOpenProject}
+          onOpenProject={(projectId, lagOnly) =>
+            onOpenProject(projectId, undefined, lagOnly)
+          }
         />
       </div>
     </section>

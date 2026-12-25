@@ -72,7 +72,7 @@ const pageCapture = vi.hoisted(() => ({
   } | null,
   home: null as {
     refreshKey?: number;
-    onOpenProject?: (projectId: number, nodeNo?: number) => void;
+    onOpenProject?: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
     onViewAll?: () => void;
   } | null,
 }));
@@ -93,7 +93,7 @@ vi.mock('./pages/ProjectListPage', () => ({
 vi.mock('./pages/home/HomePage', () => ({
   default: (props: {
     refreshKey?: number;
-    onOpenProject?: (projectId: number, nodeNo?: number) => void;
+    onOpenProject?: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
     onViewAll?: () => void;
   }) => {
     pageCapture.home = props;
@@ -337,14 +337,16 @@ describe('App shell views', () => {
       />,
     );
     const home = pageCapture.home as {
-      onOpenProject?: (projectId: number, nodeNo?: number) => void;
+      onOpenProject?: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
       onViewAll?: () => void;
     } | null;
     home?.onOpenProject?.(7);
     home?.onOpenProject?.(7, 4);
+    home?.onOpenProject?.(7, 4, true);
     home?.onViewAll?.();
-    expect(onOpenProject).toHaveBeenNthCalledWith(1, 7, 'home', undefined);
-    expect(onOpenProject).toHaveBeenNthCalledWith(2, 7, 'home', 4);
+    expect(onOpenProject).toHaveBeenNthCalledWith(1, 7, 'home', undefined, undefined);
+    expect(onOpenProject).toHaveBeenNthCalledWith(2, 7, 'home', 4, undefined);
+    expect(onOpenProject).toHaveBeenNthCalledWith(3, 7, 'home', 4, true);
     expect(onNavigate).toHaveBeenCalledWith('list');
   });
 
