@@ -431,7 +431,9 @@ describe('HomeListView', () => {
     )!;
     chip.props!.onClick();
     expect(props.onFiltersChange).toHaveBeenCalledWith({ ...filters, filter: 'lagging' });
-    const row = tree.find((el) => el.type === 'tr' && el.props?.className === 'row')!;
+    const row = tree.find(
+      (el) => el.type === 'tr' && String(el.props?.className ?? '').startsWith('row '),
+    )!;
     row.props!.onClick();
     expect(props.onOpenProject).toHaveBeenCalledWith(31);
 

@@ -373,7 +373,7 @@ export function HomeListView({
             id="report-table"
             rows={summary.items}
             ariaLabel="首页项目清单"
-            onOpenProject={onOpenProject}
+            onOpenProject={(projectId) => onOpenProject(projectId)}
           />
         )
       ) : null}

@@ -490,6 +490,7 @@ export function ganttUiReducer(state: GanttUiState, action: GanttUiAction): Gant
       return {
         ...state,
         selection: { kind: 'project', id: action.id },
+        open: { ...state.open, [action.id]: true },
         anchor: action.anchor ?? state.anchor,
       };
     case 'selectNode':

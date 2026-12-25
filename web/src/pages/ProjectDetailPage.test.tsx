@@ -1,7 +1,7 @@
 import { isValidElement } from 'react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getOperationLogs, getProject, patchNode, patchProject } from '../api/client';
 import type {
   AuthUser,
@@ -46,6 +46,7 @@ import ProjectDetailPage, {
   draftDiffers,
   draftFromProject,
   editableProjectFields,
+  filterLaggingGroups,
   filterOnlyMineGroups,
   MEMBER_PROJECT_FIELDS,
   filterNodeGroups,
@@ -77,7 +78,7 @@ import type { ClosedPhasesState, NodeEditForm, PhaseFilterState } from './Projec
 import type { ProjectRow } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 import Select, { type SelectOption } from '../components/Select';
-import { collectElements, createHookHarness } from '../test-utils/hookHarness';
+import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 import { nodeDatePairError, nodeProgressCheck } from './ProjectNodeTable';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -1472,6 +1473,91 @@ describe('AutoStrip', () => {
     for (const button of buttons) button.props.onClick();
     expect(onTogglePhase.mock.calls).toEqual([['立项'], ['EVT'], ['DVT']]);
   });
+
+  it('shows auto phase start/end dates from shared phase time and — when missing', () => {
+    const nodes = [
+      { ...realNode(1), plan_start_date: '2026-12-02', plan_date: '2026-12-10' },
+      { ...realNode(2), plan_start_date: '2026-12-01', plan_date: '2026-12-20' },
+      { ...realNode(4), plan_start_date: null, plan_date: '2026-12-15' },
+    ];
+    const html = renderToStaticMarkup(
+      <AutoStrip
+        project={projectRow()}
+        nodes={nodes}
+        phaseFilter={null}
+        onTogglePhase={noop}
+      />,
+    );
+    expect(html).toContain('<span class="seg-range">2026-12-01 至 2026-12-20</span>');
+    expect(html).toContain('<span class="seg-range">— 至 2026-12-15</span>');
+    expect(html).toContain('<span class="seg-range">—</span>');
+  });
+
+  it('makes lag count clickable only when > 0', () => {
+    const onOpenLagging = vi.fn();
+    const tree = AutoStrip({
+      project: projectRow({ lagging_nodes: 2 }),
+      nodes: [],
+      phaseFilter: null,
+      onTogglePhase: noop,
+      onOpenLagging,
+    });
+    const btn = collectElements(tree).find(
+      (el) => el.props?.className === 'auto-v is-lag auto-lag-btn',
+    );
+    expect(btn).toBeTruthy();
+    expect(btn!.props?.['aria-label']).toBe('查看 P-0001 的滞后节点');
+    expect(btn!.props?.title).toBe('只看滞后节点');
+    (btn!.props?.onClick as () => void)();
+    expect(onOpenLagging).toHaveBeenCalledTimes(1);
+
+    const zero = renderToStaticMarkup(
+      <AutoStrip
+        project={projectRow({ lagging_nodes: 0 })}
+        nodes={[]}
+        phaseFilter={null}
+        onTogglePhase={noop}
+        onOpenLagging={onOpenLagging}
+      />,
+    );
+    expect(zero).toContain('<span class="auto-v">0</span>');
+    expect(zero).not.toContain('auto-lag-btn');
+    expect(zero).not.toContain('查看 P-0001 的滞后节点');
+  });
+});
+
+describe('filterLaggingGroups', () => {
+  it('keeps only 未开始/进行中 with plan_date < today and drops empty groups', () => {
+    const groups = groupNodesByPhase([
+      { ...realNode(1), status: '未开始', plan_date: '2026-12-24' },
+      { ...realNode(2), status: '进行中', plan_date: '2026-12-25' },
+      { ...realNode(3), status: '已完成', plan_date: '2026-12-01' },
+      { ...realNode(4), status: '进行中', plan_date: '2026-12-20' },
+    ]);
+    const filtered = filterLaggingGroups(groups, '2026-12-25');
+    expect(filtered.map((group) => [group.phase, group.nodes.map((n) => n.node_no)])).toEqual([
+      ['立项', [1]],
+      ['EVT', [4]],
+    ]);
+  });
+
+  it('intersects with phase filter and only-mine filter', () => {
+    const groups = filterLaggingGroups(
+      groupNodesByPhase([
+        { ...realNode(1), owner_account_id: 2, status: '未开始', plan_date: '2026-12-20' },
+        { ...realNode(4), owner_account_id: 3, status: '进行中', plan_date: '2026-12-21' },
+        { ...realNode(21), owner_account_id: 2, status: '未开始', plan_date: '2026-12-22' },
+      ]),
+      '2026-12-25',
+    );
+    expect(
+      filterOnlyMineGroups(groups, 2).flatMap((g) => g.nodes.map((n) => n.node_no)),
+    ).toEqual([1, 21]);
+    expect(
+      filterNodeGroups(groups, 'EVT').flatMap((g) => g.nodes.map((n) => n.node_no)),
+    ).toEqual([4]);
+    expect(filterOnlyMineGroups(filterNodeGroups(groups, 'EVT'), 2)).toEqual([]);
+  });
 });
 
 describe('auto-strip phase filter', () => {
@@ -2772,5 +2858,234 @@ describe('focus node resolution', () => {
     );
     expect(page).not.toContain('该节点已不存在');
     expect(page).not.toContain('is-focused');
+  });
+});
+
+describe('ProjectDetailPage lag-only wiring (v0.19.0)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function flush() {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  }
+
+  async function settle(h: { render: () => unknown; runEffects: () => void }) {
+    for (let i = 0; i < 3; i += 1) {
+      h.render();
+      h.runEffects();
+      await flush();
+    }
+    h.render();
+  }
+
+  async function mountDetailPage(props: Partial<Parameters<typeof ProjectDetailPage>[0]> = {}) {
+    const h = createHookHarness(ProjectDetailPage, {
+      projectId: 1,
+      onBack: noop,
+      ...props,
+    });
+    for (let i = 0; i < 5; i += 1) {
+      h.runEffects();
+      await flush();
+      h.render();
+    }
+    return h;
+  }
+
+  function lagNodes(): ProjectNode[] {
+    return [
+      { ...realNode(1), status: '未开始', plan_date: '2026-12-20', owner_account_id: 2 },
+      { ...realNode(2), status: '未开始', plan_date: '2026-12-24', owner_account_id: 3 },
+      { ...realNode(3), status: '已完成', plan_date: '2026-12-01', owner_account_id: 2 },
+      { ...realNode(4), status: '进行中', plan_date: '2026-12-21', owner_account_id: 3 },
+      { ...realNode(5), status: '未开始', plan_date: '2026-12-30', owner_account_id: 2 },
+    ];
+  }
+
+  function lagDetail(
+    nodes = lagNodes(),
+    projectOverrides: Partial<ProjectRow> = {},
+  ): ProjectDetail {
+    return {
+      project: projectRow({ lagging_nodes: 3, ...projectOverrides }),
+      nodes,
+      status_logs: [],
+    };
+  }
+
+  function stubDetailDom() {
+    const scrollIntoView = vi.fn();
+    const querySelector = vi.fn(() => ({ scrollIntoView }));
+    vi.stubGlobal('document', {
+      querySelector,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    return { scrollIntoView, querySelector };
+  }
+
+  function toggles(tree: TestElement) {
+    const labels = collectElements(tree).filter((el) => el.type === 'label');
+    const onlyMineLabel = labels.find((el) => el.props.className === 'only-mine-toggle')!;
+    const onlyLagLabel = labels.find((el) =>
+      String(el.props.className ?? '').includes('only-lag-toggle'),
+    )!;
+    const input = (label: TestElement) =>
+      collectElements(label).find((el) => el.type === 'input')!;
+    return {
+      onlyMineLabel,
+      onlyMine: input(onlyMineLabel),
+      onlyLagLabel,
+      onlyLag: input(onlyLagLabel),
+    };
+  }
+
+  function check(input: TestElement, checked: boolean) {
+    (input.props.onChange as (event: unknown) => void)({ target: { checked } });
+  }
+
+  function nodeTables(tree: TestElement): TestElement[] {
+    return collectElements(tree).filter((el) => el.type === NodeTable);
+  }
+
+  function groupNodeNos(table: TestElement | undefined): number[] {
+    const groups = (table?.props.groups ?? []) as { nodes: ProjectNode[] }[];
+    return groups.flatMap((group) => group.nodes.map((node) => node.node_no));
+  }
+
+  function autoStrip(tree: TestElement): TestElement {
+    return collectElements(tree).find((el) => el.type === AutoStrip)!;
+  }
+
+  it('applies lagOnly on mount: checks 只看滞后, keeps lagging nodes and centers/highlights the first lagging node for 2s', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    const { scrollIntoView, querySelector } = stubDetailDom();
+    mockedGetProject.mockResolvedValue(lagDetail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ lagOnly: true });
+    const tree = h.tree();
+    expect(toggles(tree).onlyLag.props.checked).toBe(true);
+    expect(toggles(tree).onlyLag.props.disabled).toBe(false);
+    expect(groupNodeNos(nodeTables(tree)[0])).toEqual([1, 2, 4]);
+    expect(nodeTables(tree)[0].props.focusedNodeNo).toBe(1);
+    expect(querySelector).toHaveBeenCalledWith('[data-node-no="1"]');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+
+    vi.advanceTimersByTime(FOCUS_HIGHLIGHT_MS);
+    await settle(h);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBeNull();
+  });
+
+  it('toggles 只看滞后 on/off, intersects with phase filter and only-mine, and shows the empty state', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    stubDetailDom();
+    mockedGetProject.mockResolvedValue(lagDetail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ user: { ...memberUser, id: 2 } });
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 2, 3, 4, 5]);
+
+    check(toggles(h.tree()).onlyLag, true);
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 2, 4]);
+
+    check(toggles(h.tree()).onlyMine, true);
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1]);
+
+    (autoStrip(h.tree()).props.onTogglePhase as (phase: string) => void)('EVT');
+    await settle(h);
+    expect(nodeTables(h.tree())).toHaveLength(0);
+    expect(
+      collectElements(h.tree()).some((el) => el.props.children === '暂无节点'),
+    ).toBe(true);
+
+    check(toggles(h.tree()).onlyLag, false);
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([5]);
+
+    check(toggles(h.tree()).onlyMine, false);
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([4, 5]);
+
+    (autoStrip(h.tree()).props.onTogglePhase as (phase: string) => void)('EVT');
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('clicking the detail lag count enables only-lag, clears conflicting filters and focuses the first lagging node', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    const { scrollIntoView, querySelector } = stubDetailDom();
+    mockedGetProject.mockResolvedValue(lagDetail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ user: { ...memberUser, id: 3 }, focusNodeNo: 4 });
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBe(4);
+
+    check(toggles(h.tree()).onlyMine, true);
+    await settle(h);
+    (autoStrip(h.tree()).props.onTogglePhase as (phase: string) => void)('EVT');
+    await settle(h);
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([4]);
+
+    (autoStrip(h.tree()).props.onOpenLagging as () => void)();
+    await settle(h);
+    expect(toggles(h.tree()).onlyLag.props.checked).toBe(true);
+    expect(toggles(h.tree()).onlyMine.props.checked).toBe(false);
+    expect(autoStrip(h.tree()).props.phaseFilter).toBeNull();
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 2, 4]);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBe(1);
+    expect(querySelector).toHaveBeenCalledWith('[data-node-no="1"]');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+  });
+
+  it('disables 只看滞后 when there are no lagging nodes and keeps every node visible', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    stubDetailDom();
+    const nodes: ProjectNode[] = [
+      { ...realNode(1), status: '未开始', plan_date: '2026-12-30' },
+      { ...realNode(4), status: '已完成', plan_date: '2026-12-01' },
+    ];
+    mockedGetProject.mockResolvedValue(lagDetail(nodes, { lagging_nodes: 0 }));
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ lagOnly: true });
+    const t = toggles(h.tree());
+    expect(t.onlyLag.props.checked).toBe(false);
+    expect(t.onlyLag.props.disabled).toBe(true);
+    expect(String(t.onlyLagLabel.props.className)).toContain('is-disabled');
+    expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 4]);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBeNull();
   });
 });

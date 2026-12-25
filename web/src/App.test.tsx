@@ -68,6 +68,7 @@ const pageCapture = vi.hoisted(() => ({
     onOpenCreateImport?: () => void;
     canManage?: boolean;
     onChanged?: () => void;
+    onOpenProject?: (projectId: number, lagOnly?: boolean) => void;
   } | null,
   home: null as {
     refreshKey?: number;
@@ -230,7 +231,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.18.0');
+    expect(APP_VERSION).toBe('0.19.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -373,6 +374,38 @@ describe('App shell views', () => {
       projectId: 7,
       focusNodeNo: 4,
     });
+  });
+
+  it('detailView carries lagOnly only when requested and list forwards the lagOnly marker', () => {
+    expect(detailView(7, 'gantt', 4, true)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      from: 'gantt',
+      focusNodeNo: 4,
+      lagOnly: true,
+    });
+    expect(detailView(7, undefined, undefined, true)).toEqual({
+      name: 'detail',
+      projectId: 7,
+      lagOnly: true,
+    });
+    expect(detailView(7, undefined, undefined, false)).toEqual({
+      name: 'detail',
+      projectId: 7,
+    });
+
+    const onOpenProject = vi.fn();
+    pageCapture.list = null;
+    renderToStaticMarkup(
+      <ShellView {...shellProps({ view: { name: 'list' }, onOpenProject })} />,
+    );
+    const listProps = pageCapture.list as {
+      onOpenProject?: (projectId: number, lagOnly?: boolean) => void;
+    } | null;
+    listProps?.onOpenProject?.(5);
+    expect(onOpenProject).toHaveBeenLastCalledWith(5, undefined, undefined, undefined);
+    listProps?.onOpenProject?.(5, true);
+    expect(onOpenProject).toHaveBeenLastCalledWith(5, undefined, undefined, true);
   });
 
   it('normalizes the legacy /report pathname to the home path', () => {

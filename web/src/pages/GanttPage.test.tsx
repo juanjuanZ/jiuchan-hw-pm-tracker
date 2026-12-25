@@ -816,8 +816,10 @@ describe('静态渲染', () => {
     expect(html).toContain('id="gs-rate">25%</b>');
     expect(html).toContain('id="gs-late">50%</b>');
     expect(html).toContain('gt-stat is-red');
-    expect(html).toContain('<span class="gt-lag">2</span>');
-    expect(html).not.toMatch(/<span class="gt-lag"><i/);
+    expect(html).toContain(
+      '<button type="button" class="gt-lag" aria-label="查看 项目B 滞后节点">2</button>',
+    );
+    expect(html).not.toMatch(/class="gt-lag"[^>]*><i/);
     expect(html).not.toContain('gt-late-dot');
     expect(html).not.toContain('gt-lamp');
     expect(html).not.toContain('gt-sw-overdue');
@@ -2339,10 +2341,11 @@ describe('甘特分组标题收起/展开（G13）', () => {
       ['DVT', '#21–28'],
     ]) {
       expect(rows).toContain(
-        `<button type="button" class="gt-glabel" aria-expanded="true" aria-label="收起 ${name} 分组">`,
+        `<button type="button" class="gt-gchev-btn" aria-expanded="true" aria-label="收起 ${name} 分组">`,
       );
+      expect(rows).toContain('<i class="gt-gchev" aria-hidden="true">▾</i>');
       expect(rows).toContain(
-        `<i class="gt-gchev" aria-hidden="true">▾</i><span class="gt-gname">${name}</span><span class="gt-gspan">${span}</span>`,
+        `<button type="button" class="gt-gname-btn" aria-label="查看 ${name} 阶段节点"><span class="gt-gname">${name}</span><span class="gt-gspan">${span}</span></button>`,
       );
     }
     expect(count(rows, 'class="gt-row gt-grow"')).toBe(3);
@@ -2356,9 +2359,10 @@ describe('甘特分组标题收起/展开（G13）', () => {
     expect(count(rows, 'class="gt-row gt-grow"')).toBe(3);
     expect(count(rows, 'class="gt-row gt-nrow"')).toBe(11);
     expect(rows).toContain(
-      '<button type="button" class="gt-glabel" aria-expanded="false" aria-label="展开 EVT 分组">',
+      '<button type="button" class="gt-gchev-btn" aria-expanded="false" aria-label="展开 EVT 分组">',
     );
-    expect(rows).toContain('<i class="gt-gchev" aria-hidden="true">▸</i><span class="gt-gname">EVT</span>');
+    expect(rows).toContain('<i class="gt-gchev" aria-hidden="true">▸</i>');
+    expect(rows).toContain('<span class="gt-gname">EVT</span>');
     for (let seq = 4; seq <= 20; seq++) {
       expect(rows).not.toContain(`data-seq="${seq}"`);
     }
@@ -2465,7 +2469,7 @@ describe('甘特分组标题收起/展开（G13）', () => {
     );
     expect(html).toContain('is-lhide');
     expect(html).toContain(
-      '<button type="button" class="gt-glabel" aria-expanded="false" aria-label="展开 EVT 分组">',
+      '<button type="button" class="gt-gchev-btn" aria-expanded="false" aria-label="展开 EVT 分组">',
     );
     expect(html).toContain('aria-expanded="true" aria-label="收起 立项 分组"');
     expect(count(html, 'class="gt-row gt-nrow"')).toBe(11);
@@ -2525,6 +2529,270 @@ function findButton(els: GanttEl[], label: string): GanttEl {
   expect(found, `button ${label}`).toBeTruthy();
   return found!;
 }
+
+describe('阶段计划条、四色状态与点击联动（v0.19.0）', () => {
+  const today = '2026-12-18';
+  const V = gtView('month', '2026-12-01');
+
+  const fixture = () => [
+    makeProject({
+      id: 1,
+      code: 'P-001',
+      name: '阶段项目',
+      lag: 1,
+      nodes: [
+        makeNode({
+          seq: 1,
+          phase: '立项',
+          status: '已完成',
+          pstart: '2026-12-02',
+          plan: '2026-12-05',
+          actual: '2026-12-04',
+        }),
+        makeNode({
+          seq: 2,
+          phase: '立项',
+          status: '已完成',
+          pstart: '2026-12-01',
+          plan: '2026-12-06',
+          actual: '2026-12-05',
+        }),
+        makeNode({
+          seq: 3,
+          phase: '立项',
+          status: '不适用',
+          pstart: '2026-12-01',
+          plan: '2026-12-09',
+        }),
+        makeNode({
+          seq: 4,
+          phase: 'EVT',
+          status: '进行中',
+          pstart: '2026-12-10',
+          plan: '2026-12-20',
+        }),
+        makeNode({ seq: 5, phase: 'EVT', status: '未开始', plan: '2026-12-21' }),
+        makeNode({
+          seq: 21,
+          phase: 'DVT',
+          status: '未开始',
+          pstart: '2026-12-01',
+          plan: '2026-12-10',
+        }),
+      ],
+    }),
+    makeProject({
+      id: 2,
+      code: 'P-002',
+      name: '缺日期项目',
+      status: '进行中',
+      nodes: [
+        makeNode({ seq: 1, phase: '立项', status: '未开始', pstart: '2026-12-01', plan: '' }),
+        makeNode({ seq: 4, phase: 'EVT', status: '进行中', pstart: '', plan: '' }),
+      ],
+    }),
+  ];
+
+  const renderRows = (overrides: Partial<Parameters<typeof GanttRows>[0]> = {}) =>
+    renderToStaticMarkup(
+      <GanttRows
+        projects={fixture()}
+        open={{ 1: true, 2: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+        onToggleGroup={() => undefined}
+        {...overrides}
+      />,
+    );
+
+  it('draws phase bars from shared earliest start / latest finish with red/green/blue/gray states', () => {
+    const html = renderRows();
+    const doneRect = gtRange('2026-12-01', '2026-12-09', V)!;
+    expect(html).toContain(
+      `style="left:${doneRect.left}px;width:${doneRect.width}px" title="立项 · 2026-12-01 至 2026-12-09 · 已完成 2／2"`,
+    );
+    expect(html).toContain('class="gt-bar gt-jump gt-sbar is-done"');
+    expect(html).toContain(
+      'title="EVT · 2026-12-10 至 2026-12-21 · 已完成 0／2"',
+    );
+    expect(html).toContain('class="gt-bar gt-jump gt-sbar is-run"');
+    expect(html).toContain(
+      'title="DVT · 2026-12-01 至 2026-12-10 · 已完成 0／1"',
+    );
+    expect(html).toContain('class="gt-bar gt-jump gt-sbar is-late"');
+    expect((html.match(/gt-sbar /g) ?? []).length).toBe(3);
+  });
+
+  it('keeps phase bars aligned across month, quarter and year scales', () => {
+    const cases = [
+      ['month', '2026-12-01'],
+      ['quarter', '2026-10-01'],
+      ['year', '2026-01-01'],
+    ] as const;
+    for (const [scale, start] of cases) {
+      const view = gtView(scale, start);
+      const html = renderRows({ V: view });
+      for (const [from, to] of [
+        ['2026-12-01', '2026-12-09'],
+        ['2026-12-10', '2026-12-21'],
+        ['2026-12-01', '2026-12-10'],
+      ]) {
+        const rect = gtRange(from, to, view)!;
+        expect(html).toContain(`style="left:${rect.left}px;width:${rect.width}px"`);
+      }
+    }
+  });
+
+  it('skips bars when a phase is missing a side and shows range text with —', () => {
+    const html = renderRows({ open: { 2: true } });
+    expect(html).not.toContain('gt-sbar');
+    expect(html).toContain('<span class="gt-grange">2026-12-01 至 —</span>');
+    expect((html.match(/<span class="gt-grange">—<\/span>/g) ?? []).length).toBe(2);
+    expect(html).toContain('aria-label="查看 立项 阶段节点"');
+  });
+
+  it('draws a gray idle bar when a phase has both dates but has not started', () => {
+    const projects = [
+      makeProject({
+        id: 3,
+        code: 'P-003',
+        name: '未开始项目',
+        nodes: [
+          makeNode({
+            seq: 1,
+            phase: '立项',
+            status: '未开始',
+            pstart: '2026-12-19',
+            plan: '2026-12-20',
+          }),
+        ],
+      }),
+    ];
+    const html = renderToStaticMarkup(
+      <GanttRows
+        projects={projects}
+        open={{ 3: true }}
+        hideDone={false}
+        today={today}
+        V={V}
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(html).toContain('class="gt-bar gt-jump gt-sbar is-idle"');
+    expect(html).toContain(
+      'title="立项 · 2026-12-19 至 2026-12-20 · 已完成 0／1"',
+    );
+  });
+
+  it('clicking stage name or stage bar opens detail at the first node of that phase without selecting project', () => {
+    const onOpenProject = vi.fn();
+    const onSelectProject = vi.fn();
+    const tree = GanttRows({
+      projects: fixture(),
+      open: { 1: true },
+      hideDone: false,
+      today,
+      V,
+      onSelectProject,
+      onSelectNode: () => undefined,
+      onToggleProject: () => undefined,
+      onToggleGroup: () => undefined,
+      onOpenProject,
+    });
+    const els = collectGantt(tree);
+
+    const evtName = els.find(
+      (el) =>
+        el.props?.className === 'gt-gname-btn' &&
+        el.props?.['aria-label'] === '查看 EVT 阶段节点',
+    )!;
+    const stopName = vi.fn();
+    evtName.props?.onClick({ stopPropagation: stopName });
+    expect(stopName).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenLastCalledWith(1, 4);
+
+    const lxBar = els.find(
+      (el) =>
+        typeof el.props?.className === 'string' &&
+        el.props.className.includes('gt-sbar') &&
+        el.props?.['aria-label']?.startsWith('立项 阶段条'),
+    )!;
+    const stopBar = vi.fn();
+    lxBar.props?.onClick({ stopPropagation: stopBar });
+    expect(stopBar).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenLastCalledWith(1, 1);
+
+    const dvtBar = els.find(
+      (el) =>
+        typeof el.props?.className === 'string' &&
+        el.props.className.includes('gt-sbar') &&
+        el.props?.['aria-label']?.startsWith('DVT 阶段条'),
+    )!;
+    dvtBar.props?.onClick({ stopPropagation: vi.fn() });
+    expect(onOpenProject).toHaveBeenLastCalledWith(1, 21);
+    expect(onSelectProject).not.toHaveBeenCalled();
+  });
+
+  it('clicking gantt lag count opens detail with lagOnly and first lagging node', () => {
+    const onOpenProject = vi.fn();
+    const onSelectProject = vi.fn();
+    const projects = [
+      makeProject({
+        id: 1,
+        name: '滞后项目',
+        lag: 2,
+        nodes: [
+          makeNode({ seq: 4, phase: 'EVT', status: '进行中', plan: '2026-12-10' }),
+          makeNode({ seq: 5, phase: 'EVT', status: '未开始', plan: '2026-12-12' }),
+          makeNode({ seq: 6, phase: 'EVT', status: '已完成', plan: '2026-12-01' }),
+        ],
+      }),
+    ];
+    const tree = GanttRows({
+      projects,
+      open: {},
+      hideDone: false,
+      today,
+      V,
+      onSelectProject,
+      onSelectNode: () => undefined,
+      onToggleProject: () => undefined,
+      onOpenProject,
+    });
+    const lagBtn = collectGantt(tree).find(
+      (el) => el.type === 'button' && el.props?.className === 'gt-lag',
+    )!;
+    const stop = vi.fn();
+    lagBtn.props?.onClick({ stopPropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenCalledWith(1, 4, true);
+    expect(onSelectProject).not.toHaveBeenCalled();
+  });
+
+  it('selecting a project auto-expands it; clicking again deselects without collapsing; arrow still toggles', () => {
+    let st = initGanttUi(today, true);
+    expect(st.open[1]).toBeUndefined();
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    expect(st.selection).toEqual({ kind: 'project', id: 1 });
+    expect(st.open[1]).toBe(true);
+    st = ganttUiReducer(st, { type: 'selectProject', id: 1 });
+    expect(st.selection).toBeNull();
+    expect(st.open[1]).toBe(true);
+
+    const toggled = ganttUiReducer(
+      { ...st, selection: { kind: 'project', id: 1 } },
+      { type: 'project', id: 1 },
+    );
+    expect(toggled.open[1]).toBe(false);
+    expect(toggled.selection).toEqual({ kind: 'project', id: 1 });
+  });
+});
 
 function panelFixture(): GanttProject[] {
   return [
@@ -2794,6 +3062,8 @@ describe('速览面板：未选中与项目/节点选中', () => {
       expect(html).toContain('gt-lg-d is-run');
       expect(html).toContain('gt-lg-d is-done');
       expect(html).toContain('gt-lg-d is-idle');
+      expect(html).toContain('gt-lg-d is-stage');
+      expect(html).toContain('阶段条');
       const legendAt = html.indexOf('class="gt-legend"');
       const panelAt = html.indexOf('class="gt-panel"');
       if (panelAt > -1) expect(legendAt).toBeLessThan(panelAt);
@@ -3283,7 +3553,7 @@ describe('速览选中状态、面板按钮与 Esc', () => {
     nbar.props?.onOpen();
     expect(onSelectNode).toHaveBeenLastCalledWith(1, 4);
 
-    const groupBtn = els.find((e) => e.props?.className === 'gt-glabel')!;
+    const groupBtn = els.find((e) => e.props?.className === 'gt-gchev-btn')!;
     const stopGroup = vi.fn();
     groupBtn.props?.onClick({ stopPropagation: stopGroup });
     expect(stopGroup).toHaveBeenCalledTimes(1);

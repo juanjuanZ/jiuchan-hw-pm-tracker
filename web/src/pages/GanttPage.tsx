@@ -70,7 +70,21 @@ import type {
   GanttView,
   GtPlacement,
 } from './gantt/logic';
+import {
+  phaseCounts,
+  phasePlanRange,
+  phaseRangeText,
+  phaseState,
+  type PhaseState,
+} from './phaseTime';
 import './GanttPage.css';
+
+const STAGE_STATE_CLASS: Record<PhaseState, string> = {
+  lagging: 'is-late',
+  done: 'is-done',
+  running: 'is-run',
+  idle: 'is-idle',
+};
 
 const STATUS_CLASS: Record<ProjectStatus, string> = {
   进行中: 'st-run',
@@ -579,6 +593,7 @@ export function GanttRows({
   onSelectNode,
   onToggleProject,
   onToggleGroup,
+  onOpenProject,
   followedIds,
   onToggleFollow,
 }: {
@@ -594,6 +609,7 @@ export function GanttRows({
   onSelectNode: (projectId: number, seq: number) => void;
   onToggleProject: (projectId: number) => void;
   onToggleGroup?: (key: string) => void;
+  onOpenProject?: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
   followedIds?: ReadonlySet<number>;
   onToggleFollow?: (projectId: number, followed: boolean) => void;
 }) {
@@ -622,6 +638,9 @@ export function GanttRows({
     const pPlacement = gtPlacement(p.planStart, p.planEnd, p.planEnd, V);
     const pDoneOut = pDone && !pPlacement;
     const projectOwner = ownerDisplay(p.owner, p.ownerRole);
+    const firstLagSeq = p.nodes
+      .filter((n) => gtNodeOverdue(n, today))
+      .sort((a, b) => a.seq - b.seq)[0]?.seq;
     rows.push(
       <div
         key={`p-${p.id}`}
@@ -676,7 +695,17 @@ export function GanttRows({
               );
             })()}
             {p.lag > 0 && p.status !== '已完成' && (
-              <span className="gt-lag">{p.lag}</span>
+              <button
+                type="button"
+                className="gt-lag"
+                aria-label={`查看 ${p.name} 滞后节点`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenProject?.(p.id, firstLagSeq, true);
+                }}
+              >
+                {p.lag}
+              </button>
             )}
           </span>
           {!leftHidden && (
@@ -728,27 +757,71 @@ export function GanttRows({
     visibleGanttGroups(p.nodes, hideDone).forEach(({ stage, nodes }) => {
       const groupKey = `${p.id}:${stage.key}`;
       const closed = !!closedGroups[groupKey];
+      const stageNodes = p.nodes
+        .filter((n) => n.seq >= stage.from && n.seq <= stage.to)
+        .map((n) => ({ ...ganttNodeToProjectNode(n), phase: stage.name }));
+      const range = phasePlanRange(stageNodes, stage.name);
+      const stageState = phaseState(stageNodes, stage.name, today);
+      const counts = phaseCounts(stageNodes, stage.name);
+      const firstStageSeq = stageNodes.length
+        ? Math.min(...stageNodes.map((n) => n.node_no))
+        : undefined;
+      const hasFullRange =
+        range.start !== null && range.end !== null && range.start <= range.end;
+      const stagePlacement =
+        hasFullRange && range.start !== null && range.end !== null
+          ? gtRange(range.start, range.end, V)
+          : null;
+      const rangeText = phaseRangeText(range);
+      const stageTip = `${stage.name} · ${rangeText} · 已完成 ${counts.completed}／${counts.applicable}`;
       rows.push(
         <div key={`g-${p.id}-${stage.key}`} className="gt-row gt-grow">
           <div className="gt-l">
-            <button
-              type="button"
-              className="gt-glabel"
-              aria-expanded={!closed}
-              aria-label={`${closed ? '展开' : '收起'} ${stage.name} 分组`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleGroup?.(groupKey);
-              }}
-            >
-              <i className="gt-gchev" aria-hidden="true">
-                {closed ? '▸' : '▾'}
-              </i>
-              <span className="gt-gname">{stage.name}</span>
-              <span className="gt-gspan">{stage.span}</span>
-            </button>
+            <div className="gt-glabel">
+              <button
+                type="button"
+                className="gt-gchev-btn"
+                aria-expanded={!closed}
+                aria-label={`${closed ? '展开' : '收起'} ${stage.name} 分组`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleGroup?.(groupKey);
+                }}
+              >
+                <i className="gt-gchev" aria-hidden="true">
+                  {closed ? '▸' : '▾'}
+                </i>
+              </button>
+              <button
+                type="button"
+                className="gt-gname-btn"
+                aria-label={`查看 ${stage.name} 阶段节点`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenProject?.(p.id, firstStageSeq);
+                }}
+              >
+                <span className="gt-gname">{stage.name}</span>
+                <span className="gt-gspan">{stage.span}</span>
+              </button>
+              {!hasFullRange && <span className="gt-grange">{rangeText}</span>}
+            </div>
           </div>
-          <div className="gt-r" />
+          <div className="gt-r">
+            {stagePlacement && (
+              <button
+                type="button"
+                className={`gt-bar gt-jump gt-sbar ${STAGE_STATE_CLASS[stageState]}`}
+                style={{ left: stagePlacement.left, width: stagePlacement.width }}
+                title={stageTip}
+                aria-label={`${stage.name} 阶段条 ${rangeText} 已完成 ${counts.completed}／${counts.applicable}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenProject?.(p.id, firstStageSeq);
+                }}
+              />
+            )}
+          </div>
         </div>,
       );
       if (closed) return;
@@ -1118,7 +1191,7 @@ export function GanttBoard({
 }: {
   projects: GanttProject[];
   today: string;
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
   onProjectSaved?: (project: GanttProject) => void;
   user?: AuthUser | null;
   accounts?: Account[];
@@ -1488,6 +1561,10 @@ export function GanttBoard({
             计划条
           </li>
           <li>
+            <i className="gt-lg-d is-stage" aria-hidden="true" />
+            阶段条
+          </li>
+          <li>
             <i className="gt-lg-d is-actmark" aria-hidden="true" />
             单日完成标记
           </li>
@@ -1555,6 +1632,7 @@ export function GanttBoard({
               onSelectNode={selectNode}
               onToggleProject={toggleProject}
               onToggleGroup={toggleGroup}
+              onOpenProject={onOpenProject}
               followedIds={followedIds}
               onToggleFollow={onToggleFollow ? handleToggleFollowClick : undefined}
             />
@@ -1619,7 +1697,7 @@ export default function GanttPage({
   followedIds,
   onToggleFollow,
 }: {
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, nodeNo?: number, lagOnly?: boolean) => void;
   user?: AuthUser | null;
   accounts?: Account[];
   accountsError?: string | null;
