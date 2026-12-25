@@ -431,7 +431,9 @@ describe('HomeListView', () => {
     )!;
     chip.props!.onClick();
     expect(props.onFiltersChange).toHaveBeenCalledWith({ ...filters, filter: 'lagging' });
-    const row = tree.find((el) => el.type === 'tr' && el.props?.className === 'row')!;
+    const row = tree.find(
+      (el) => el.type === 'tr' && String(el.props?.className ?? '').startsWith('row '),
+    )!;
     row.props!.onClick();
     expect(props.onOpenProject).toHaveBeenCalledWith(31);
 
@@ -448,6 +450,24 @@ describe('HomeListView', () => {
       .find((el) => el.type === 'button' && el.props?.className === 'linkbtn')!
       .props!.onClick();
     expect(emptyProps.onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards lagOnly when the home list lag count is clicked', () => {
+    const onOpenProject = vi.fn();
+    const props = listProps({
+      summary: makeSummary([makeRow({ lagging_nodes: 2, is_lagging: true })]),
+      onOpenProject,
+    });
+    const tree = collect(HomeListView(props));
+    const lagBtn = tree.find(
+      (el) =>
+        el.type === 'button' &&
+        el.props?.['aria-label'] === '查看 P-031 的滞后节点',
+    )!;
+    const stop = vi.fn();
+    lagBtn.props!.onClick({ stopPropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onOpenProject).toHaveBeenCalledWith(31, true);
   });
 
   it('shows list error with retry', () => {

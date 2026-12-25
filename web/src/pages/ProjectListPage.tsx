@@ -359,7 +359,7 @@ export function ProjectRowView({
   onToggleFollow,
 }: {
   row: ProjectRow;
-  onOpenProject?: (projectId: number) => void;
+  onOpenProject?: (projectId: number, lagOnly?: boolean) => void;
   selected?: boolean;
   onToggleSelect?: (projectId: number) => void;
   onDelete?: (row: ProjectRow) => void;
@@ -378,7 +378,10 @@ export function ProjectRowView({
   const risk = displayValue(row.risk_note);
   const follow = displayValue(row.next_follow_up);
   const planFlag = planDateClass(row);
-  const rowClass = interactive ? `row${selected ? ' is-sel' : ''}` : undefined;
+  const stateClass = rowStateClass(row);
+  const rowClass = interactive
+    ? `row${selected ? ' is-sel' : ''} ${stateClass}`
+    : stateClass;
 
   return (
     <tr
@@ -449,7 +452,22 @@ export function ProjectRowView({
       <td className="c-progress num">{formatProgress(row.progress_pct)}</td>
       <td className="num c-lag">
         {row.lagging_nodes > 0 ? (
-          <span className="lag-pill">{row.lagging_nodes}</span>
+          interactive ? (
+            <button
+              type="button"
+              className="lag-pill lag-pill-btn"
+              title="只看滞后节点"
+              aria-label={`查看 ${row.project_no} 的滞后节点`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenProject?.(row.id, true);
+              }}
+            >
+              {row.lagging_nodes}
+            </button>
+          ) : (
+            <span className="lag-pill">{row.lagging_nodes}</span>
+          )
         ) : (
           <span className="lag-zero">{displayValue(row.lagging_nodes)}</span>
         )}
@@ -516,7 +534,7 @@ export function ProjectTable({
 }: {
   rows: ProjectRow[];
   ariaLabel: string;
-  onOpenProject?: (projectId: number) => void;
+  onOpenProject?: (projectId: number, lagOnly?: boolean) => void;
   selectedIds?: ReadonlySet<number>;
   onToggleSelect?: (projectId: number) => void;
   onToggleSelectAll?: () => void;
@@ -870,7 +888,7 @@ export default function ProjectListPage({
   followedIds,
   onToggleFollow,
 }: {
-  onOpenProject: (projectId: number) => void;
+  onOpenProject: (projectId: number, lagOnly?: boolean) => void;
   onCreateProject?: () => void;
   onOpenCreateImport?: () => void;
   onChanged?: () => void;

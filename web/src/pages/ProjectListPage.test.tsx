@@ -263,7 +263,8 @@ describe('cell helpers', () => {
     expect(html).toContain('title="结项">结项<');
     expect(html).not.toContain('全部阶段完成');
     expect(html).toContain('class="date-overdue"');
-    expect(html).toContain('class="lag-pill">3<');
+    expect(html).toContain('<span class="lag-pill">3</span>');
+    expect(html).not.toContain('lag-pill-btn');
     expect(html).toContain('class="risk-text"');
     expect(html).toContain('class="c-progress num">—<');
     expect(html).toContain('class="muted">—<');
@@ -438,6 +439,65 @@ describe('cell helpers', () => {
     expect(onOpen).toHaveBeenCalledTimes(4);
   });
 
+  it('attaches row state classes for lagging, overdue, due soon, normal and selected', () => {
+    const html = renderToStaticMarkup(
+      <ProjectTable
+        rows={[
+          makeRow({ id: 1, is_lagging: true, lagging_nodes: 2 }),
+          makeRow({ id: 2, is_overdue: true, lagging_nodes: 0 }),
+          makeRow({ id: 3, is_due_soon: true }),
+          makeRow({ id: 4 }),
+        ]}
+        ariaLabel="项目总表"
+        selectedIds={new Set([1])}
+        onOpenProject={() => undefined}
+      />,
+    );
+    const bodyRows = [...html.matchAll(/<tr class="([^"]+)"/g)].map((m) => m[1]);
+    expect(bodyRows).toEqual([
+      'row is-sel row-lagging',
+      'row row-lagging row-overdue',
+      'row row-due-soon',
+      'row row-normal',
+    ]);
+    const readOnly = renderToStaticMarkup(
+      <ProjectTable rows={[makeRow({ is_overdue: true })]} ariaLabel="汇报清单" />,
+    );
+    expect(readOnly).toContain('class="row-lagging row-overdue"');
+  });
+
+  it('opens detail with lagOnly from lag count > 0 and leaves 0 non-interactive', () => {
+    const onOpen = vi.fn();
+    const tree = ProjectRowView({
+      row: makeRow({ lagging_nodes: 2, is_lagging: true }),
+      onOpenProject: onOpen,
+    });
+    const lagBtn = collect(tree).find(
+      (el) =>
+        el.type === 'button' &&
+        el.props?.['aria-label'] === '查看 DEMO-001 的滞后节点',
+    )!;
+    const stop = vi.fn();
+    lagBtn.props!.onClick({ stopPropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(1, true);
+
+    const zero = renderToStaticMarkup(
+      <ProjectRowView row={makeRow({ lagging_nodes: 0 })} onOpenProject={onOpen} />,
+    );
+    expect(zero).toContain('<span class="lag-zero">0</span>');
+    expect(zero).not.toContain('lag-pill-btn');
+    expect(zero).not.toContain('查看 DEMO-001 的滞后节点');
+
+    const readOnly = renderToStaticMarkup(
+      <ProjectRowView row={makeRow({ lagging_nodes: 2, is_lagging: true })} />,
+    );
+    expect(readOnly).toContain('<span class="lag-pill">2</span>');
+    expect(readOnly).not.toContain('lag-pill-btn');
+    expect(readOnly).not.toContain('<button');
+  });
+
   it('renders read-only rows without ops or row interaction', () => {
     const html = renderToStaticMarkup(<ProjectTable rows={[baseRow]} ariaLabel="汇报清单" />);
     expect(html).not.toContain('查看');
@@ -457,7 +517,7 @@ describe('cell helpers', () => {
         onOpenProject={() => undefined}
       />,
     );
-    expect(partial).toContain('class="row is-sel"');
+    expect(partial).toContain('class="row is-sel row-normal"');
     expect(partial).toContain('aria-selected="true"');
 
     const tree = ProjectTable({

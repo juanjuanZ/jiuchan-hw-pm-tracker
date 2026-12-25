@@ -50,7 +50,7 @@ export type View =
   | { name: 'workbench' }
   | { name: 'home' }
   | { name: 'list' }
-  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs'; focusNodeNo?: number }
+  | { name: 'detail'; projectId: number; from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs'; focusNodeNo?: number; lagOnly?: boolean }
   | { name: 'gantt' }
   | { name: 'stats' }
   | { name: 'accounts' }
@@ -113,7 +113,7 @@ export function staffPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -239,6 +239,7 @@ export function detailView(
   projectId: number,
   from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs',
   nodeNo?: number,
+  lagOnly?: boolean,
 ): View {
   const base: View =
     from === 'stats'
@@ -254,7 +255,11 @@ export function detailView(
               : from === 'operation-logs'
                 ? { name: 'detail', projectId, from: 'operation-logs' }
                 : { name: 'detail', projectId };
-  return nodeNo != null ? { ...base, focusNodeNo: nodeNo } : base;
+  return {
+    ...base,
+    ...(nodeNo != null ? { focusNodeNo: nodeNo } : {}),
+    ...(lagOnly ? { lagOnly: true } : {}),
+  };
 }
 
 function NavIcon({ name }: { name: NavName }) {
@@ -777,6 +782,7 @@ export function ShellView({
     projectId: number,
     from?: 'gantt' | 'home' | 'stats' | 'reminders' | 'workbench' | 'operation-logs',
     nodeNo?: number,
+    lagOnly?: boolean,
   ) => void;
   onBack: () => void;
   onLogout: () => void;
@@ -888,7 +894,8 @@ export function ShellView({
 
   const bumpData = () => setDataRefresh((n) => n + 1);
   const listProps = {
-    onOpenProject,
+    onOpenProject: (projectId: number, lagOnly?: boolean) =>
+      onOpenProject(projectId, undefined, undefined, lagOnly),
     onCreateProject: admin ? () => onOpenCreate('single') : undefined,
     onOpenCreateImport: admin ? () => onOpenCreate('import') : undefined,
     onChanged: bumpData,
@@ -1083,8 +1090,8 @@ export function ShellView({
           )}
           {view.name === 'home' && (
             <HomePage
-              onOpenProject={(projectId: number, nodeNo?: number) =>
-                onOpenProject(projectId, 'home', nodeNo)
+              onOpenProject={(projectId: number, nodeNo?: number, lagOnly?: boolean) =>
+                onOpenProject(projectId, 'home', nodeNo, lagOnly)
               }
               onViewAll={() => onNavigate('list')}
               refreshKey={dataRefresh}
@@ -1118,6 +1125,7 @@ export function ShellView({
             <ProjectDetailPage
               projectId={view.projectId}
               focusNodeNo={view.focusNodeNo}
+              lagOnly={view.lagOnly}
               onBack={onBack}
               onChanged={bumpData}
               user={user}
@@ -1144,7 +1152,9 @@ export function ShellView({
           )}
           {view.name === 'gantt' && (
             <GanttPage
-              onOpenProject={(projectId) => onOpenProject(projectId, 'gantt')}
+              onOpenProject={(projectId, nodeNo, lagOnly) =>
+                onOpenProject(projectId, 'gantt', nodeNo, lagOnly)
+              }
               user={user}
               accounts={accounts}
               accountsError={accountsError}
@@ -1593,8 +1603,8 @@ export default function App() {
             setCreateOpen(true);
           }}
           onCloseCreate={() => setCreateOpen(false)}
-          onOpenProject={(projectId, from, nodeNo) =>
-            setView(detailView(projectId, from, nodeNo))
+          onOpenProject={(projectId, from, nodeNo, lagOnly) =>
+            setView(detailView(projectId, from, nodeNo, lagOnly))
           }
           onBack={() => setView(detailBackView(view))}
           onLogout={handleLogout}

@@ -131,3 +131,38 @@
 .c-date {
   padding: 0 4px;
 }
+
+/* 总表行状态标示：滞后红条浅红底、超期红条+计划日红字、临期橙条浅橙底；选中底色优先、hover 不变 */
+button.lag-pill {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button.lag-pill:hover {
+  background: var(--danger-line);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+
+button.lag-pill:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.data-table tbody tr.row-lagging:not(:hover):not(.is-sel) td {
+  background: var(--danger-soft);
+}
+
+.data-table tbody tr.row-due-soon:not(:hover):not(.is-sel) td {
+  background: var(--warn-soft);
+}
+
+.data-table tbody tr.row-lagging td:first-child,
+.data-table tbody tr.row-overdue td:first-child {
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.data-table tbody tr.row-due-soon td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}

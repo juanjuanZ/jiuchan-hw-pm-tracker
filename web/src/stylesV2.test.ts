@@ -86,6 +86,29 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(workbenchCss).toMatch(/@media \(max-width: 1100px\)\s*\{[^}]*\.workbench-page \.grid3\s*\{[^}]*grid-template-columns:\s*1fr/);
   });
 
+  it('uses existing semantic tokens for v0.19.0 row state highlight and stage bars', () => {
+    expect(listCss).toContain(
+      '.data-table tbody tr.row-lagging:not(:hover):not(.is-sel) td',
+    );
+    expect(listCss).toContain('background: var(--danger-soft);');
+    expect(listCss).toContain('background: var(--warn-soft);');
+    expect(listCss).toContain('box-shadow: inset 3px 0 0 var(--danger);');
+    expect(listCss).toContain('box-shadow: inset 3px 0 0 var(--warn);');
+    expect(listCss).not.toMatch(/--(red|orange|green)/);
+    expect(ganttCss).toContain('.gt-bar.gt-sbar.is-late{background:#c9302c');
+    expect(ganttCss).toContain('.gt-bar.gt-sbar.is-done{background:#237804');
+    expect(ganttCss).toContain('.gt-bar.gt-sbar.is-run{background:#2a6f97');
+    expect(ganttCss).toContain('.gt-bar.gt-sbar.is-idle{background:#f2f4f7');
+    expect(ganttCss).toContain('.gt-lg-d.is-stage');
+    expect(detailCss).toContain('.only-mine-toggle.is-disabled');
+    expect(detailCss).toContain('.seg-range');
+    expect(detailCss).toContain('button.auto-lag-btn');
+    expect(detailCss).toMatch(
+      /\.nrow\.is-focused \{\s*background: var\(--brand-soft\);\s*box-shadow: inset 0 0 0 2px var\(--brand-line\);\s*\}/,
+    );
+    expect(detailCss).toContain('.node-row.is-focused td {');
+  });
+
   it('has no token baseline comments in application source', () => {
     expect(css).not.toContain('设计基线');
     expect(detailCss).not.toContain('设计基线');

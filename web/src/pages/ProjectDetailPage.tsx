@@ -48,6 +48,12 @@ import ProjectDetailHeader from './ProjectDetailEdit';
 import ProjectNodeTable from './ProjectNodeTable';
 import { formatOwnerDisplay } from '../ownerDisplay';
 import type { OwnerFields } from '../components/OwnerPicker';
+import {
+  firstLaggingNode,
+  isLaggingNode,
+  phasePlanRange,
+  phaseRangeText,
+} from './phaseTime';
 import './ProjectDetailPage.css';
 
 export type ProjectFieldKey =
@@ -276,6 +282,18 @@ export function filterOnlyMineGroups(
     .map((group) => ({
       ...group,
       nodes: group.nodes.filter((node) => node.owner_account_id === userId),
+    }))
+    .filter((group) => group.nodes.length > 0);
+}
+
+export function filterLaggingGroups(
+  groups: { phase: Phase; nodes: ProjectNode[] }[],
+  today: string,
+): { phase: Phase; nodes: ProjectNode[] }[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      nodes: group.nodes.filter((node) => isLaggingNode(node, today)),
     }))
     .filter((group) => group.nodes.length > 0);
 }
@@ -1505,12 +1523,16 @@ export function OperationLogSection({
 
 export function AutoStrip({
   project,
+  nodes = [],
   phaseFilter,
   onTogglePhase,
+  onOpenLagging,
 }: {
   project: ProjectRow;
+  nodes?: ProjectNode[];
   phaseFilter: Phase | null;
   onTogglePhase: (phase: Phase) => void;
+  onOpenLagging?: () => void;
 }) {
   return (
     <div className="auto-strip" aria-label="自动口径">
@@ -1526,9 +1548,19 @@ export function AutoStrip({
       </div>
       <div className="auto-item">
         <span className="auto-k">滞后节点数</span>
-        <span className={project.lagging_nodes > 0 ? 'auto-v is-lag' : 'auto-v'}>
-          {project.lagging_nodes}
-        </span>
+        {project.lagging_nodes > 0 ? (
+          <button
+            type="button"
+            className="auto-v is-lag auto-lag-btn"
+            title="只看滞后节点"
+            aria-label={`查看 ${project.project_no} 的滞后节点`}
+            onClick={onOpenLagging}
+          >
+            {project.lagging_nodes}
+          </button>
+        ) : (
+          <span className="auto-v">{project.lagging_nodes}</span>
+        )}
       </div>
       <span className="auto-sep" aria-hidden="true" />
       <div className="auto-segs">
@@ -1555,6 +1587,9 @@ export function AutoStrip({
               </span>
               <span className="seg-num">
                 {progress.completed}／{progress.applicable}
+              </span>
+              <span className="seg-range">
+                {phaseRangeText(phasePlanRange(nodes, phase))}
               </span>
             </button>
           );
@@ -1866,6 +1901,7 @@ export default function ProjectDetailPage({
   onBack,
   backLabel,
   focusNodeNo,
+  lagOnly,
   onChanged,
   user = null,
   accounts = [],
@@ -1879,6 +1915,7 @@ export default function ProjectDetailPage({
   onBack: () => void;
   backLabel?: string;
   focusNodeNo?: number;
+  lagOnly?: boolean;
   onChanged?: () => void;
   user?: AuthUser | null;
   accounts?: Account[];
@@ -1915,6 +1952,7 @@ export default function ProjectDetailPage({
   const [closedPhasesState, setClosedPhasesState] = useState<ClosedPhasesState>(null);
   const closedPhases = activeClosedPhases(closedPhasesState, projectId);
   const [onlyMine, setOnlyMine] = useState(false);
+  const [onlyLag, setOnlyLag] = useState(Boolean(lagOnly));
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1929,6 +1967,9 @@ export default function ProjectDetailPage({
   const [opLogsMoreError, setOpLogsMoreError] = useState<string | null>(null);
   const [focusedNodeNo, setFocusedNodeNo] = useState<number | null>(null);
   const [focusMissing, setFocusMissing] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ nodeNo: number; tick: number } | null>(
+    null,
+  );
   const focusHandledRef = useRef<number | undefined>(undefined);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -2006,8 +2047,10 @@ export default function ProjectDetailPage({
     setOpLogOpen(false);
     setFocusedNodeNo(null);
     setFocusMissing(false);
+    setFocusRequest(null);
     focusHandledRef.current = undefined;
-  }, [projectId]);
+    setOnlyLag(Boolean(lagOnly));
+  }, [projectId, lagOnly]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2031,15 +2074,22 @@ export default function ProjectDetailPage({
   }, [projectId, opLogsTick]);
 
   useEffect(() => {
-    if (focusNodeNo == null) {
-      focusHandledRef.current = undefined;
-      setFocusedNodeNo(null);
-      setFocusMissing(false);
+    const autoLagTarget =
+      focusNodeNo == null && lagOnly
+        ? firstLaggingNode(detail?.nodes ?? [], shanghaiToday())
+        : null;
+    const targetNo = focusRequest?.nodeNo ?? focusNodeNo ?? autoLagTarget?.node_no;
+    if (targetNo == null) {
+      if (focusNodeNo == null && focusRequest == null) {
+        focusHandledRef.current = undefined;
+        setFocusedNodeNo(null);
+        setFocusMissing(false);
+      }
       return;
     }
-    if (!detail || focusHandledRef.current === focusNodeNo) return;
-    focusHandledRef.current = focusNodeNo;
-    const resolved = resolveFocusNode(detail.nodes, phaseFilter, focusNodeNo);
+    if (!detail || focusHandledRef.current === targetNo) return;
+    focusHandledRef.current = targetNo;
+    const resolved = resolveFocusNode(detail.nodes, phaseFilter, targetNo);
     if (resolved.status === 'missing') {
       setFocusedNodeNo(null);
       setFocusMissing(true);
@@ -2054,7 +2104,19 @@ export default function ProjectDetailPage({
       setFocusMissing(false);
       setFocusedNodeNo(resolved.node.node_no);
     }
-  }, [detail, focusNodeNo, phaseFilter]);
+  }, [detail, focusNodeNo, lagOnly, phaseFilter, projectId, focusRequest]);
+
+  function openLagging() {
+    if (!detail) return;
+    setOnlyLag(true);
+    const first = firstLaggingNode(detail.nodes, shanghaiToday());
+    if (!first) return;
+    if (phaseFilter !== null && phaseFilter !== first.phase) setPhaseFilterState(null);
+    if (onlyMine && first.owner_account_id !== user?.id) setOnlyMine(false);
+    focusHandledRef.current = undefined;
+    setFocusedNodeNo(null);
+    setFocusRequest((prev) => ({ nodeNo: first.node_no, tick: (prev?.tick ?? 0) + 1 }));
+  }
 
   useEffect(() => {
     if (focusedNodeNo == null) return;
@@ -2393,9 +2455,12 @@ export default function ProjectDetailPage({
   const canEdit = canEditProject(project, user);
   const editableFields = editableFieldsForUser(project, user);
   const dirty = editing && draftDiffers(project, currentDraft);
-  const byPhase = filterNodeGroups(groupNodesByPhase(nodes), phaseFilter);
-  const groups = onlyMine ? filterOnlyMineGroups(byPhase, user?.id) : byPhase;
   const today = shanghaiToday();
+  const laggingCount = nodes.filter((node) => isLaggingNode(node, today)).length;
+  const showLagOnly = onlyLag && laggingCount > 0;
+  const byPhase = filterNodeGroups(groupNodesByPhase(nodes), phaseFilter);
+  const lagGroups = showLagOnly ? filterLaggingGroups(byPhase, today) : byPhase;
+  const groups = onlyMine ? filterOnlyMineGroups(lagGroups, user?.id) : lagGroups;
 
   return (
     <div className="project-detail view">
@@ -2437,7 +2502,9 @@ export default function ProjectDetailPage({
       <div data-tour="detail-nodes">
       <AutoStrip
         project={project}
+        nodes={nodes}
         phaseFilter={phaseFilter}
+        onOpenLagging={openLagging}
         onTogglePhase={(phase) =>
           setPhaseFilterState((prev) => togglePhaseFilter(prev, projectId, phase))
         }
@@ -2464,19 +2531,34 @@ export default function ProjectDetailPage({
 
       <div className="nodes-head">
         <h2 className="sec-title">28 节点明细</h2>
-        <label className="only-mine-toggle">
-          <input
-            type="checkbox"
-            checked={onlyMine}
-            onChange={(event) => setOnlyMine(event.target.checked)}
-          />
-          只看我负责的
-        </label>
+        <div className="nodes-toggles">
+          <label className="only-mine-toggle">
+            <input
+              type="checkbox"
+              checked={onlyMine}
+              onChange={(event) => setOnlyMine(event.target.checked)}
+            />
+            只看我负责的
+          </label>
+          <label
+            className={`only-mine-toggle only-lag-toggle${laggingCount === 0 ? ' is-disabled' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={showLagOnly}
+              disabled={laggingCount === 0}
+              onChange={(event) => setOnlyLag(event.target.checked)}
+            />
+            只看滞后
+          </label>
+        </div>
       </div>
 
       {groups.length === 0 ? (
         <div className="state-box">
-          <p className="state-title">{onlyMine ? '暂无我负责的节点' : '暂无节点'}</p>
+          <p className="state-title">
+            {onlyMine && !showLagOnly ? '暂无我负责的节点' : '暂无节点'}
+          </p>
         </div>
       ) : (
         <NodeTable
