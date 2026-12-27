@@ -155,6 +155,9 @@ function makeRawNode(node_no: number, overrides: Partial<ProjectNode> = {}): Pro
     plan_date: null,
     actual_start_date: null,
     actual_date: null,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
     ...overrides,
   };
 }
@@ -3405,6 +3408,9 @@ describe('速览选中状态、面板按钮与 Esc', () => {
       plan_date: '',
       actual_start_date: '',
       actual_date: '',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     };
     const overlayHtml = renderToStaticMarkup(
       <NodeEditDialog

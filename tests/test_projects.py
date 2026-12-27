@@ -320,6 +320,9 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
             "actual_start_date",
             "actual_date",
             "node_progress",
+            "material_url",
+            "reviewer_account_id",
+            "reviewer_name",
         }
         assert node["name"] == template.name
         assert node["phase"] == template.phase
@@ -343,6 +346,9 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "actual_start_date": None,
         "actual_date": None,
         "node_progress": None,
+        "material_url": None,
+        "reviewer_account_id": None,
+        "reviewer_name": None,
     }
     assert by_no[21]["status"] == "不适用"
 
@@ -740,6 +746,9 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "actual_start_date": None,
         "actual_date": None,
         "node_progress": None,
+        "material_url": None,
+        "reviewer_account_id": None,
+        "reviewer_name": None,
     }
     after = ready_client.get(f"/api/projects/{project_id}").json()
     assert after["project"] == before["project"]

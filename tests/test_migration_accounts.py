@@ -107,8 +107,9 @@ def test_accounts_roles_migration_backfills_all_existing_accounts(tmp_path):
     assert node == (7, "设计图纸", "结构工程师", "李四", None, None, "进行中")
     assert log == ("未开始", "进行中", "张三")
     assert logs_count == 0
-    node_fk = next(row for row in fk_rows if row[2] == "admin")
-    assert node_fk[3] == "owner_account_id"
+    node_fk = next(
+        row for row in fk_rows if row[2] == "admin" and row[3] == "owner_account_id"
+    )
     assert node_fk[6] == "SET NULL"
     project_fk = next(row for row in project_fks if row[2] == "admin")
     assert project_fk[3] == "owner_account_id"

@@ -152,6 +152,9 @@ function node(nodeNo: number, phase: ProjectNode['phase'], ownerName = '张三')
     plan_date: null,
     actual_start_date: null,
     actual_date: null,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
   };
 }
 
@@ -543,6 +546,9 @@ describe('node edit form and patch', () => {
     plan_date: '2026-12-10',
     actual_start_date: '',
     actual_date: '',
+    material_url: '',
+    reviewer_name: '',
+    reviewer_account_id: null,
   };
 
   it('maps node fields to the seven form fields with status progress defaults', () => {
@@ -565,6 +571,9 @@ describe('node edit form and patch', () => {
       plan_date: '2026-12-10',
       actual_start_date: '',
       actual_date: '2026-12-12',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     });
     expect(
       nodeEditFormFromNode({ ...node(4, 'EVT'), status: '已完成', node_progress: 20 }).node_progress,
@@ -624,6 +633,9 @@ describe('node edit form and patch', () => {
         plan_date: '2026-12-10',
         actual_start_date: null,
         actual_date: null,
+        material_url: null,
+        reviewer_name: null,
+        reviewer_account_id: null,
       },
     });
     expect(
@@ -650,6 +662,9 @@ describe('node edit form and patch', () => {
         plan_date: null,
         actual_start_date: null,
         actual_date: '2026-12-12',
+        material_url: null,
+        reviewer_name: null,
+        reviewer_account_id: null,
       },
     });
     expect(
@@ -670,6 +685,9 @@ describe('node edit form and patch', () => {
         plan_date: '2026-12-10',
         actual_start_date: null,
         actual_date: null,
+        material_url: null,
+        reviewer_name: null,
+        reviewer_account_id: null,
       },
     });
     expect(buildNodePatch({ ...baseForm, node_progress: '' })).toEqual({
@@ -683,6 +701,9 @@ describe('node edit form and patch', () => {
         plan_date: '2026-12-10',
         actual_start_date: null,
         actual_date: null,
+        material_url: null,
+        reviewer_name: null,
+        reviewer_account_id: null,
       },
     });
   });
@@ -759,6 +780,9 @@ describe('node edit form and patch', () => {
       plan_date: '2026-12-10',
       actual_start_date: null,
       actual_date: null,
+      material_url: null,
+      reviewer_name: null,
+      reviewer_account_id: null,
     });
     expect(buildNodePatch({ ...baseForm, node_progress: '100' })).toHaveProperty('patch', {
       status: '进行中',
@@ -770,6 +794,9 @@ describe('node edit form and patch', () => {
       plan_date: '2026-12-10',
       actual_start_date: null,
       actual_date: null,
+      material_url: null,
+      reviewer_name: null,
+      reviewer_account_id: null,
     });
   });
 
@@ -833,6 +860,9 @@ describe('submitNodeEdit', () => {
     plan_date: '2026-12-10',
     actual_start_date: '',
     actual_date: '',
+    material_url: '',
+    reviewer_name: '',
+    reviewer_account_id: null,
   };
 
   function detailWith(nodeOverrides: Partial<ProjectNode> = {}): ProjectDetail {
@@ -870,6 +900,9 @@ describe('submitNodeEdit', () => {
       plan_date: '2026-12-10',
       actual_start_date: null,
       actual_date: null,
+      material_url: null,
+      reviewer_name: null,
+      reviewer_account_id: null,
     });
     expect(mockedGetProject).toHaveBeenCalledWith(7);
     expect(result).toEqual({ ok: true, detail: fresh });
@@ -926,6 +959,9 @@ function dialogHtml(overrides: Partial<Parameters<typeof NodeEditDialog>[0]> = {
         plan_date: '2026-12-10',
         actual_start_date: '',
         actual_date: '',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       }}
       error={null}
       saving={false}
@@ -953,6 +989,9 @@ function dialogRoleOptions(
       plan_date: '2026-12-10',
       actual_start_date: '',
       actual_date: '',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     },
     error: null,
     saving: false,
@@ -980,6 +1019,9 @@ describe('NodeEditDialog', () => {
         plan_date: '2026-12-10',
         actual_start_date: '',
         actual_date: '2026-12-12',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       },
     });
     expect(html).toContain('role="dialog"');
@@ -991,6 +1033,8 @@ describe('NodeEditDialog', () => {
       ['n-status-btn', '状态'],
       ['n-edit-owner-account', '节点负责人'],
       ['n-role-btn', '岗位'],
+      ['n-edit-reviewer-account', '审核人'],
+      ['n-edit-material', '输出资料链接'],
       ['n-edit-progress', '节点进度%'],
       ['n-edit-plan-start', NODE_PLAN_LABEL],
       ['n-edit-plan', '计划完成日'],
@@ -1001,7 +1045,7 @@ describe('NodeEditDialog', () => {
         `<label class="field-label" for="${id}">${label}<span class="opt">选填</span></label>`,
       );
     }
-    expect(html.match(/<label class="field-label"/g)?.length).toBe(8);
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(10);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');
@@ -1043,6 +1087,9 @@ describe('NodeEditDialog', () => {
         plan_date: '2026-12-10',
         actual_start_date: '',
         actual_date: '',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       },
     });
     expect(changed).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 品质主管</p>');
@@ -1061,6 +1108,9 @@ describe('NodeEditDialog', () => {
         plan_date: '2026-12-10',
         actual_start_date: '',
         actual_date: '',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       },
     });
     expect(emptyRole).toContain('<p class="node-edit-identity">#12 设计评审 · EVT · 产品经理</p>');
@@ -1073,7 +1123,7 @@ describe('NodeEditDialog', () => {
       '生产总监', '生产经理', '品质主管', '仓库主管',
     ];
     expect(OWNER_ROLES).toEqual(expected);
-    expect(dialogRoleOptions({ form: { status: '进行中', owner_name: '张三', owner_role: '结构', owner_account_id: null, node_progress: '40', plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_start_date: '', actual_date: '' } }).map((o) => o.value)).toEqual(expected);
+    expect(dialogRoleOptions({ form: { status: '进行中', owner_name: '张三', owner_role: '结构', owner_account_id: null, node_progress: '40', plan_start_date: '2026-12-01', plan_date: '2026-12-10', actual_start_date: '', actual_date: '', material_url: '', reviewer_name: '', reviewer_account_id: null } }).map((o) => o.value)).toEqual(expected);
   });
 
   it('links progress input UI to status', () => {
@@ -1088,6 +1138,9 @@ describe('NodeEditDialog', () => {
         plan_date: '',
         actual_start_date: '',
         actual_date: '',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       },
     });
     expect(done).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="100"/);
@@ -1107,6 +1160,9 @@ describe('NodeEditDialog', () => {
         plan_date: '',
         actual_start_date: '',
         actual_date: '',
+        material_url: '',
+        reviewer_name: '',
+        reviewer_account_id: null,
       },
     });
     expect(na).toMatch(/id="n-edit-progress"[^>]*disabled=""[^>]*value="—"/);
@@ -1129,6 +1185,9 @@ describe('NodeEditDialog', () => {
           plan_date: '',
           actual_start_date: '',
           actual_date: '',
+          material_url: '',
+          reviewer_name: '',
+          reviewer_account_id: null,
         },
         '已完成',
       ),
@@ -1148,6 +1207,9 @@ describe('NodeEditDialog', () => {
               plan_date: '',
               actual_start_date: '',
               actual_date: '',
+              material_url: '',
+              reviewer_name: '',
+              reviewer_account_id: null,
             },
             '已完成',
           ),
@@ -1168,6 +1230,9 @@ describe('NodeEditDialog', () => {
       plan_date: '',
       actual_start_date: '',
       actual_date: '',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     };
     expect(applyNodeStatus(form, '已完成')).toEqual({
       ...form,
@@ -1243,6 +1308,9 @@ describe('NodeEditDialog', () => {
       plan_date: '2026-12-18',
       actual_start_date: '',
       actual_date: '2026/12/01',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     };
     expect(nodeFormFieldErrors(invalid)).toEqual({
       node_progress: '节点进度须在 0–100 之间：请填写 0 到 100 的整数（当前输入 150）',
@@ -1715,6 +1783,9 @@ describe('owner account payloads', () => {
       plan_date: '2026-12-10',
       actual_start_date: '',
       actual_date: '2026-12-08',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     };
     expect(buildNodePatch(form, { member: true })).toEqual({
       patch: {
@@ -1724,6 +1795,7 @@ describe('owner account payloads', () => {
         plan_date: '2026-12-10',
         actual_start_date: null,
         actual_date: '2026-12-08',
+        material_url: null,
       },
     });
     expect(buildNodePatch(form)).toEqual({
@@ -1734,9 +1806,12 @@ describe('owner account payloads', () => {
         plan_date: '2026-12-10',
         actual_start_date: null,
         actual_date: '2026-12-08',
+        material_url: null,
         owner_name: '爱丽丝',
         owner_role: '品质主管',
         owner_account_id: 2,
+        reviewer_name: null,
+        reviewer_account_id: null,
       },
     });
   });

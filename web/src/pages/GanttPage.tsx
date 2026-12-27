@@ -953,6 +953,9 @@ function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
     actual_start_date: node.actualStart || null,
     actual_date: node.actual || null,
     node_progress: node.nodeProgress,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
   };
 }
 

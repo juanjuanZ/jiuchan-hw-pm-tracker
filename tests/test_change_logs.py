@@ -186,7 +186,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
     try:
         rows = db.scalars(
             select(OperationLog)
-            .where(OperationLog.project_id == project_id)
+            .where(OperationLog.project_id == project_id, OperationLog.module == "节点")
             .order_by(OperationLog.id)
         ).all()
         assert [(r.field, r.old_value, r.new_value) for r in rows] == [
@@ -243,7 +243,10 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
         assert (
             len(
                 db.scalars(
-                    select(OperationLog).where(OperationLog.project_id == project_id)
+                    select(OperationLog).where(
+                        OperationLog.project_id == project_id,
+                        OperationLog.module == "节点",
+                    )
                 ).all()
             )
             == 3
@@ -262,7 +265,7 @@ def test_update_node_logs_linked_values_and_skips_unchanged_and_blocked(
     try:
         latest = db.scalars(
             select(OperationLog)
-            .where(OperationLog.project_id == project_id)
+            .where(OperationLog.project_id == project_id, OperationLog.module == "节点")
             .order_by(OperationLog.id.desc())
         ).all()
         assert [(r.field, r.old_value, r.new_value) for r in latest[:2]] == [

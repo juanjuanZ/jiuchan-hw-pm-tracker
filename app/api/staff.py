@@ -23,6 +23,7 @@ from app.auth import (
 from app.db import utcnow
 from app.models import Admin, Staff
 from app.nodes import NODE_ROLES, normalize_system_role
+from app.services import node_notifications
 from app.services.operation_logs import actor_name, record_operation
 
 router = APIRouter()
@@ -60,6 +61,7 @@ def _staff_out(staff: Staff, account: Admin | None = None) -> dict:
         "system_role": staff.system_role,
         "status": staff.status,
         "dingtalk_userid": staff.dingtalk_userid,
+        "email": staff.email,
         "account_id": account.id if account is not None else None,
         "account_username": account.username if account is not None else None,
         "created_at": staff.created_at.isoformat(),
@@ -116,6 +118,13 @@ def _validate_userid(value: str | None) -> str | None:
     return text
 
 
+def _validate_email(value: str | None) -> str | None:
+    try:
+        return node_notifications.validate_email(value)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
 class StaffCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -124,6 +133,7 @@ class StaffCreate(BaseModel):
     job_role: str | None = ""
     status: StatusParam = "active"
     dingtalk_userid: str | None = None
+    email: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -145,6 +155,11 @@ class StaffCreate(BaseModel):
     def _v_userid(cls, value: str | None) -> str | None:
         return _validate_userid(value)
 
+    @field_validator("email")
+    @classmethod
+    def _v_email(cls, value: str | None) -> str | None:
+        return _validate_email(value)
+
 
 class StaffPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -153,6 +168,7 @@ class StaffPatch(BaseModel):
     department: str | None = None
     job_role: str | None = None
     status: StatusParam | None = None
+    email: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -176,10 +192,15 @@ class StaffPatch(BaseModel):
             raise ValueError("状态不能为空")
         return value
 
+    @field_validator("email")
+    @classmethod
+    def _v_email(cls, value: str | None) -> str | None:
+        return _validate_email(value)
+
     @model_validator(mode="after")
     def _require_any_field(self) -> "StaffPatch":
         if not self.model_fields_set:
-            raise ValueError("至少提供一个可修改字段：name、department、job_role、status")
+            raise ValueError("至少提供一个可修改字段：name、department、job_role、status、email")
         return self
 
 
@@ -300,6 +321,7 @@ def create_staff(
         system_role=normalize_system_role(payload.job_role),
         status=payload.status,
         dingtalk_userid=payload.dingtalk_userid,
+        email=payload.email,
         created_at=now,
         updated_at=now,
     )
@@ -339,7 +361,13 @@ def patch_staff(
     now = utcnow()
     log_changes: list[tuple[str, str | None, str | None]] = []
     changed = False
-    labels = (("name", "姓名"), ("department", "部门"), ("job_role", "岗位"), ("status", "状态"))
+    labels = (
+        ("name", "姓名"),
+        ("department", "部门"),
+        ("job_role", "岗位"),
+        ("status", "状态"),
+        ("email", "邮箱"),
+    )
     for field, label in labels:
         if field in changes and changes[field] != getattr(staff, field):
             old_value = getattr(staff, field)

@@ -11,6 +11,22 @@ class Settings(BaseSettings):
     tracker_cookie_secure: bool = True
     tracker_cookie_path: str = "/tracker"
     tracker_session_ttl_hours: int = 720
+    # 节点完成通知外发：空/未配＝对应通道跳过并记录（凭据只读环境配置，不进代码/日志）
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_timeout_seconds: float = 5
+    dingtalk_mode: str = ""
+    dingtalk_relay_url: str = ""
+    dingtalk_relay_userid: str = ""
+    dingtalk_relay_token: str = ""
+    dingtalk_client_id: str = ""
+    dingtalk_client_secret: str = ""
+    dingtalk_agent_id: str = ""
+    dingtalk_timeout_seconds: float = 5
 
 
 def get_settings() -> Settings:

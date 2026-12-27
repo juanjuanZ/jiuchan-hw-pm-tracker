@@ -136,6 +136,7 @@ def test_staff_crud_list_filters_facets_pagination(ready_client):
         "system_role",
         "status",
         "dingtalk_userid",
+        "email",
         "account_id",
         "account_username",
         "created_at",

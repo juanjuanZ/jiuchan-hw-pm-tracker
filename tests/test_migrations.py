@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.db import create_engine_for
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -798,4 +800,150 @@ def test_workbench_migration_up_down_up_preserves_existing_data(tmp_path):
     assert _count_rows(db_path, "personal_todos") == 0
     assert _count_rows(db_path, "project_follows") == 0
     assert trigger in _trigger_names(db_path)
+    assert old_tables_unchanged()
+
+
+def _table_sql(db_path, table):
+    conn = sqlite3.connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        return row[0] if row else ""
+    finally:
+        conn.close()
+
+
+def _index_names(db_path, table):
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?", (table,)
+        ).fetchall()
+        return {row[0] for row in rows if row[0]}
+    finally:
+        conn.close()
+
+
+def test_node_done_notify_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "node_done_notify_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0015_operation_logs")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO staff (id, name, department, job_role, status, created_at, updated_at) "
+            "VALUES (1, '张三', '研发部', '产品经理', 'active', "
+            "'2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '未开始')"
+        )
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at) "
+            "VALUES (1, 1, 1, 1, 'today', '2026-12-20', '', 0, 'HW-001', '旧项目', "
+            "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
+
+    up = _run_alembic(db_path, "upgrade", "0016_node_done_notify")
+    assert up.returncode == 0, up.stderr
+    assert {"material_url", "reviewer_account_id", "reviewer_name"} <= _columns(
+        db_path, "project_nodes"
+    )
+    assert "email" in _columns(db_path, "staff")
+    assert {"material_url", "operator_name"} <= _columns(db_path, "reminders")
+    node_sql = _table_sql(db_path, "project_nodes")
+    assert "fk_project_nodes_reviewer_account_id" in node_sql
+    assert "SET NULL" in node_sql
+    reminder_sql = _table_sql(db_path, "reminders")
+    assert "ck_reminders_type" in reminder_sql
+    assert "node_done" in reminder_sql
+    assert "uq_reminders_account_node_type_plan_period" in reminder_sql
+    assert {
+        "ix_reminders_account_created",
+        "ix_reminders_account_unread",
+    } <= _index_names(db_path, "reminders")
+    assert old_tables_unchanged()
+
+    # 新约束接受 node_done；旧三值行仍在
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at, "
+            "material_url, operator_name) VALUES (2, 1, 1, 1, 'node_done', "
+            "'2026-12-20', 'd1', 0, 'HW-001', '旧项目', 'SCC-800', 1, 'PRD/MRD', "
+            "'立项', '产品经理', '张三', '2026-12-20 00:00:00', "
+            "'https://example.com/a', '管理员')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert _count_rows(db_path, "reminders") == 2
+
+    down = _run_alembic(db_path, "downgrade", "0015_operation_logs")
+    assert down.returncode == 0, down.stderr
+    assert not ({"material_url", "reviewer_account_id", "reviewer_name"} & _columns(
+        db_path, "project_nodes"
+    ))
+    assert "email" not in _columns(db_path, "staff")
+    assert not ({"material_url", "operator_name"} & _columns(db_path, "reminders"))
+    assert "node_done" not in _table_sql(db_path, "reminders")
+    assert {
+        "ix_reminders_account_created",
+        "ix_reminders_account_unread",
+    } <= _index_names(db_path, "reminders")
+    # 旧行保留，node_done 行删除
+    assert _count_rows(db_path, "reminders") == 1
+    assert old_tables_unchanged()
+    conn = sqlite3.connect(db_path)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at) "
+                "VALUES (3, 1, 1, 1, 'node_done', '2026-12-20', 'd2', 0, 'HW-001', "
+                "'旧项目', 'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+                "'2026-12-20 00:00:00')"
+            )
+    finally:
+        conn.close()
+
+    again = _run_alembic(db_path, "upgrade", "0016_node_done_notify")
+    assert again.returncode == 0, again.stderr
+    assert "email" in _columns(db_path, "staff")
+    assert "node_done" in _table_sql(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 1
     assert old_tables_unchanged()

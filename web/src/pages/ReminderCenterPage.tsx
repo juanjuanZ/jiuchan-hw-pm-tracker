@@ -204,7 +204,20 @@ export function ReminderCenterView({
                           </span>
                         </td>
                         <td className="c-proj">{reminderProjectText(item)}</td>
-                        <td className="c-node">{reminderNodeText(item)}</td>
+                        <td className="c-node">
+                          <div>{reminderNodeText(item)}</div>
+                          {item.type === 'node_done' && item.material_url && (
+                            <a
+                              className="rem-link"
+                              href={item.material_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              {item.material_url}
+                            </a>
+                          )}
+                        </td>
                         <td className="c-stage">{reminderStageText(item)}</td>
                         <td className="c-date num">{item.plan_date}</td>
                         <td className="c-owner">{reminderOwnerText(item)}</td>

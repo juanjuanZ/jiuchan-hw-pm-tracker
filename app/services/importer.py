@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Project, ProjectNode
 from app.nodes import NODE_ROLES, NODE_TEMPLATE
+from app.services import node_notifications
 from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
 from app.services.operation_logs import record_operation
@@ -546,6 +547,7 @@ def apply_import(
     operator_account_id: int | None = None,
     filename: str = "",
     now: datetime | None = None,
+    pending_notifications: list | None = None,
 ) -> ImportResult:
     now = now or utcnow()
     operator_label = f"导入（{actor}）"
@@ -578,19 +580,19 @@ def apply_import(
                 db.flush()
                 for node in parsed.nodes:
                     template = NODE_TEMPLATE[node.node_no - 1]
-                    db.add(
-                        ProjectNode(
-                            project_id=project.id,
-                            node_no=node.node_no,
-                            name=template.name,
-                            owner_role=template.role,
-                            owner_name=node.owner_name,
-                            owner_account_id=None,
-                            status=node.status,
-                            plan_date=node.plan_date,
-                            actual_date=node.actual_date,
-                        )
+                    row = ProjectNode(
+                        project_id=project.id,
+                        node_no=node.node_no,
+                        name=template.name,
+                        owner_role=template.role,
+                        owner_name=node.owner_name,
+                        owner_account_id=None,
+                        status=node.status,
+                        plan_date=node.plan_date,
+                        actual_date=node.actual_date,
                     )
+                    db.add(row)
+                    db.flush()
                     record_node_changes(
                         db,
                         project,
@@ -609,6 +611,19 @@ def apply_import(
                         source="导入",
                         now=now,
                     )
+                    if node.status == "已完成":
+                        event = node_notifications.build_event(
+                            project=project,
+                            node=row,
+                            before={},
+                            operator=operator_label,
+                            operator_account_id=operator_account_id,
+                            source="导入",
+                            occurred_at=now,
+                        )
+                        node_notifications.notify_node_done(
+                            db, event, pending_notifications
+                        )
                 record_operation(
                     db,
                     module="项目",
@@ -675,6 +690,7 @@ def apply_import(
                         owner_account_id=None,
                     )
                     db.add(row)
+                    db.flush()
                 row.name = template.name
                 if row.owner_role not in NODE_ROLES:
                     row.owner_role = template.role
@@ -696,6 +712,17 @@ def apply_import(
                     source="导入",
                     now=now,
                 )
+                if row.status == "已完成" and before.get("status") != "已完成":
+                    event = node_notifications.build_event(
+                        project=project,
+                        node=row,
+                        before=before,
+                        operator=operator_label,
+                        operator_account_id=operator_account_id,
+                        source="导入",
+                        occurred_at=now,
+                    )
+                    node_notifications.notify_node_done(db, event, pending_notifications)
             if old_status != parsed.status:
                 record_operation(
                     db,

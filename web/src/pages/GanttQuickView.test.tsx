@@ -73,6 +73,9 @@ function projectNode(overrides: Partial<ProjectNode> = {}): ProjectNode {
     actual_start_date: null,
     actual_date: null,
     node_progress: 35,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
     ...overrides,
   };
 }
@@ -107,6 +110,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_start_date: '',
       actual_date: '',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     });
   });
 
@@ -154,6 +160,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_start_date: null,
       actual_date: '2026-12-18',
+      material_url: null,
+      reviewer_name: null,
+      reviewer_account_id: null,
     });
     expect(mockedGetProject).toHaveBeenCalledWith(1);
     expect(result.ok).toBe(true);
@@ -278,6 +287,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_start_date: '',
       actual_date: '',
+      material_url: '',
+      reviewer_name: '',
+      reviewer_account_id: null,
     });
     expect(result).toEqual({
       ok: false,

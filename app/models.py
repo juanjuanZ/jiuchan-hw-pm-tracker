@@ -43,6 +43,7 @@ class Staff(Base):
         String(16), nullable=False, default="active", server_default="active"
     )
     dingtalk_userid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
@@ -135,6 +136,16 @@ class ProjectNode(Base):
     owner_account_id: Mapped[int | None] = mapped_column(
         ForeignKey("admin.id", ondelete="SET NULL"), nullable=True
     )
+    material_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reviewer_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "admin.id",
+            ondelete="SET NULL",
+            name="fk_project_nodes_reviewer_account_id",
+        ),
+        nullable=True,
+    )
+    reviewer_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
@@ -293,7 +304,7 @@ class Reminder(Base):
             name="uq_reminders_account_node_type_plan_period",
         ),
         CheckConstraint(
-            "reminder_type IN ('due_soon','today','overdue')",
+            "reminder_type IN ('due_soon','today','overdue','node_done')",
             name="ck_reminders_type",
         ),
         Index(
@@ -340,6 +351,8 @@ class Reminder(Base):
     owner_name: Mapped[str] = mapped_column(
         String(64), nullable=False, default="", server_default=""
     )
+    material_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    operator_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

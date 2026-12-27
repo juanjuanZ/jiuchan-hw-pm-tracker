@@ -31,6 +31,17 @@ export function ownerOptionLabel(account: Account, options: Account[] = []): str
     : account.display_name;
 }
 
+export function reviewerAccountLabel(account: Account, options: Account[] = []): string {
+  const duplicated = options.some(
+    (a) => a.id !== account.id && a.display_name === account.display_name,
+  );
+  const role = account.job_role || '—';
+  const base = `${account.display_name} · ${role}`;
+  return duplicated ? `${base}（${account.username}）` : base;
+}
+
+export type OwnerPickerVariant = 'owner' | 'reviewer';
+
 export function normalizeOwnerSearch(raw: string): string {
   return raw.normalize('NFKC').trim().toLowerCase();
 }
@@ -83,17 +94,21 @@ export function ownerOptionsFor(
   accounts: Account[],
   query: string,
   staffOptions: StaffOption[] = [],
+  variant: OwnerPickerVariant = 'owner',
 ): OwnerOption[] {
   const active = activeOwnerOptions(accounts);
-  const uncovered = uncoveredOwnerAccounts(accounts, staffOptions);
+  const reviewer = variant === 'reviewer';
+  const uncovered = reviewer ? active : uncoveredOwnerAccounts(accounts, staffOptions);
   const q = normalizeOwnerSearch(query);
-  const matchedStaff = q
-    ? staffOptions.filter((staff) =>
-        [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
-          normalizeOwnerSearch(field ?? '').includes(q),
-        ),
-      )
-    : staffOptions;
+  const matchedStaff = reviewer
+    ? []
+    : q
+      ? staffOptions.filter((staff) =>
+          [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
+            normalizeOwnerSearch(field ?? '').includes(q),
+          ),
+        )
+      : staffOptions;
   const matchedAccounts = q
     ? uncovered.filter((account) =>
         [account.display_name, account.username, account.job_role].some((field) =>
@@ -110,7 +125,9 @@ export function ownerOptionsFor(
     ...matchedAccounts.map((account) => ({
       kind: 'account' as const,
       account,
-      label: ownerAccountLabel(account, active, staffOptions),
+      label: reviewer
+        ? reviewerAccountLabel(account, active)
+        : ownerAccountLabel(account, active, staffOptions),
     })),
   ];
   const manualName = query.trim();
@@ -118,7 +135,7 @@ export function ownerOptionsFor(
     options.unshift({
       kind: 'manual',
       name: manualName,
-      label: `使用『${manualName}』作为负责人（手填，不关联账号）`,
+      label: `使用『${manualName}』作为${reviewer ? '审核人' : '负责人'}（手填，不关联账号）`,
     });
   }
   return options;
@@ -128,11 +145,16 @@ export function ownerInputLabel(
   value: OwnerFields,
   accounts: Account[],
   staffOptions: StaffOption[] = [],
+  variant: OwnerPickerVariant = 'owner',
 ): string {
   if (value.owner_account_id !== null) {
     const active = activeOwnerOptions(accounts);
     const account = active.find((a) => a.id === value.owner_account_id);
-    if (account) return ownerAccountLabel(account, active, staffOptions);
+    if (account) {
+      return variant === 'reviewer'
+        ? reviewerAccountLabel(account, active)
+        : ownerAccountLabel(account, active, staffOptions);
+    }
     return value.owner || '未知账号';
   }
   return value.owner;
@@ -201,6 +223,7 @@ export default function OwnerPicker({
   disabled = false,
   ownerLabel = '项目负责人',
   defaultRole = DEFAULT_OWNER_ROLE,
+  variant = 'owner',
   onChange,
 }: {
   accountId: string;
@@ -217,6 +240,7 @@ export default function OwnerPicker({
   disabled?: boolean;
   ownerLabel?: string;
   defaultRole?: string;
+  variant?: OwnerPickerVariant;
   onChange: (next: OwnerFields) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -224,8 +248,11 @@ export default function OwnerPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = `${accountId}-listbox`;
-  const selectedLabel = ownerInputLabel(value, accounts, staffOptions);
-  const listOptions = open ? ownerOptionsFor(accounts, query ?? '', staffOptions) : [];
+  const reviewer = variant === 'reviewer';
+  const noun = reviewer ? '审核人' : '负责人';
+  const effectiveStaff = reviewer ? [] : staffOptions;
+  const selectedLabel = ownerInputLabel(value, accounts, effectiveStaff, variant);
+  const listOptions = open ? ownerOptionsFor(accounts, query ?? '', effectiveStaff, variant) : [];
   const active =
     listOptions.length > 0 ? Math.min(activeIndex, listOptions.length - 1) : -1;
   const hasValue = value.owner.trim() !== '' || value.owner_account_id !== null;
@@ -331,7 +358,7 @@ export default function OwnerPicker({
               <button
                 type="button"
                 className="owner-clear"
-                aria-label="清空负责人"
+                aria-label={`清空${noun}`}
                 disabled={disabled}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
@@ -391,19 +418,21 @@ export default function OwnerPicker({
           )}
         </p>
       )}
-      <Field label="岗位" htmlFor={roleButtonId ?? roleId} optional>
-        <Select
-          id={roleId}
-          inputId={roleInputId}
-          buttonId={roleButtonId}
-          listId={roleListId}
-          value={value.owner_role}
-          disabled={disabled}
-          options={roleOptions.map((role) => ({ value: role, label: role }))}
-          placeholder="请选择岗位"
-          onChange={(next) => onChange({ ...value, owner_role: next })}
-        />
-      </Field>
+      {!reviewer && (
+        <Field label="岗位" htmlFor={roleButtonId ?? roleId} optional>
+          <Select
+            id={roleId}
+            inputId={roleInputId}
+            buttonId={roleButtonId}
+            listId={roleListId}
+            value={value.owner_role}
+            disabled={disabled}
+            options={roleOptions.map((role) => ({ value: role, label: role }))}
+            placeholder="请选择岗位"
+            onChange={(next) => onChange({ ...value, owner_role: next })}
+          />
+        </Field>
+      )}
     </>
   );
 }

@@ -71,6 +71,29 @@ export function dateFormatError(raw: string): string {
   return `日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「${String(raw ?? '').trim()}」）`;
 }
 
+const MATERIAL_URL_INVALID =
+  '输出资料链接需以 http:// 或 https:// 开头且是有效地址（如 https://example.com/doc）';
+
+export function materialUrlError(raw: string | null | undefined): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  if (text.length > 500) {
+    return `输出资料链接不能超过 500 字（当前 ${text.length} 字）`;
+  }
+  const match = /^(https?):\/\/([^/?#\s]+)([^\s]*)$/i.exec(text);
+  if (!match) return MATERIAL_URL_INVALID;
+  return '';
+}
+
+export function emailError(raw: string | null | undefined): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const valid =
+    text.length <= 254 &&
+    /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(text);
+  return valid ? '' : '邮箱格式不正确，例如 name@example.com';
+}
+
 export function planDateRangeError(start: string, finish: string): string {
   const s = String(start ?? '').trim();
   const e = String(finish ?? '').trim();

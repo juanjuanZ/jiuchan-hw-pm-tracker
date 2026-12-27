@@ -88,6 +88,9 @@ const detail: ProjectDetail = {
       actual_start_date: null,
       actual_date: '2026-11-30',
       node_progress: null,
+      material_url: null,
+      reviewer_account_id: null,
+      reviewer_name: null,
     },
   ],
   status_logs: [
@@ -500,6 +503,9 @@ describe('patchNode', () => {
       actual_start_date: null,
       actual_date: null,
       node_progress: null,
+      material_url: null,
+      reviewer_account_id: null,
+      reviewer_name: null,
     };
     mock.mockResolvedValue(jsonResponse(node));
 

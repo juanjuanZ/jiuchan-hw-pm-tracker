@@ -1,13 +1,22 @@
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from app.auth import AuthContext, actor_label, get_db, require_active_auth, require_admin
+from app.auth import (
+    AuthContext,
+    actor_label,
+    get_app_settings,
+    get_db,
+    require_active_auth,
+    require_admin,
+)
+from app.config import Settings
 from app.models import Project
 from app.nodes import NODE_ROLES
+from app.services import node_notifications
 from app.services import operation_logs as operation_log_service
 from app.services import projects as project_service
 from app.services.projects import ProjectFilters
@@ -175,6 +184,9 @@ class NodePatch(BaseModel):
     actual_start_date: date | None = None
     actual_date: date | None = None
     owner_account_id: int | None = None
+    material_url: str | None = None
+    reviewer_account_id: int | None = None
+    reviewer_name: str | None = None
 
     @field_validator("owner_name")
     @classmethod
@@ -215,7 +227,8 @@ class NodePatch(BaseModel):
         if not self.model_fields_set:
             raise ValueError(
                 "至少提供一个可修改字段：owner_name、owner_role、owner_account_id、"
-                "status、node_progress、plan_start_date、plan_date、actual_start_date、actual_date"
+                "status、node_progress、plan_start_date、plan_date、actual_start_date、"
+                "actual_date、material_url、reviewer_account_id、reviewer_name"
             )
         return self
 
@@ -343,10 +356,13 @@ def patch_node(
     project_id: int,
     node_no: int,
     payload: NodePatch,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_active_auth),
+    settings: Settings = Depends(get_app_settings),
 ):
-    return project_service.update_node(
+    pending: list = []
+    result = project_service.update_node(
         db,
         project_id,
         node_no,
@@ -354,4 +370,10 @@ def patch_node(
         actor_id=auth.admin.id,
         actor_role=auth.admin.role,
         updated_by=actor_label(auth.admin),
+        pending_notifications=pending,
     )
+    for event in pending:
+        background_tasks.add_task(
+            node_notifications.deliver_external, db.get_bind(), event, settings
+        )
+    return result

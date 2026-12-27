@@ -776,6 +776,17 @@ button.auto-lag-btn:focus-visible {
 .nrow.nhead{height:auto;min-height:30px;background:#FAFBFC;font-size:12px;color:var(--ink2);border-bottom:1px solid var(--line);border-radius:0}
 .n-idx{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .n-name{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35}
+.n-meta-row{display:flex;align-items:center;flex-wrap:wrap;gap:2px 4px;margin-top:2px;font-size:12px;color:var(--ink2);line-height:1.4;min-width:0}
+.n-meta-k{color:var(--ink3);flex:none}
+.n-meta-row .nv{min-height:22px;padding:1px 4px;font-size:12px}
+.n-meta-row .nv.edit{padding-right:16px}
+.n-meta-row .nv .pencil{right:1px;opacity:1}
+.n-meta-link{color:var(--brand);overflow-wrap:anywhere;word-break:break-all;min-width:0}
+.n-meta-trigger{flex:none;min-height:20px!important;height:20px}
+.n-meta-editor{flex:1 1 160px;min-width:120px;max-width:100%}
+.n-meta-editor .inline-input{height:28px;font-size:12px;padding:0 8px}
+.n-meta-editor .op.is-inline .op-input{height:28px;font-size:12px}
+.n-meta-err{flex-basis:100%;color:var(--danger);font-size:12px;line-height:1.35}
 .project-detail .ncell{position:relative;display:flex;align-items:center;height:auto;min-height:32px;min-width:0;max-width:100%}
 .n-owner{min-width:0;color:var(--ink2);font-size:13px}
 .ncell-owner{gap:0;flex-wrap:wrap;align-content:center;white-space:normal;overflow:visible}

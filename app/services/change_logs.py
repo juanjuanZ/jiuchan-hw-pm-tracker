@@ -18,6 +18,9 @@ NODE_CHANGE_FIELDS: tuple[tuple[str, str], ...] = (
     ("plan_date", "计划完成日"),
     ("actual_start_date", "实际开始日"),
     ("actual_date", "实际完成日"),
+    ("material_url", "输出资料链接"),
+    ("reviewer_name", "审核人"),
+    ("reviewer_account_id", "审核人账号"),
 )
 FIELD_LABELS = dict(NODE_CHANGE_FIELDS)
 FIELD_KEYS = {label: key for key, label in NODE_CHANGE_FIELDS}
@@ -82,7 +85,7 @@ def record_node_changes(
         new_value = normalize_value(key, after.get(key))
         if old_value == new_value:
             continue
-        if key == "owner_account_id":
+        if key in ("owner_account_id", "reviewer_account_id"):
             old_value = _account_text(db, before.get(key))
             new_value = _account_text(db, after.get(key))
         created.append(

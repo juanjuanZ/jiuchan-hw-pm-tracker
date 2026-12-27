@@ -9,6 +9,8 @@ const ganttCss = readFileSync(new URL('./pages/GanttPage.css', import.meta.url),
 const listCss = readFileSync(new URL('./pages/ProjectListPage.css', import.meta.url), 'utf8');
 const ownerCss = readFileSync(new URL('./components/OwnerPicker.css', import.meta.url), 'utf8');
 const workbenchCss = readFileSync(new URL('./pages/WorkbenchPage.css', import.meta.url), 'utf8');
+const reminderCss = readFileSync(new URL('./pages/ReminderCenterPage.css', import.meta.url), 'utf8');
+const settingsCss = readFileSync(new URL('./pages/ReminderSettingsPage.css', import.meta.url), 'utf8');
 
 describe('token v2.0/v2.1 baseline', () => {
   it('defines lift and shadow tokens and control hover/active motion', () => {
@@ -107,6 +109,19 @@ describe('token v2.0/v2.1 baseline', () => {
       /\.nrow\.is-focused \{\s*background: var\(--brand-soft\);\s*box-shadow: inset 0 0 0 2px var\(--brand-line\);\s*\}/,
     );
     expect(detailCss).toContain('.node-row.is-focused td {');
+  });
+
+  it('uses existing semantic tokens for v0.20.0 node done notification styles', () => {
+    expect(reminderCss).toMatch(
+      /\.tag-done \{\s*color: var\(--ok\);\s*background: var\(--ok-soft\);\s*border-color: var\(--ok-line\);\s*\}/,
+    );
+    expect(reminderCss).toContain('color: var(--brand);');
+    expect(settingsCss).toMatch(/\.set-hint \{[^}]*color: var\(--ink3\);/);
+    expect(detailCss).toContain(
+      'grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px',
+    );
+    expect(reminderCss).not.toMatch(/--(red|orange|green)/);
+    expect(settingsCss).not.toMatch(/--(red|orange|green)/);
   });
 
   it('has no token baseline comments in application source', () => {

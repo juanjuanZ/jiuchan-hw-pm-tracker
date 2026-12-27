@@ -47,6 +47,9 @@ function node(over: Partial<ProjectNode> & Pick<ProjectNode, 'node_no' | 'name'>
     plan_date: null,
     actual_start_date: null,
     actual_date: null,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
     ...over,
   };
 }

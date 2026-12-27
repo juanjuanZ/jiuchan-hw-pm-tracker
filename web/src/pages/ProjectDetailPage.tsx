@@ -34,6 +34,7 @@ import Toast from '../components/Toast';
 import {
   dateFormatError,
   focusFirstInvalid,
+  materialUrlError,
   planDateRangeError,
   requiredError,
 } from '../components/formValidation';
@@ -328,6 +329,9 @@ const OPERATION_FIELD_LABELS: Record<string, string> = {
   plan_start_date: '计划开始日',
   plan_date: '计划完成日',
   actual_date: '实际完成日',
+  material_url: '输出资料链接',
+  reviewer_name: '审核人',
+  reviewer_account_id: '审核人账号',
 };
 
 export function operationFieldLabel(
@@ -549,6 +553,9 @@ export type NodeEditForm = {
   plan_date: string;
   actual_start_date: string;
   actual_date: string;
+  material_url: string;
+  reviewer_name: string;
+  reviewer_account_id: number | null;
 };
 
 export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
@@ -570,6 +577,9 @@ export function nodeEditFormFromNode(node: ProjectNode): NodeEditForm {
     plan_date: toDateInputValue(node.plan_date),
     actual_start_date: toDateInputValue(node.actual_start_date),
     actual_date: toDateInputValue(node.actual_date),
+    material_url: node.material_url ?? '',
+    reviewer_name: node.reviewer_name ?? '',
+    reviewer_account_id: node.reviewer_account_id ?? null,
   };
 }
 
@@ -608,6 +618,8 @@ export function buildNodePatch(
     pairErrors.actual_date ??
     pairErrors.plan_start_date;
   if (pairError) return { error: pairError };
+  const materialError = materialUrlError(form.material_url);
+  if (materialError) return { error: materialError };
   let nodeProgress: number | null;
   if (form.status === '已完成') {
     nodeProgress = 100;
@@ -627,6 +639,7 @@ export function buildNodePatch(
     plan_date: planDate || null,
     actual_start_date: actualStart || null,
     actual_date: actualDate || null,
+    material_url: form.material_url.trim() || null,
   };
   if (options?.member) return { patch: base };
   return {
@@ -635,6 +648,8 @@ export function buildNodePatch(
       owner_name: form.owner_name.trim(),
       owner_role: form.owner_role,
       owner_account_id: form.owner_account_id ?? null,
+      reviewer_name: form.reviewer_name.trim() || null,
+      reviewer_account_id: form.reviewer_account_id ?? null,
     },
   };
 }
@@ -648,7 +663,8 @@ export type NodeFieldErrors = Partial<
     | 'plan_start_date'
     | 'plan_date'
     | 'actual_start_date'
-    | 'actual_date',
+    | 'actual_date'
+    | 'material_url',
     string
   >
 >;
@@ -658,6 +674,8 @@ export const NODE_EDIT_FIELD_IDS = [
   'n-edit-owner-account',
   'n-edit-owner',
   'n-role-btn',
+  'n-edit-reviewer-account',
+  'n-edit-material',
   'n-edit-progress',
   'n-edit-plan-start',
   'n-edit-plan',
@@ -700,6 +718,8 @@ export function nodeFormFieldErrors(form: NodeEditForm): NodeFieldErrors {
       if (check.error) errors.node_progress = check.error;
     }
   }
+  const materialError = materialUrlError(form.material_url);
+  if (materialError) errors.material_url = materialError;
   return errors;
 }
 
@@ -970,6 +990,61 @@ export function NodeEditDialog({
                 }
               />
             )}
+            {member ? (
+              <Field label="审核人" htmlFor="n-edit-reviewer" optional>
+                <input
+                  id="n-edit-reviewer"
+                  type="text"
+                  value={form.reviewer_name}
+                  disabled
+                />
+              </Field>
+            ) : (
+              <OwnerPicker
+                variant="reviewer"
+                ownerLabel="审核人"
+                accountId="n-edit-reviewer-account"
+                ownerId="n-edit-reviewer"
+                roleId="n-edit-reviewer-role"
+                value={{
+                  owner: form.reviewer_name,
+                  owner_role: '',
+                  owner_account_id: form.reviewer_account_id,
+                }}
+                accounts={accounts}
+                disabled={saving}
+                onChange={(next) =>
+                  applyForm({
+                    ...form,
+                    reviewer_name: next.owner,
+                    reviewer_account_id: next.owner_account_id,
+                  })
+                }
+              />
+            )}
+            <Field
+              label="输出资料链接"
+              htmlFor="n-edit-material"
+              optional
+              error={errors.material_url}
+            >
+              <input
+                id="n-edit-material"
+                type="text"
+                inputMode="url"
+                placeholder="https://example.com/doc"
+                value={form.material_url}
+                disabled={saving}
+                onBlur={() => validateOnBlur(['material_url'])}
+                onChange={(event) =>
+                  applyForm(
+                    { ...form, material_url: event.target.value },
+                    ['material_url'],
+                    false,
+                  )
+                }
+              />
+            </Field>
             <Field
               label="节点进度%"
               htmlFor="n-edit-progress"
@@ -2389,6 +2464,15 @@ export default function ProjectDetailPage({
     }
     if (form.actual_date !== toDateInputValue(original.actual_date)) {
       parts.push(`实际完成日 ${form.actual_date || '空'}`);
+    }
+    if (form.material_url !== (original.material_url ?? '')) {
+      parts.push(`输出资料链接 ${form.material_url || '空'}`);
+    }
+    if (
+      form.reviewer_name !== (original.reviewer_name ?? '') ||
+      (form.reviewer_account_id ?? null) !== (original.reviewer_account_id ?? null)
+    ) {
+      parts.push(`审核人 ${form.reviewer_name || '空'}`);
     }
     return parts.join('；') || '未修改';
   }

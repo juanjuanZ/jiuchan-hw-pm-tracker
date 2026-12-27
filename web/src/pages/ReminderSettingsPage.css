@@ -65,6 +65,14 @@
   color: var(--ink);
 }
 
+.set-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink3);
+}
+
 .set-val {
   display: inline-flex;
   align-items: center;

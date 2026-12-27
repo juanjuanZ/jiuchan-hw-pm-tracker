@@ -15,7 +15,8 @@ import Collapse from '../components/Collapse';
 import DateBox from '../components/DateBox';
 import OwnerCombo from '../components/OwnerCombo';
 import { placePop, portalToBody } from '../components/popPosition';
-import { dateFormatError } from '../components/formValidation';
+import { dateFormatError, materialUrlError } from '../components/formValidation';
+import { reviewerAccountLabel } from '../components/OwnerPicker';
 import {
   NODE_DATE_API,
   NODE_DATE_FIELDS,
@@ -46,12 +47,25 @@ const NODE_FIELD_LABELS = {
   planEnd: '计划完成日',
   actualStart: '实际开始日期',
   actualEnd: '实际完成日',
+  reviewer: '审核人',
+  material_url: '输出资料链接',
 } as const;
 
 type NodeField = keyof typeof NODE_FIELD_LABELS;
-type CellField = 'owner' | 'status' | 'progress' | NodeDateField;
+type CellField = 'owner' | 'status' | 'progress' | NodeDateField | 'reviewer' | 'material_url';
 
 export const NODE_INLINE_FIELD_LABELS = NODE_FIELD_LABELS;
+
+export function reviewerDisplayText(
+  node: Pick<ProjectNode, 'reviewer_account_id' | 'reviewer_name'>,
+  accounts: Account[] = [],
+): string {
+  if (node.reviewer_account_id != null) {
+    const account = accounts.find((item) => item.id === node.reviewer_account_id);
+    if (account) return reviewerAccountLabel(account, accounts);
+  }
+  return (node.reviewer_name ?? '').trim();
+}
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
@@ -153,15 +167,20 @@ export default function ProjectNodeTable({
   const [inline, setInline] = useState<InlineState | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [progressText, setProgressText] = useState('');
+  const [materialText, setMaterialText] = useState('');
   const [ownerDraft, setOwnerDraft] = useState<string | null>(null);
   const [ownerNonce, setOwnerNonce] = useState(0);
+  const [reviewerDraft, setReviewerDraft] = useState<string | null>(null);
+  const [reviewerNonce, setReviewerNonce] = useState(0);
   const templateRoles = useRef<Record<number, string>>({});
   const cellRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const errRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const popRef = useRef<HTMLDivElement>(null);
   const progressInputRef = useRef<HTMLInputElement>(null);
+  const materialInputRef = useRef<HTMLInputElement>(null);
   const progressDoneRef = useRef(false);
+  const materialDoneRef = useRef(false);
   const pendingRef = useRef<Set<string>>(new Set());
 
   const allNodes = groups.flatMap((group) => group.nodes);
@@ -180,6 +199,9 @@ export default function ProjectNodeTable({
 
   function nodePerm(node: ProjectNode, field: NodeField): boolean {
     if (stopped) return false;
+    if (field === 'reviewer') {
+      return !isMember;
+    }
     if (isMember) {
       const own = canEditNode
         ? canEditNode(node)
@@ -277,9 +299,17 @@ export default function ProjectNodeTable({
       progressDoneRef.current = false;
       setProgressText(nodeProgressInput(current));
     }
+    if (field === 'material_url') {
+      materialDoneRef.current = false;
+      setMaterialText(current.material_url ?? '');
+    }
     if (field === 'owner') {
       setOwnerDraft(null);
       setOwnerNonce((n) => n + 1);
+    }
+    if (field === 'reviewer') {
+      setReviewerDraft(null);
+      setReviewerNonce((n) => n + 1);
     }
     if (field === 'role' || field === 'status') {
       const opts: readonly string[] = field === 'status' ? NODE_STATUSES : OWNER_ROLES;
@@ -421,6 +451,94 @@ export default function ProjectNodeTable({
     }
   }
 
+  async function handleReviewerPick(
+    node: ProjectNode,
+    name: string,
+    _role: string | null,
+    isAccount: boolean,
+    accountId?: number | null,
+  ) {
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    const patch: NodePatch = {
+      reviewer_account_id: isAccount && accountId != null ? accountId : null,
+      reviewer_name: name.trim() || null,
+    };
+    const ok = await saveNodePatch(
+      current,
+      'reviewer',
+      patch,
+      '已保存',
+      name,
+      'reviewer',
+    );
+    if (ok) {
+      closeInlineAfterSave(nodeId, 'reviewer');
+    } else {
+      setReviewerDraft(name);
+      setReviewerNonce((n) => n + 1);
+    }
+  }
+
+  async function handleReviewerClear(node: ProjectNode) {
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    const ok = await saveNodePatch(
+      current,
+      'reviewer',
+      { reviewer_account_id: null, reviewer_name: null },
+      '已保存',
+      '',
+      'reviewer',
+    );
+    if (ok) {
+      closeInlineAfterSave(nodeId, 'reviewer');
+    } else {
+      setReviewerDraft('');
+      setReviewerNonce((n) => n + 1);
+    }
+  }
+
+  function finishMaterial(node: ProjectNode, save: boolean) {
+    if (materialDoneRef.current) return;
+    const current = currentOf(node.node_no, node);
+    const nodeId = nodeDomId(pid, current.node_no);
+    if (!save) {
+      materialDoneRef.current = true;
+      closeInline(true);
+      return;
+    }
+    const raw = materialInputRef.current?.value ?? materialText;
+    const err = materialUrlError(raw);
+    if (err) {
+      materialDoneRef.current = false;
+      setNodeErr(nodeId, 'material_url', err);
+      return;
+    }
+    const value = raw.trim();
+    if (value === (current.material_url ?? '')) {
+      materialDoneRef.current = true;
+      closeInline(false);
+      return;
+    }
+    materialDoneRef.current = true;
+    void (async () => {
+      const ok = await saveNodePatch(
+        current,
+        'material_url',
+        { material_url: value || null },
+        '已保存',
+        raw,
+        'material_url',
+      );
+      if (ok) {
+        closeInlineAfterSave(nodeId, 'material_url');
+      } else {
+        materialDoneRef.current = false;
+      }
+    })();
+  }
+
   function handleNodeDateCommit(node: ProjectNode, field: NodeDateField, value: string): string | null {
     const current = currentOf(node.node_no, node);
     const nodeId = nodeDomId(pid, current.node_no);
@@ -514,6 +632,15 @@ export default function ProjectNodeTable({
     if (!inline || inline.field !== 'progress') return;
     if (typeof window === 'undefined') return;
     const input = progressInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [inline]);
+
+  useEffect(() => {
+    if (!inline || inline.field !== 'material_url') return;
+    if (typeof window === 'undefined') return;
+    const input = materialInputRef.current;
     if (!input) return;
     input.focus();
     input.select();
@@ -654,6 +781,14 @@ export default function ProjectNodeTable({
       const ownerControls = 'node-inline-owner-list';
       const rolePopId = `npop-${nodeId}-role`;
       const statusPopId = `npop-${nodeId}-status`;
+      const reviewerText = reviewerDisplayText(node, accounts);
+      const reviewerInner = reviewerText ? (
+        reviewerText
+      ) : (
+        <span className="empty-v">—</span>
+      );
+      const materialEditable = nodePerm(node, 'material_url');
+      const materialValue = node.material_url ?? '';
 
       return (
         <div
@@ -663,8 +798,132 @@ export default function ProjectNodeTable({
           key={node.node_no}
         >
           <div className="n-idx">{pad2(node.node_no)}</div>
-          <div className="n-name" title={node.name}>
-            {node.name}
+          <div
+            className="n-name"
+            data-nnode={nodeId}
+            ref={(el) => {
+              cellRefs.current[`${nodeId}:reviewer`] = el;
+              cellRefs.current[`${nodeId}:material_url`] = el;
+            }}
+          >
+            <div className="n-name-txt" title={node.name}>
+              {node.name}
+            </div>
+            <div className="n-meta-row">
+              <span className="n-meta-k">审核人：</span>
+              {renderTrigger(node, nodeId, 'reviewer', reviewerInner)}
+              {editingField === 'reviewer' && (
+                <div className="n-meta-editor">
+                  <OwnerCombo
+                    key={`${nodeId}:reviewer:${reviewerNonce}`}
+                    mode="inline"
+                    variant="reviewer"
+                    inputId={`nin-${nodeId}-reviewer`}
+                    ariaLabel="审核人"
+                    accounts={accounts}
+                    query={reviewerDraft}
+                    selected={{
+                      name: node.reviewer_name || '',
+                      isAccount: node.reviewer_account_id != null,
+                    }}
+                    onPick={(name, role, isAccount, accountId) =>
+                      handleReviewerPick(node, name, role, isAccount, accountId)
+                    }
+                    onClear={() => handleReviewerClear(node)}
+                    onCancel={() => closeInline(true)}
+                  />
+                </div>
+              )}
+              {errors[`${nodeId}:reviewer`] && (
+                <div className="n-meta-err" role="alert">
+                  {errors[`${nodeId}:reviewer`]}
+                </div>
+              )}
+            </div>
+            <div className="n-meta-row">
+              <span className="n-meta-k">输出资料链接：</span>
+              {materialValue ? (
+                <a
+                  className="n-meta-link"
+                  href={materialValue}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {materialValue}
+                </a>
+              ) : (
+                <span className="empty-v">—</span>
+              )}
+              {materialEditable && (
+                <button
+                  type="button"
+                  ref={(el) => {
+                    triggerRefs.current[`${nodeId}:material_url`] = el;
+                  }}
+                  className={`nv edit n-meta-trigger${
+                    editingField === 'material_url' ? ' is-editing' : ''
+                  }`}
+                  id={`nf-${nodeId}-material_url`}
+                  data-node={nodeId}
+                  data-nfield="material_url"
+                  aria-label="修改输出资料链接"
+                  aria-expanded={editingField === 'material_url' ? 'true' : 'false'}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openNodeInline(node, 'material_url');
+                  }}
+                >
+                  <PencilIcon />
+                </button>
+              )}
+              {editingField === 'material_url' && (
+                <div className="n-meta-editor">
+                  <input
+                    ref={materialInputRef}
+                    className={`inline-input${
+                      errors[`${nodeId}:material_url`] ? ' invalid' : ''
+                    }`}
+                    id={`nin-${nodeId}-material_url`}
+                    type="text"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="输出资料链接"
+                    aria-expanded="true"
+                    aria-invalid={errors[`${nodeId}:material_url`] ? 'true' : undefined}
+                    placeholder="https://example.com/doc"
+                    value={materialText}
+                    autoFocus
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setMaterialText(next);
+                      if (errors[`${nodeId}:material_url`]) {
+                        clearNodeErr(nodeId, 'material_url');
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        finishMaterial(node, true);
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        finishMaterial(node, false);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!materialDoneRef.current) finishMaterial(node, true);
+                    }}
+                  />
+                </div>
+              )}
+              {errors[`${nodeId}:material_url`] && (
+                <div className="n-meta-err" role="alert">
+                  {errors[`${nodeId}:material_url`]}
+                </div>
+              )}
+            </div>
           </div>
           <div
             className="ncell ncell-owner n-owner"

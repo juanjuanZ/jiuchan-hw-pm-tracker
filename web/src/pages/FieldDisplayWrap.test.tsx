@@ -211,6 +211,7 @@ describe('全站字段值完整显示（显示框自适应，不省略号截断�
       owner_name: '张三', owner_account_id: 2, updated_by: null, status: '已完成',
       plan_start_date: '2026-09-01', plan_date: '2026-09-15', actual_start_date: '2026-09-01',
       actual_date: '2026-09-15', node_progress: 100,
+      material_url: null, reviewer_account_id: null, reviewer_name: null,
     };
     const progress: Record<string, PhaseProgress> = {
       立项: { completed: 1, applicable: 1 }, EVT: { completed: 0, applicable: 0 },
