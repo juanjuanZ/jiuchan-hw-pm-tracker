@@ -31,6 +31,7 @@ import Select from '../components/Select';
 import SuccessTick from '../components/SuccessTick';
 import {
   displayNameError,
+  emailError,
   firstErrorKey,
   focusFirstInvalid,
 } from '../components/formValidation';
@@ -140,6 +141,7 @@ export type StaffFormValues = {
   department: string;
   job_role: string;
   status: StaffStatus;
+  email: string;
 };
 
 export type StaffFieldKey = keyof StaffFormValues;
@@ -149,6 +151,7 @@ export const EMPTY_STAFF_FORM: StaffFormValues = {
   department: '',
   job_role: '',
   status: 'active',
+  email: '',
 };
 
 export const STAFF_FIELD_IDS: Record<StaffFieldKey, string> = {
@@ -156,9 +159,16 @@ export const STAFF_FIELD_IDS: Record<StaffFieldKey, string> = {
   department: 'staff-department',
   job_role: 'staff-job',
   status: 'staff-status',
+  email: 'staff-email',
 };
 
-export const STAFF_FIELD_ORDER: StaffFieldKey[] = ['name', 'department', 'job_role', 'status'];
+export const STAFF_FIELD_ORDER: StaffFieldKey[] = [
+  'name',
+  'department',
+  'job_role',
+  'email',
+  'status',
+];
 
 export function staffFormFrom(staff: Staff): StaffFormValues {
   return {
@@ -166,6 +176,7 @@ export function staffFormFrom(staff: Staff): StaffFormValues {
     department: staff.department,
     job_role: staff.job_role,
     status: staff.status,
+    email: staff.email ?? '',
   };
 }
 
@@ -175,6 +186,8 @@ export function validateStaffForm(
   const errors: Partial<Record<StaffFieldKey, string>> = {};
   const nameErr = displayNameError(form.name);
   if (nameErr) errors.name = nameErr;
+  const emailErr = emailError(form.email ?? '');
+  if (emailErr) errors.email = emailErr;
   if (!(form.status in STAFF_STATUS_LABELS)) {
     errors.status = '在职状态无效，请重新选择';
   }
@@ -187,11 +200,13 @@ export function buildStaffCreate(
   const errors = validateStaffForm(form);
   const first = firstErrorKey(errors, STAFF_FIELD_ORDER);
   if (first) return { error: errors[first as StaffFieldKey] };
+  const email = (form.email ?? '').trim();
   return {
     body: {
       name: form.name.trim(),
       ...(form.department.trim() ? { department: form.department.trim() } : {}),
       ...(form.job_role.trim() ? { job_role: form.job_role.trim() } : {}),
+      ...(email ? { email } : {}),
       status: form.status,
     },
   };
@@ -209,6 +224,7 @@ export function buildStaffUpdate(
       department: form.department.trim(),
       job_role: form.job_role.trim(),
       status: form.status,
+      email: (form.email ?? '').trim() || null,
     },
   };
 }
@@ -380,6 +396,7 @@ export function StaffTable({
           <col style={{ width: 140 }} />
           <col style={{ width: 140 }} />
           <col style={{ width: 160 }} />
+          <col style={{ width: 200 }} />
           <col style={{ width: 96 }} />
           <col style={{ width: 190 }} />
           <col style={{ width: 220 }} />
@@ -389,6 +406,7 @@ export function StaffTable({
             <th scope="col">显示名</th>
             <th scope="col">部门</th>
             <th scope="col">岗位</th>
+            <th scope="col">邮箱</th>
             <th scope="col">在职状态</th>
             <th scope="col">关联账号</th>
             <th scope="col">操作</th>
@@ -406,6 +424,7 @@ export function StaffTable({
                 >
                   {item.job_role || '—'}
                 </td>
+                <td>{item.email || '—'}</td>
                 <td>
                   <span className={`badge ${staffStatusBadgeClass(item.status)}`}>
                     {staffStatusLabel(item.status)}
@@ -617,6 +636,17 @@ export function StaffFormDialog({
                   value={values.job_role}
                   disabled={saving}
                   onChange={(event) => update('job_role', event.target.value)}
+                />
+              </Field>
+              <Field label="邮箱" htmlFor="staff-email" optional error={fieldError('email')}>
+                <input
+                  id={STAFF_FIELD_IDS.email}
+                  type="text"
+                  inputMode="email"
+                  value={values.email ?? ''}
+                  disabled={saving}
+                  onBlur={() => markTouched('email')}
+                  onChange={(event) => update('email', event.target.value)}
                 />
               </Field>
               <Field label="在职状态" htmlFor="staff-status">

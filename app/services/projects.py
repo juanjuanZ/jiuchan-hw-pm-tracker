@@ -17,7 +17,7 @@ from app.models import (
     ProjectNode,
 )
 from app.nodes import NODE_TEMPLATE
-from app.services import metrics
+from app.services import metrics, node_notifications
 from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
 from app.services.operation_logs import record_operation
@@ -177,6 +177,9 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "actual_start_date": _iso_date(node.actual_start_date),
         "actual_date": _iso_date(node.actual_date),
         "node_progress": node.node_progress,
+        "material_url": node.material_url,
+        "reviewer_account_id": node.reviewer_account_id,
+        "reviewer_name": node.reviewer_name,
     }
 
 
@@ -230,6 +233,7 @@ def update_node(
     updated_by: str | None = None,
     now: datetime | None = None,
     today: date | None = None,
+    pending_notifications: list | None = None,
 ) -> dict[str, Any]:
     project = db.get(Project, project_id)
     if project is None:
@@ -257,10 +261,18 @@ def update_node(
             "plan_date",
             "actual_start_date",
             "actual_date",
+            "material_url",
         }
         if set(changes) - allowed:
             raise HTTPException(status_code=403, detail="forbidden_fields")
     final_changes = dict(changes)
+    if "material_url" in final_changes:
+        try:
+            final_changes["material_url"] = node_notifications.normalize_material_url(
+                final_changes["material_url"]
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if actor_role == "admin":
         if "owner_account_id" in final_changes:
             account_id = final_changes["owner_account_id"]
@@ -273,6 +285,31 @@ def update_node(
                     final_changes["owner_role"] = account.job_role
         elif "owner_name" in final_changes or "owner_role" in final_changes:
             final_changes["owner_account_id"] = None
+        reviewer_id = final_changes.get("reviewer_account_id")
+        if reviewer_id is not None:
+            reviewer = db.get(Admin, reviewer_id)
+            # 与当前审核人一致视为未变更：不校验启用（该账号可能之后被停用）
+            if reviewer_id != node.reviewer_account_id and (
+                reviewer is None or not reviewer.is_active
+            ):
+                raise HTTPException(status_code=422, detail="审核人账号不存在或已停用")
+            if reviewer is not None:
+                final_changes["reviewer_name"] = reviewer.display_name
+            elif reviewer_id == node.reviewer_account_id:
+                final_changes["reviewer_name"] = node.reviewer_name
+        else:
+            if "reviewer_account_id" in final_changes and "reviewer_name" not in final_changes:
+                final_changes["reviewer_name"] = None
+            if "reviewer_name" in final_changes:
+                if final_changes["reviewer_name"] is not None:
+                    name = str(final_changes["reviewer_name"]).strip() or None
+                    if name is not None and len(name) > 64:
+                        raise HTTPException(
+                            status_code=422, detail="审核人不能超过 64 个字符"
+                        )
+                    final_changes["reviewer_name"] = name
+                if "reviewer_account_id" not in final_changes:
+                    final_changes["reviewer_account_id"] = None
     final = {
         "owner_name": final_changes.get("owner_name", node.owner_name),
         "owner_role": final_changes.get("owner_role", node.owner_role),
@@ -283,6 +320,11 @@ def update_node(
         "plan_date": final_changes.get("plan_date", node.plan_date),
         "actual_start_date": final_changes.get("actual_start_date", node.actual_start_date),
         "actual_date": final_changes.get("actual_date", node.actual_date),
+        "material_url": final_changes.get("material_url", node.material_url),
+        "reviewer_account_id": final_changes.get(
+            "reviewer_account_id", node.reviewer_account_id
+        ),
+        "reviewer_name": final_changes.get("reviewer_name", node.reviewer_name),
     }
     if (
         final["plan_start_date"] is not None
@@ -380,6 +422,17 @@ def update_node(
             source="自动",
             now=now,
         )
+    if final["status"] == "已完成" and before["status"] != "已完成":
+        event = node_notifications.build_event(
+            project=project,
+            node=node,
+            before=before,
+            operator=updated_by or "系统",
+            operator_account_id=actor_id,
+            source="手动",
+            occurred_at=now,
+        )
+        node_notifications.notify_node_done(db, event, pending_notifications)
     try:
         db.commit()
     except Exception:

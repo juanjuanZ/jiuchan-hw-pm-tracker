@@ -7,9 +7,11 @@ import {
   ownerAccountLabel,
   ownerOptionLabel,
   ownerStaffLabel,
+  reviewerAccountLabel,
   scrollOwnerOptionIntoView,
   staffPickRole,
   uncoveredOwnerAccounts,
+  type OwnerPickerVariant,
 } from './OwnerPicker';
 import { placePop, portalToBody } from './popPosition';
 import './OwnerPicker.css';
@@ -38,24 +40,29 @@ export type OwnerComboProps = {
   onClear: () => void;
   onCancel?: () => void;
   query?: string | null;
+  variant?: OwnerPickerVariant;
 };
 
 function buildOptions(
   accounts: Account[],
   rawQuery: string,
   staffOptions: StaffOption[] = [],
+  variant: OwnerPickerVariant = 'owner',
 ): { options: ComboOption[]; more: number } {
   const active = activeOwnerOptions(accounts);
-  const uncovered = uncoveredOwnerAccounts(accounts, staffOptions);
+  const reviewer = variant === 'reviewer';
+  const uncovered = reviewer ? active : uncoveredOwnerAccounts(accounts, staffOptions);
   const trimmed = rawQuery.trim();
   const q = normalizeOwnerSearch(rawQuery);
-  const matchedStaff = q
-    ? staffOptions.filter((staff) =>
-        [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
-          normalizeOwnerSearch(field ?? '').includes(q),
-        ),
-      )
-    : staffOptions;
+  const matchedStaff = reviewer
+    ? []
+    : q
+      ? staffOptions.filter((staff) =>
+          [staff.name, staff.job_role, staff.system_role, staff.department].some((field) =>
+            normalizeOwnerSearch(field ?? '').includes(q),
+          ),
+        )
+      : staffOptions;
   const matchedAccounts = q
     ? uncovered.filter((account) =>
         [account.display_name, account.username, account.job_role].some((field) =>
@@ -73,7 +80,9 @@ function buildOptions(
     ...matchedAccounts.map((account) => ({
       kind: 'account' as const,
       account,
-      label: ownerAccountLabel(account, active, staffOptions),
+      label: reviewer
+        ? reviewerAccountLabel(account, active)
+        : ownerAccountLabel(account, active, staffOptions),
       key: `a-${account.id}`,
     })),
   ];
@@ -85,7 +94,7 @@ function buildOptions(
       name: trimmed,
       label: all.length > 0
         ? `仍按手填『${trimmed}』使用`
-        : `使用『${trimmed}』作为负责人（手填，不关联账号）`,
+        : `使用『${trimmed}』作为${reviewer ? '审核人' : '负责人'}（手填，不关联账号）`,
       key: 'manual',
     });
   }
@@ -104,11 +113,17 @@ export default function OwnerCombo({
   onClear,
   onCancel,
   query = null,
+  variant = 'owner',
 }: OwnerComboProps) {
   const active = activeOwnerOptions(accounts);
+  const reviewer = variant === 'reviewer';
+  const effectiveStaff = reviewer ? [] : staffOptions;
   const labelFor = (name: string) => {
     const exact = active.find((a) => a.display_name === name);
-    return exact ? ownerOptionLabel(exact, active) : name;
+    if (!exact) return name;
+    return reviewer
+      ? reviewerAccountLabel(exact, active)
+      : ownerOptionLabel(exact, active);
   };
   const selectedLabel = selected.isAccount === false ? selected.name : labelFor(selected.name);
   const [open, setOpen] = useState(mode === 'inline');
@@ -119,7 +134,7 @@ export default function OwnerCombo({
   const inputRef = useRef<HTMLInputElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const listId = `${inputId}-list`;
-  const { options, more } = buildOptions(accounts, filterText, staffOptions);
+  const { options, more } = buildOptions(accounts, filterText, effectiveStaff, variant);
   const hasClear = !!selected.name || text.trim().length > 0;
 
   useEffect(() => {
@@ -181,7 +196,7 @@ export default function OwnerCombo({
     setText(display);
     setFilterText(next);
     setOpen(true);
-    setActiveIdx(buildOptions(accounts, next, staffOptions).options.length > 0 ? 0 : -1);
+    setActiveIdx(buildOptions(accounts, next, effectiveStaff, variant).options.length > 0 ? 0 : -1);
   }
 
   function close() {
@@ -284,7 +299,7 @@ export default function OwnerCombo({
       <button
         type="button"
         className="op-clear"
-        aria-label="清空负责人"
+        aria-label={reviewer ? '清空审核人' : '清空负责人'}
         hidden={!hasClear}
         onMouseDown={(event) => event.preventDefault()}
         onClick={clear}

@@ -143,6 +143,9 @@ export type ProjectNode = {
   actual_start_date: string | null;
   actual_date: string | null;
   node_progress?: number | null;
+  material_url: string | null;
+  reviewer_account_id: number | null;
+  reviewer_name: string | null;
 };
 
 export type StatusLog = {
@@ -200,6 +203,9 @@ export type NodePatch = {
   plan_date?: string | null;
   actual_start_date?: string | null;
   actual_date?: string | null;
+  material_url?: string | null;
+  reviewer_account_id?: number | null;
+  reviewer_name?: string | null;
 };
 
 export type ImportErrorItem = {
@@ -466,7 +472,7 @@ export type HeatmapDay = {
   backfilled_items: HeatmapDayBackfillItem[];
 };
 
-export type ReminderType = 'due_soon' | 'today' | 'overdue';
+export type ReminderType = 'due_soon' | 'today' | 'overdue' | 'node_done';
 export type ReminderFilter = 'unread' | 'all';
 export type AdvanceDays = 1 | 3 | 7;
 
@@ -488,6 +494,8 @@ export type ReminderItem = {
   created_at: string;
   read_at: string | null;
   is_read: boolean;
+  material_url?: string | null;
+  operator_name?: string | null;
 };
 
 export type ReminderListResponse = {
@@ -661,6 +669,7 @@ export type Staff = {
   system_role: string | null;
   status: StaffStatus;
   dingtalk_userid: string | null;
+  email: string | null;
   account_id: number | null;
   account_username: string | null;
   created_at: string;
@@ -704,6 +713,7 @@ export type StaffCreate = {
   job_role?: string;
   status?: StaffStatus;
   dingtalk_userid?: string;
+  email?: string | null;
 };
 
 export type StaffPatch = {
@@ -711,6 +721,7 @@ export type StaffPatch = {
   department?: string;
   job_role?: string;
   status?: StaffStatus;
+  email?: string | null;
 };
 
 export type StaffImportInvalid = {

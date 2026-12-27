@@ -34,6 +34,8 @@ ITEM_KEYS = {
     "created_at",
     "read_at",
     "is_read",
+    "material_url",
+    "operator_name",
 }
 
 

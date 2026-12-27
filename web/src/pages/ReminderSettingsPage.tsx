@@ -143,6 +143,7 @@ export function ReminderSettingsView({
                 />
                 <span className="switch-txt">{settings.in_app_enabled ? '开' : '关'}</span>
               </div>
+              <p className="set-hint">仅含到期/逾期提醒；节点完成通知始终显示在站内铃铛</p>
             </div>
           </>
         )}

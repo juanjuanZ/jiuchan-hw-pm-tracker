@@ -116,6 +116,7 @@ function staff(overrides: Partial<Staff> = {}): Staff {
     system_role: 'member',
     status: 'active',
     dingtalk_userid: 'ding-1',
+    email: null,
     account_id: null,
     account_username: null,
     created_at: '2026-12-01T00:00:00Z',
@@ -299,26 +300,28 @@ describe('staff helpers and actions', () => {
   });
 
   it('validates/creates/updates staff forms and keeps backend reasons', async () => {
-    expect(validateStaffForm({ ...EMPTY_STAFF_FILTERS, name: '', department: '', job_role: '', status: 'active' }).name).toContain('显示名不能为空');
+    expect(validateStaffForm({ ...EMPTY_STAFF_FILTERS, name: '', department: '', job_role: '', status: 'active', email: '' }).name).toContain('显示名不能为空');
     const tooLong = validateStaffForm({
       name: '甲'.repeat(65),
       department: '',
       job_role: '',
       status: 'active',
+      email: '',
     });
     expect(tooLong.name).toContain('显示名不能超过 64 个字符');
 
-    expect(buildStaffCreate({ name: ' 张三 ', department: '', job_role: ' 产品经理 ', status: 'active' })).toEqual({
+    expect(buildStaffCreate({ name: ' 张三 ', department: '', job_role: ' 产品经理 ', status: 'active', email: '' })).toEqual({
       body: { name: '张三', job_role: '产品经理', status: 'active' },
     });
-    expect(buildStaffUpdate({ name: '张三', department: '', job_role: '', status: 'left' })).toEqual({
-      body: { name: '张三', department: '', job_role: '', status: 'left' },
+    expect(buildStaffUpdate({ name: '张三', department: '', job_role: '', status: 'left', email: '' })).toEqual({
+      body: { name: '张三', department: '', job_role: '', status: 'left', email: null },
     });
     expect(staffFormFrom(staff())).toEqual({
       name: '张三',
       department: '研发部',
       job_role: '嵌入式软件工程师',
       status: 'active',
+      email: '',
     });
 
     mockedCreateStaff.mockResolvedValue({ staff: staff({ id: 5 }) });
@@ -327,6 +330,7 @@ describe('staff helpers and actions', () => {
       department: '产品部',
       job_role: '产品经理',
       status: 'active',
+      email: '',
     });
     expect(created).toEqual({ ok: true, staff: staff({ id: 5 }), message: '已新增人员' });
     expect(mockedCreateStaff).toHaveBeenCalledWith({
@@ -342,6 +346,7 @@ describe('staff helpers and actions', () => {
       department: '研发部',
       job_role: '嵌入式软件工程师',
       status: 'disabled',
+      email: '',
     });
     expect(updated.ok).toBe(true);
     expect(mockedUpdateStaff).toHaveBeenCalledWith(1, {
@@ -349,6 +354,7 @@ describe('staff helpers and actions', () => {
       department: '研发部',
       job_role: '嵌入式软件工程师',
       status: 'disabled',
+      email: null,
     });
 
     mockedUpdateStaff.mockRejectedValueOnce(
@@ -359,6 +365,7 @@ describe('staff helpers and actions', () => {
       department: '',
       job_role: '',
       status: 'active',
+      email: '',
     });
     expect(failed).toEqual({ ok: false, error: '该显示名已存在' });
   });
@@ -588,7 +595,7 @@ describe('StaffFormDialog', () => {
     const html = renderToStaticMarkup(
       <StaffFormDialog
         mode="create"
-        values={{ name: '', department: '', job_role: '', status: 'active' }}
+        values={{ name: '', department: '', job_role: '', status: 'active', email: '' }}
         onChange={() => {}}
         onCancel={() => {}}
         onSubmit={() => {}}
@@ -605,7 +612,7 @@ describe('StaffFormDialog', () => {
     const onSubmit = vi.fn();
     const h = createHookHarness(StaffFormDialog, {
       mode: 'create',
-      values: { name: '', department: '', job_role: '', status: 'active' },
+      values: { name: '', department: '', job_role: '', status: 'active', email: '' },
       onChange,
       onCancel: () => {},
       onSubmit,
@@ -619,7 +626,7 @@ describe('StaffFormDialog', () => {
     const longH = createHookHarness(StaffFormDialog, {
       mode: 'edit',
       staff: staff(),
-      values: { name: '甲'.repeat(65), department: '', job_role: '', status: 'active' },
+      values: { name: '甲'.repeat(65), department: '', job_role: '', status: 'active', email: '' },
       onChange,
       onCancel: () => {},
       onSubmit,
@@ -634,7 +641,7 @@ describe('StaffFormDialog', () => {
     const validSubmit = vi.fn();
     const validH = createHookHarness(StaffFormDialog, {
       mode: 'create',
-      values: { name: '张三', department: '', job_role: '', status: 'active' },
+      values: { name: '张三', department: '', job_role: '', status: 'active', email: '' },
       onChange: validOnChange,
       onCancel: () => {},
       onSubmit: validSubmit,
@@ -650,7 +657,7 @@ describe('StaffFormDialog', () => {
       <StaffFormDialog
         mode="edit"
         staff={staff()}
-        values={{ name: '张三', department: '研发部', job_role: '岗位', status: 'disabled' }}
+        values={{ name: '张三', department: '研发部', job_role: '岗位', status: 'disabled', email: '' }}
         error="名称已存在"
         onChange={() => {}}
         onCancel={() => {}}

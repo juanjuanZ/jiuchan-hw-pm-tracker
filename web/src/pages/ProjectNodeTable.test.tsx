@@ -66,6 +66,9 @@ function node(overrides: Partial<ProjectNode> = {}): ProjectNode {
     actual_start_date: null,
     actual_date: null,
     node_progress: 40,
+    material_url: null,
+    reviewer_account_id: null,
+    reviewer_name: null,
     ...overrides,
   };
 }

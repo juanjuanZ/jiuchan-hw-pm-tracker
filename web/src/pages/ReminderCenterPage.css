@@ -214,6 +214,22 @@
   border-color: #efd9b5;
 }
 
+.tag-done {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
+}
+
+.rem-link {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--brand);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .c-owner {
   color: var(--ink2);
 }

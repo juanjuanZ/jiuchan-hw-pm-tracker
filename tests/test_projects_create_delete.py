@@ -49,7 +49,7 @@ def _create(ready_client, project_no="NEW-001", name="新项目", **extra):
 def test_health_reports_version_0_12_0(ready_client):
     resp = ready_client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "0.19.0"
+    assert resp.json()["version"] == "0.20.0"
 
 def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, settings):
     resp = _create(ready_client)
@@ -84,6 +84,9 @@ def test_create_defaults_28_nodes_visible_in_list_and_detail(ready_client, setti
             "actual_start_date": None,
             "actual_date": None,
             "node_progress": None,
+            "material_url": None,
+            "reviewer_account_id": None,
+            "reviewer_name": None,
         }
         for template in NODE_TEMPLATE
     ]
