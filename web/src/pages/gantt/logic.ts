@@ -38,6 +38,9 @@ export type GanttNode = {
   actualStart: string;
   pstart: string;
   nodeProgress: number | null;
+  materialUrl: string | null;
+  reviewerAccountId: number | null;
+  reviewerName: string | null;
 };
 
 export type GanttProject = {
@@ -105,6 +108,9 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     actualStart: node.actual_start_date ?? '',
     pstart: node.plan_start_date ?? '',
     nodeProgress: node.node_progress ?? null,
+    materialUrl: node.material_url ?? null,
+    reviewerAccountId: node.reviewer_account_id ?? null,
+    reviewerName: node.reviewer_name ?? null,
   };
 }
 

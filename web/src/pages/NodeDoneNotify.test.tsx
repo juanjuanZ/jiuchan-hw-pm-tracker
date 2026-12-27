@@ -221,6 +221,9 @@ describe('节点完成通知共享校验', () => {
     expect(materialUrlError('纯文本')).toBe(bad);
     expect(materialUrlError('http://')).toBe(bad);
     expect(materialUrlError('https://exa mple.com/a')).toBe(bad);
+    expect(materialUrlError('https://[::1')).toBe(bad);
+    expect(materialUrlError('http://[::1')).toBe(bad);
+    expect(materialUrlError('https://[::1]/doc')).toBe('');
   });
 
   it('emailError 与后端同口径', () => {

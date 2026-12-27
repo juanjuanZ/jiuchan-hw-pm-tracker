@@ -82,6 +82,11 @@ export function materialUrlError(raw: string | null | undefined): string {
   }
   const match = /^(https?):\/\/([^/?#\s]+)([^\s]*)$/i.exec(text);
   if (!match) return MATERIAL_URL_INVALID;
+  try {
+    new URL(text);
+  } catch {
+    return MATERIAL_URL_INVALID;
+  }
   return '';
 }
 

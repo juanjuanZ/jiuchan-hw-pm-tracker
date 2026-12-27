@@ -187,6 +187,8 @@ def test_material_url_valid_values_saved_trimmed(ready_client, seed_project, raw
         ("http://", BAD_URL_MSG),
         ("https://exa mple.com/a", BAD_URL_MSG),
         ("http:///nohost", BAD_URL_MSG),
+        ("https://[::1", BAD_URL_MSG),
+        ("http://[::1", BAD_URL_MSG),
     ],
 )
 def test_material_url_invalid_rejected_with_chinese_detail(
@@ -271,6 +273,90 @@ def test_reviewer_account_manual_clear_and_validation(ready_client, settings, se
     # 旧数据为空不报错
     assert _node(ready_client, project_id, 1)["reviewer_account_id"] is None
     assert _node(ready_client, project_id, 1)["reviewer_name"] is None
+
+
+def test_reviewer_account_takes_precedence_over_long_manual_name(
+    ready_client, seed_project
+):
+    first = _account(ready_client, "rev1", "审核甲", "品质主管")
+    second = _account(ready_client, "rev3", "审核丙", "品质主管")
+    project_id = seed_project(project_no="ND-REV-LONG", model="M-1")
+    _patch(ready_client, project_id, 7, {"reviewer_account_id": first["id"]})
+
+    same = _patch(
+        ready_client,
+        project_id,
+        7,
+        {"reviewer_account_id": first["id"], "reviewer_name": "甲" * 65},
+    )
+    assert same.status_code == 200, same.text
+    assert same.json()["reviewer_name"] == "审核甲"
+
+    changed = _patch(
+        ready_client,
+        project_id,
+        7,
+        {"reviewer_account_id": second["id"], "reviewer_name": "甲" * 65},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["reviewer_account_id"] == second["id"]
+    assert changed.json()["reviewer_name"] == "审核丙"
+
+
+def test_inactive_reviewer_unchanged_saves_and_notification_skips(
+    ready_client, settings, seed_project
+):
+    owner = _account(ready_client, "owner1", "负责人甲")
+    reviewer = _account(ready_client, "rev1", "审核甲", "品质主管")
+    other = _account(ready_client, "rev2", "审核乙", "品质主管")
+    project_id = seed_project(project_no="ND-REV-OFF", model="M-1")
+    selected = _patch(
+        ready_client,
+        project_id,
+        7,
+        {
+            "owner_account_id": owner["id"],
+            "reviewer_account_id": reviewer["id"],
+            "material_url": "https://example.com/a",
+        },
+    )
+    assert selected.status_code == 200, selected.text
+    ready_client.patch(f"/api/accounts/{reviewer['id']}", json={"is_active": False})
+    ready_client.patch(f"/api/accounts/{other['id']}", json={"is_active": False})
+
+    # 模拟弹窗保存：原审核人已停用但选择未变，不应 422
+    saved = _patch(
+        ready_client,
+        project_id,
+        7,
+        {
+            "status": "已完成",
+            "material_url": "https://example.com/b",
+            "reviewer_account_id": reviewer["id"],
+            "reviewer_name": "审核甲",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    node = _node(ready_client, project_id, 7)
+    assert node["status"] == "已完成"
+    assert node["material_url"] == "https://example.com/b"
+    assert node["reviewer_account_id"] == reviewer["id"]
+    assert node["reviewer_name"] == "审核甲"
+
+    # 通知：负责人收到站内，停用审核人跳过并记因
+    rows = _reminders(settings, reminder_type="node_done")
+    assert [r.account_id for r in rows] == [owner["id"]]
+    assert _summary_logs(settings)[-1].detail == (
+        "节点完成通知：收件人 1（负责人甲）；跳过账号：审核甲（账号停用）；"
+        "站内 成功 1；钉钉 跳过 1（未配置）；邮件 跳过 1（未配置）"
+    )
+
+    # 改成另一个停用账号仍 422
+    switched = _patch(
+        ready_client, project_id, 7, {"reviewer_account_id": other["id"]}
+    )
+    assert switched.status_code == 422, switched.text
+    assert switched.json()["detail"] == "审核人账号不存在或已停用"
 
 
 def test_node_patch_require_any_field_message_lists_new_fields(ready_client, seed_project):
@@ -961,7 +1047,8 @@ def test_import_completion_triggers_and_preserves_new_fields(
     assert logs[0].source == "导入"
     assert "收件人 2（张三、李四）" in logs[0].detail
     assert logs[1].detail == (
-        "节点完成通知：收件人 0（无收件账号）；站内 跳过；钉钉 跳过；邮件 跳过"
+        "节点完成通知：收件人 0（无收件账号）；"
+        "负责人跳过（导入更改姓名无账号）；站内 跳过；钉钉 跳过；邮件 跳过"
     )
 
     # 重导同一文件：全部 skip，不重发、不清空新字段
@@ -994,7 +1081,8 @@ def test_import_new_project_completed_node_triggers_once(ready_client, settings)
     logs = _summary_logs(settings)
     assert len(logs) == 1
     assert logs[0].detail == (
-        "节点完成通知：收件人 0（无收件账号）；站内 跳过；钉钉 跳过；邮件 跳过"
+        "节点完成通知：收件人 0（无收件账号）；"
+        "负责人跳过（导入前无账号）；站内 跳过；钉钉 跳过；邮件 跳过"
     )
     assert logs[0].operator_name == "导入（admin）"
 
@@ -1021,7 +1109,42 @@ def test_import_owner_name_changed_does_not_fallback(ready_client, settings, see
     assert _reminders(settings, reminder_type="node_done") == []
     logs = _summary_logs(settings)
     assert len(logs) == 1
-    assert logs[0].detail.startswith("节点完成通知：收件人 0（无收件账号）")
+    assert logs[0].detail == (
+        "节点完成通知：收件人 0（无收件账号）；"
+        "负责人跳过（导入更改姓名无账号）；站内 跳过；钉钉 跳过；邮件 跳过"
+    )
+
+
+def test_import_owner_same_name_no_account_skip_reason_with_reviewer(
+    ready_client, settings, seed_project
+):
+    reviewer = _account(ready_client, "rev1", "审核乙", "品质主管")
+    project_id = seed_project(
+        project_no="ND-IMP3",
+        model="M-1",
+        nodes={7: {"owner_name": "张三"}},
+    )
+    _patch(ready_client, project_id, 7, {"reviewer_account_id": reviewer["id"]})
+    data = build_workbook(
+        [
+            {
+                "project_no": "ND-IMP3",
+                "name": "示例项目ND-IMP3",
+                "model": "M-1",
+                "status_text": "进行中",
+                "owner": "—",
+                "role_names": {8: "张三"},
+                "nodes": {7: {"value": "12-18", "fill": GREEN}},
+            }
+        ]
+    )
+    resp = _uploads(ready_client, data)
+    assert resp.status_code == 200, resp.text
+    rows = _reminders(settings, reminder_type="node_done")
+    assert [r.account_id for r in rows] == [reviewer["id"]]
+    detail = _summary_logs(settings)[-1].detail
+    assert "收件人 1（审核乙）" in detail
+    assert "负责人跳过（导入前无账号）" in detail
 
 
 def test_import_template_keeps_original_headers(ready_client, settings):
@@ -1078,9 +1201,30 @@ def test_health_version_is_0_20_0(ready_client):
     assert ready_client.get("/api/health").json()["version"] == "0.20.0"
 
 
+def test_http_post_json_non_2xx_records_http_status(monkeypatch):
+    class FakeResponse:
+        status = 502
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(
+        node_notifications.urllib.request,
+        "urlopen",
+        lambda req, timeout=None: FakeResponse(),
+    )
+    with pytest.raises(RuntimeError) as exc_info:
+        node_notifications._http_post_json("https://relay.example.test/notify", {}, 1)
+    assert node_notifications._error_reason(exc_info.value) == "HTTP 502"
+
+
 def test_smtp_timeout_error_returns_short_reason():
     assert node_notifications._error_reason(TimeoutError()) == "超时"
     assert node_notifications._error_reason(socket.timeout()) == "超时"
     assert node_notifications._error_reason(ValueError("x")) == "ValueError"
+    assert node_notifications._error_reason(RuntimeError("HTTP 503")) == "HTTP 503"
     assert node_notifications._timeout(0.01) == 0.1
     assert node_notifications._timeout(99) == 5

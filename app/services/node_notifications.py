@@ -46,7 +46,12 @@ def normalize_material_url(value: str | None) -> str | None:
         return None
     if len(text) > 500:
         raise ValueError(f"输出资料链接不能超过 500 字（当前 {len(text)} 字）")
-    parts = urllib.parse.urlsplit(text)
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError as exc:
+        raise ValueError(
+            "输出资料链接需以 http:// 或 https:// 开头且是有效地址（如 https://example.com/doc）"
+        ) from exc
     if (
         any(ch.isspace() for ch in text)
         or parts.scheme not in ("http", "https")
@@ -65,12 +70,6 @@ def validate_email(value: str | None) -> str | None:
     if len(text) > 254 or not _EMAIL_RE.fullmatch(text):
         raise ValueError("邮箱格式不正确，例如 name@example.com")
     return text
-
-
-def _iso(value: date | datetime | None) -> str | None:
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 def build_event(
@@ -118,16 +117,19 @@ def node_phase(node_no: int) -> str:
 
 def _resolve_recipients(
     db: Session, event: dict[str, Any]
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, str]], str | None]:
     candidates: list[int | None] = [event.get("owner_account_id")]
-    if (
-        event.get("source") == "导入"
-        and event.get("owner_account_id") is None
-        and event.get("owner_name") == event.get("owner_name_before")
-        and event.get("owner_account_id_before") is not None
-    ):
-        # 导入会把节点 owner_account_id 置空；仅本次通知沿用导入前账号，不回写
-        candidates[0] = event.get("owner_account_id_before")
+    owner_skip_reason: str | None = None
+    if event.get("source") == "导入" and event.get("owner_account_id") is None:
+        same_name = (event.get("owner_name") or "") == (event.get("owner_name_before") or "")
+        before_name = event.get("owner_name_before")
+        if same_name and event.get("owner_account_id_before") is not None:
+            # 导入会把节点 owner_account_id 置空；仅本次通知沿用导入前账号，不回写
+            candidates[0] = event.get("owner_account_id_before")
+        elif before_name is None or same_name:
+            owner_skip_reason = "导入前无账号"
+        else:
+            owner_skip_reason = "导入更改姓名无账号"
     candidates.append(event.get("reviewer_account_id"))
     recipients: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -146,14 +148,15 @@ def _resolve_recipients(
             continue
         seen.add(account.id)
         recipients.append({"account_id": account.id, "name": actor_name(account)})
-    return recipients, skipped
+    return recipients, skipped, owner_skip_reason
 
 
 def create_in_app(db: Session, event: dict[str, Any]) -> dict[str, Any]:
     """与节点保存同事务写入站内通知；返回收件人清单写回 event 供后台外发使用。"""
-    recipients, skipped = _resolve_recipients(db, event)
+    recipients, skipped, owner_skip_reason = _resolve_recipients(db, event)
     event["recipients"] = recipients
     event["skipped_accounts"] = skipped
+    event["owner_skip_reason"] = owner_skip_reason
     now = utcnow()
     # shortcut: 微秒十六进制做 period_key（≤16 字符），避免同秒重复完成撞唯一键
     period_key = f"d{int(now.replace(tzinfo=timezone.utc).timestamp() * 1_000_000):x}"
@@ -254,6 +257,8 @@ def _error_reason(exc: Exception) -> str:
         if isinstance(exc.reason, (TimeoutError, socket.timeout)):
             return "超时"
         return "URLError"
+    if isinstance(exc, RuntimeError) and re.fullmatch(r"HTTP \d+", str(exc)):
+        return str(exc)
     if isinstance(exc, smtplib.SMTPException):
         return "SMTP"
     return type(exc).__name__
@@ -433,6 +438,8 @@ def summary_detail(
         head += "；跳过账号：" + "、".join(
             f"{item['name']}（{item['reason']}）" for item in skipped
         )
+    if event.get("owner_skip_reason"):
+        head += f"；负责人跳过（{event['owner_skip_reason']}）"
     in_app = f"站内 成功 {len(recipients)}" if recipients else "站内 跳过"
     return "；".join(
         [

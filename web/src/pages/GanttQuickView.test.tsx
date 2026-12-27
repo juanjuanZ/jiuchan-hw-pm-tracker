@@ -99,6 +99,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       actualStart: '',
       pstart: '2026-12-01',
       nodeProgress: 35,
+      materialUrl: 'https://example.com/doc',
+      reviewerAccountId: 2,
+      reviewerName: '审核甲',
     };
     expect(ganttNodeEditForm(node)).toEqual({
       status: '进行中',
@@ -110,9 +113,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_start_date: '',
       actual_date: '',
-      material_url: '',
-      reviewer_name: '',
-      reviewer_account_id: null,
+      material_url: 'https://example.com/doc',
+      reviewer_name: '审核甲',
+      reviewer_account_id: 2,
     });
   });
 
@@ -131,6 +134,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
         actualStart: '',
         pstart: '2026-12-01',
         nodeProgress: 35,
+        materialUrl: 'https://example.com/keep',
+        reviewerAccountId: 7,
+        reviewerName: '审核甲',
       }),
       status: '已完成' as const,
       node_progress: '100',
@@ -160,9 +166,9 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
       plan_date: '2026-12-22',
       actual_start_date: null,
       actual_date: '2026-12-18',
-      material_url: null,
-      reviewer_name: null,
-      reviewer_account_id: null,
+      material_url: 'https://example.com/keep',
+      reviewer_name: '审核甲',
+      reviewer_account_id: 7,
     });
     expect(mockedGetProject).toHaveBeenCalledWith(1);
     expect(result.ok).toBe(true);
@@ -238,6 +244,50 @@ describe('甘特速览编辑节点：复用节点弹窗与保存刷新', () => {
     expect(dds).toEqual(['已完成', '赵工 · 测试工程师', '100%', '2026-12-01', '2026-12-22', '—', '2026-12-18']);
     const panelHtml = renderToStaticMarkup(panelTree);
     expect(panelHtml).toContain('示例项目');
+  });
+
+  it('有审核人/链接的节点在速览编辑改状态/进度后不清空', async () => {
+    const node = projectNode({
+      material_url: 'https://example.com/report',
+      reviewer_account_id: 9,
+      reviewer_name: '审核乙',
+    });
+    const gantt = toGanttProject(projectRow(), [node]).nodes[0];
+    expect(gantt).toMatchObject({
+      materialUrl: 'https://example.com/report',
+      reviewerAccountId: 9,
+      reviewerName: '审核乙',
+    });
+    const form = ganttNodeEditForm(gantt);
+    expect(form.material_url).toBe('https://example.com/report');
+    expect(form.reviewer_account_id).toBe(9);
+    expect(form.reviewer_name).toBe('审核乙');
+    const updated = projectNode({
+      ...node,
+      status: '已完成',
+      node_progress: 100,
+      actual_date: '2026-12-18',
+    });
+    mockedPatchNode.mockResolvedValue(updated);
+    mockedGetProject.mockResolvedValue(detailWith(updated));
+    const result = await saveGanttNodeEdit(1, 4, {
+      ...form,
+      status: '已完成',
+      node_progress: '100',
+      actual_date: '2026-12-18',
+    });
+    expect(result.ok).toBe(true);
+    expect(mockedPatchNode).toHaveBeenCalledWith(
+      1,
+      4,
+      expect.objectContaining({
+        status: '已完成',
+        node_progress: 100,
+        material_url: 'https://example.com/report',
+        reviewer_account_id: 9,
+        reviewer_name: '审核乙',
+      }),
+    );
   });
 
   it('项目状态与当前阶段按显示文案输出终止/结项', () => {

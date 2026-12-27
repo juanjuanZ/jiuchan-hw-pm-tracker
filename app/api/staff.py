@@ -118,13 +118,6 @@ def _validate_userid(value: str | None) -> str | None:
     return text
 
 
-def _validate_email(value: str | None) -> str | None:
-    try:
-        return node_notifications.validate_email(value)
-    except ValueError as exc:
-        raise ValueError(str(exc)) from exc
-
-
 class StaffCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,7 +151,7 @@ class StaffCreate(BaseModel):
     @field_validator("email")
     @classmethod
     def _v_email(cls, value: str | None) -> str | None:
-        return _validate_email(value)
+        return node_notifications.validate_email(value)
 
 
 class StaffPatch(BaseModel):
@@ -195,7 +188,7 @@ class StaffPatch(BaseModel):
     @field_validator("email")
     @classmethod
     def _v_email(cls, value: str | None) -> str | None:
-        return _validate_email(value)
+        return node_notifications.validate_email(value)
 
     @model_validator(mode="after")
     def _require_any_field(self) -> "StaffPatch":

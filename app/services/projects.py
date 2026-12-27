@@ -285,22 +285,31 @@ def update_node(
                     final_changes["owner_role"] = account.job_role
         elif "owner_name" in final_changes or "owner_role" in final_changes:
             final_changes["owner_account_id"] = None
-        if "reviewer_name" in final_changes and final_changes["reviewer_name"] is not None:
-            name = str(final_changes["reviewer_name"]).strip() or None
-            if name is not None and len(name) > 64:
-                raise HTTPException(status_code=422, detail="审核人不能超过 64 个字符")
-            final_changes["reviewer_name"] = name
-        if "reviewer_account_id" in final_changes:
-            reviewer_id = final_changes["reviewer_account_id"]
-            if reviewer_id is not None:
-                reviewer = db.get(Admin, reviewer_id)
-                if reviewer is None or not reviewer.is_active:
-                    raise HTTPException(status_code=422, detail="审核人账号不存在或已停用")
+        reviewer_id = final_changes.get("reviewer_account_id")
+        if reviewer_id is not None:
+            reviewer = db.get(Admin, reviewer_id)
+            # 与当前审核人一致视为未变更：不校验启用（该账号可能之后被停用）
+            if reviewer_id != node.reviewer_account_id and (
+                reviewer is None or not reviewer.is_active
+            ):
+                raise HTTPException(status_code=422, detail="审核人账号不存在或已停用")
+            if reviewer is not None:
                 final_changes["reviewer_name"] = reviewer.display_name
-            elif "reviewer_name" not in final_changes:
+            elif reviewer_id == node.reviewer_account_id:
+                final_changes["reviewer_name"] = node.reviewer_name
+        else:
+            if "reviewer_account_id" in final_changes and "reviewer_name" not in final_changes:
                 final_changes["reviewer_name"] = None
-        elif "reviewer_name" in final_changes:
-            final_changes["reviewer_account_id"] = None
+            if "reviewer_name" in final_changes:
+                if final_changes["reviewer_name"] is not None:
+                    name = str(final_changes["reviewer_name"]).strip() or None
+                    if name is not None and len(name) > 64:
+                        raise HTTPException(
+                            status_code=422, detail="审核人不能超过 64 个字符"
+                        )
+                    final_changes["reviewer_name"] = name
+                if "reviewer_account_id" not in final_changes:
+                    final_changes["reviewer_account_id"] = None
     final = {
         "owner_name": final_changes.get("owner_name", node.owner_name),
         "owner_role": final_changes.get("owner_role", node.owner_role),

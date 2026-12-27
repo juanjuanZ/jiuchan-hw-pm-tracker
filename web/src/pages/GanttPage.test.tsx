@@ -103,6 +103,9 @@ function makeNode(overrides: Partial<GanttNode> = {}): GanttNode {
     actualStart: '',
     pstart: '',
     nodeProgress: null,
+    materialUrl: null,
+    reviewerAccountId: null,
+    reviewerName: null,
     ...overrides,
   };
 }
