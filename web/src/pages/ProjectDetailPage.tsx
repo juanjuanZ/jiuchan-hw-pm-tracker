@@ -788,9 +788,10 @@ export function detailEscapeAction(state: {
   saving: boolean;
   nodeSaving: boolean;
   editing: boolean;
+  nodeAttachConfirm?: boolean;
 }): 'cancel-stop' | 'close-node' | 'exit-edit' | 'none' {
   if (state.stopConfirmOpen) return state.saving ? 'none' : 'cancel-stop';
-  if (state.nodeEdit) return state.nodeSaving ? 'none' : 'close-node';
+  if (state.nodeEdit) return state.nodeSaving || state.nodeAttachConfirm ? 'none' : 'close-node';
   if (state.saving) return 'none';
   return state.editing ? 'exit-edit' : 'none';
 }
@@ -828,6 +829,7 @@ export function NodeEditDialog({
   projectId,
   stopped = false,
   onAttachmentsChanged,
+  onConfirmOpenChange,
 }: {
   node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'> & {
     owner_account_id?: number | null;
@@ -847,6 +849,7 @@ export function NodeEditDialog({
   projectId?: number;
   stopped?: boolean;
   onAttachmentsChanged?: () => void;
+  onConfirmOpenChange?: (open: boolean) => void;
 }) {
   const nodeNo = node.node_no;
   const member = user?.role === 'member';
@@ -856,6 +859,11 @@ export function NodeEditDialog({
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachBusy, setAttachBusy] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  function setConfirm(id: number | null) {
+    setConfirmDeleteId(id);
+    onConfirmOpenChange?.(id !== null);
+  }
   const canManageAttachments =
     !stopped &&
     !saving &&
@@ -875,6 +883,10 @@ export function NodeEditDialog({
   useEffect(() => {
     if (focusTick > 0) focusFirstInvalid(dialogRef.current, NODE_EDIT_FIELD_IDS);
   }, [focusTick]);
+
+  useEffect(() => {
+    if (confirmDeleteId !== null) confirmRef.current?.focus();
+  }, [confirmDeleteId]);
 
   function validateFields(
     next: NodeEditForm,
@@ -965,11 +977,11 @@ export function NodeEditDialog({
     try {
       await deleteNodeAttachment(projectId, node.node_no, attachmentId);
       setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
-      setConfirmDeleteId(null);
+      setConfirm(null);
       onAttachmentsChanged?.();
     } catch (err: unknown) {
       setAttachError(attachmentErrorMessage(err));
-      setConfirmDeleteId(null);
+      setConfirm(null);
     } finally {
       setAttachBusy(false);
     }
@@ -986,7 +998,7 @@ export function NodeEditDialog({
         event.preventDefault();
         if (confirmDeleteId !== null) {
           event.stopPropagation();
-          setConfirmDeleteId(null);
+          setConfirm(null);
           return;
         }
         if (nodeEditEscapeAction(saving) === 'close') onCancel();
@@ -1167,6 +1179,7 @@ export function NodeEditDialog({
                               <button
                                 type="button"
                                 className="btn btn-danger attach-btn"
+                                ref={confirmRef}
                                 disabled={attachBusy}
                                 onClick={() => void handleDeleteAttachment(att.id)}
                               >
@@ -1176,7 +1189,7 @@ export function NodeEditDialog({
                                 type="button"
                                 className="btn attach-btn"
                                 disabled={attachBusy}
-                                onClick={() => setConfirmDeleteId(null)}
+                                onClick={() => setConfirm(null)}
                               >
                                 取消
                               </button>
@@ -1186,7 +1199,7 @@ export function NodeEditDialog({
                               type="button"
                               className="btn attach-btn"
                               disabled={attachBusy}
-                              onClick={() => setConfirmDeleteId(att.id)}
+                              onClick={() => setConfirm(att.id)}
                             >
                               删除
                             </button>
@@ -2196,6 +2209,7 @@ export default function ProjectDetailPage({
   );
   const [nodeError, setNodeError] = useState<string | null>(null);
   const [nodeSaving, setNodeSaving] = useState(false);
+  const [attachConfirmOpen, setAttachConfirmOpen] = useState(false);
   const [phaseFilterState, setPhaseFilterState] = useState<PhaseFilterState>(null);
   const phaseFilter = activePhaseFilter(phaseFilterState, projectId);
   const [closedPhasesState, setClosedPhasesState] = useState<ClosedPhasesState>(null);
@@ -2419,6 +2433,7 @@ export default function ProjectDetailPage({
         saving,
         nodeSaving,
         editing,
+        nodeAttachConfirm: attachConfirmOpen,
       });
       if (action === 'cancel-stop') cancelStopConfirm();
       else if (action === 'close-node') closeNodeEdit();
@@ -2426,7 +2441,7 @@ export default function ProjectDetailPage({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving, editing]);
+  }, [detail, stopConfirmOpen, saving, nodeEdit, nodeSaving, editing, attachConfirmOpen]);
 
   function validateDraftSubjects(
     next: ProjectDraft,
@@ -2609,6 +2624,7 @@ export default function ProjectDetailPage({
     if (!detail || detail.project.status === '停止' || saving || nodeSaving) return;
     if (member && node.owner_account_id !== user?.id) return;
     setNodeError(null);
+    setAttachConfirmOpen(false);
     setNodeEdit({ node, form: nodeEditFormFromNode(node) });
   }
 
@@ -2616,6 +2632,7 @@ export default function ProjectDetailPage({
     if (nodeSaving) return;
     setNodeEdit(null);
     setNodeError(null);
+    setAttachConfirmOpen(false);
   }
 
   function refreshAfterAttachmentChange() {
@@ -2899,6 +2916,7 @@ export default function ProjectDetailPage({
           projectId={projectId}
           stopped={stopped}
           onAttachmentsChanged={refreshAfterAttachmentChange}
+          onConfirmOpenChange={setAttachConfirmOpen}
         />
       )}
 

@@ -197,6 +197,24 @@ describe('NodeEditDialog 输出资料附件区', () => {
     }
   });
 
+  it('成员负责人打开编辑弹窗可见附件上传与删除，负责人/岗位/审核人只读、资料链接可改', () => {
+    const html = renderToStaticMarkup(
+      <NodeEditDialog
+        {...dialogProps({
+          node: node({ attachments: [attachment()] }),
+          user: ownerMember,
+        })}
+      />,
+    );
+    expect(html).toContain('添加文件');
+    expect(html).toContain('>删除</button>');
+    expect(html).toMatch(/id="n-edit-owner"[^>]*disabled=""/);
+    expect(html).toMatch(/id="n-role-btn"[^>]*disabled=""/);
+    expect(html).toMatch(/id="n-edit-reviewer"[^>]*disabled=""/);
+    const material = html.slice(html.indexOf('id="n-edit-material"'));
+    expect(material.slice(0, material.indexOf('>'))).not.toContain('disabled');
+  });
+
   it('选文件即逐个校验类型/大小/数量，成功逐个上传并保留，失败红字提示', async () => {
     mockedUpload.mockResolvedValueOnce({ attachment: attachment() });
     const onAttachmentsChanged = vi.fn();
@@ -269,21 +287,28 @@ describe('NodeEditDialog 输出资料附件区', () => {
 
   it('删除需二次确认：取消不删、确认后调用接口移除，失败显示中文错误', async () => {
     const onAttachmentsChanged = vi.fn();
+    const onConfirmOpenChange = vi.fn();
     const list = [
       attachment({ id: 1, name: 'a.txt', size: 1024, mime: 'text/plain' }),
       attachment({ id: 2, name: 'b.txt', size: 2048, mime: 'text/plain' }),
     ];
     const h = createHookHarness(
       NodeEditDialog,
-      dialogProps({ node: node({ attachments: list }), onAttachmentsChanged }),
+      dialogProps({
+        node: node({ attachments: list }),
+        onAttachmentsChanged,
+        onConfirmOpenChange,
+      }),
     );
     click(buttonByText(h.tree(), '删除'));
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(true);
     expect(renderToStaticMarkup(h.tree())).toContain('确认删除？');
     expect(mockedDelete).not.toHaveBeenCalled();
 
     click(buttonByText(h.tree(), '取消'));
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(false);
     expect(renderToStaticMarkup(h.tree())).not.toContain('确认删除？');
     expect(mockedDelete).not.toHaveBeenCalled();
     expect(renderToStaticMarkup(h.tree())).toContain('a.txt · 1.0 KB');
@@ -291,9 +316,11 @@ describe('NodeEditDialog 输出资料附件区', () => {
     mockedDelete.mockResolvedValueOnce({ deleted: 1 });
     click(buttonByText(h.tree(), '删除'));
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(true);
     click(buttonByText(h.tree(), '确认'));
     await flush();
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(false);
     expect(mockedDelete).toHaveBeenCalledWith(7, 7, 1);
     const html = renderToStaticMarkup(h.tree());
     expect(html).not.toContain('a.txt · 1.0 KB');
@@ -304,9 +331,11 @@ describe('NodeEditDialog 输出资料附件区', () => {
     mockedDelete.mockRejectedValueOnce(new ApiError(404, { detail: 'attachment_not_found' }));
     click(buttonByText(h.tree(), '删除'));
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(true);
     click(buttonByText(h.tree(), '确认'));
     await flush();
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(false);
     const failed = renderToStaticMarkup(h.tree());
     expect(failed).toContain('role="alert"');
     expect(failed).toContain('附件不存在');
@@ -315,15 +344,18 @@ describe('NodeEditDialog 输出资料附件区', () => {
 
   it('确认删除态按 Esc 先取消确认，不关闭弹窗', () => {
     const onCancel = vi.fn();
+    const onConfirmOpenChange = vi.fn();
     const h = createHookHarness(
       NodeEditDialog,
       dialogProps({
         node: node({ attachments: [attachment()] }),
         onCancel,
+        onConfirmOpenChange,
       }),
     );
     click(buttonByText(h.tree(), '删除'));
     h.render();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(true);
     const overlay = collectElements(h.tree()).find(
       (el) => el.props.className === 'overlay',
     )!;
@@ -336,6 +368,7 @@ describe('NodeEditDialog 输出资料附件区', () => {
     h.render();
     expect(stopPropagation).toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
+    expect(onConfirmOpenChange).toHaveBeenLastCalledWith(false);
     expect(renderToStaticMarkup(h.tree())).not.toContain('确认删除？');
   });
 });
