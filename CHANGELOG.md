@@ -6,6 +6,28 @@
 - 对外版本以 Git tag 与 GitHub Release 为准；每版发布说明取自本文件对应版本的记录。
 - 日期按提交时间的北京时间（UTC+8）记录；未发布的版本标记为「（发布后回填）」。
 
+## v0.21.0 — 2026-12-28
+
+- 日期：2026-12-28
+- Commit：`（发布后回填）`
+- PR：#（发布后回填）
+- 上线地址：<https://juanai.com.cn/tracker/>
+
+### 节点资料直接上传（保留输出资料链接）
+- 节点新增「输出资料附件」：节点编辑弹窗在「输出资料链接」下方新增「输出资料附件」选填区，可多选文件，选完即逐个按类型→大小→数量校验并上传；已传列表显示「文件名 · 大小（KB/MB 一位小数）」＋「删除」（二次确认「确认删除？」／「确认」／「取消」，取消不删）；失败红字提示并保留已成功的文件。
+- 限制与校验（前后端同文案）：每节点最多 5 个（「每个节点最多 5 个附件」）；单文件 ≤50MB（「文件不能超过 50MB（当前 x MB）」）；空文件拒绝（「不能上传空文件」）、空文件名拒绝（「文件名不能为空」）；允许类型 pdf／doc／docx／xls／xlsx／ppt／pptx／txt／jpg／jpeg／png／gif／webp／zip，拒绝可执行文件与白名单外类型（「不支持的文件类型：…」）；服务端按扩展名＋MIME 双校验，不只靠前端。文件名保留原名显示，落盘用随机 32 位存储名（防路径穿越／重名覆盖）。
+- 权限：节点负责人本人与管理员可上传／删除（成员对他人节点 403 forbidden）；所有登录成员可查看／下载，未登录访问 401；项目停止后上传／删除 409 project_stopped。
+- 显示与下载：节点名称格在「输出资料链接」行下新增「资料附件：」行（有附件才显示，无附件不占位），每个文件名为可点链接（新标签打开；pdf／图片浏览器直接打开、其他下载）；下载接口校验登录，响应带原始文件名（RFC 5987 `filename*`＋ASCII 回退）、正确 Content-Type 与 `X-Content-Type-Options: nosniff`。
+- 接口：`POST /api/projects/{project_id}/nodes/{node_no}/attachments`（multipart `file`，201）、`DELETE .../attachments/{attachment_id}`（200 `{"deleted": 1}`）、`GET .../attachments/{attachment_id}/download`；节点详情与节点保存返回新增 `attachments` 元数据（按 id 升序，不含存储名／URL）。
+- 存储与配置：新增 `TRACKER_ATTACHMENTS_DIR`（默认 `data/attachments`），启动 lifespan 与上传时确认／创建目录（新建 0700，不改已有权限）；附件独立目录落盘（生产 115 由运维授权部署时在 `.env` 设 `TRACKER_ATTACHMENTS_DIR` 指向独立目录，建议 `/home/deploy/pm-tracker/data/attachments`，0700、与发布目录分离；测试 124 同理 `/home/ubuntu/pm-tracker-test/data/attachments`；备份须含附件目录，由运维改备份脚本并演练，随上线方案），发布／回滚代码不碰附件；不加总容量 quota；附件字节／存储名不进日志。
+- 操作日志：「节点／新增」「节点／删除」、字段「资料附件」、对象＝节点（新增记原名与大小，删除记原名）。
+- 迁移 `0017_node_attachments`：新建 `node_attachments`（`node_id` FK project_nodes.id CASCADE、`stored_name` 唯一、`uploaded_by_account_id` FK admin.id SET NULL、索引 `ix_node_attachments_node_id`）与 `reminders.attachment_count` 附件数快照；降级反向删除；旧表与存量数据不变；导入模板不加列、重导不清空附件、导出不打包附件。
+
+### 节点完成通知钉钉版式 A
+- 标题改为「【项目跟踪】{节点名} 已完成｜{项目名}」；正文 3 行（项目 · 节点 / 完成日期 ｜ 操作人 / 有资料链接时「资料：[查看资料](url)」），有附件再第 4 行「资料附件：N 个（到项目详情查看）」；去掉「（Asia/Shanghai）」「状态：已完成」「项目：/节点：/时间：」冗余；邮件文本与 HTML 同信息简化。
+- 站内提醒快照附件数：提醒中心「节点完成通知」有附件时显示「资料附件：N 个（到项目详情查看）」，无附件不显示。钉钉 relay 请求体键不变（中转 `--title` 由运维发布工程师改）。
+- 版本号升至 0.21.0（侧栏版本号与 `/api/health`）；同步更新 `docs/使用说明书.md`、`docs/功能清单.md`、`CHANGELOG.md`。
+
 ## v0.20.0 — 2026-12-27
 
 - 日期：2026-12-27

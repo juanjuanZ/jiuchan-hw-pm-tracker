@@ -270,12 +270,14 @@ def batch_delete_projects(
     payload: ProjectBatchDelete,
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_admin),
+    settings: Settings = Depends(get_app_settings),
 ):
     return project_service.delete_projects(
         db,
         payload.ids,
         operator=actor_label(auth.admin),
         operator_account_id=auth.admin.id,
+        attachments_dir=settings.tracker_attachments_dir,
     )
 
 
@@ -284,12 +286,14 @@ def delete_project(
     project_id: int,
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(require_admin),
+    settings: Settings = Depends(get_app_settings),
 ):
     return project_service.delete_project(
         db,
         project_id,
         operator=actor_label(auth.admin),
         operator_account_id=auth.admin.id,
+        attachments_dir=settings.tracker_attachments_dir,
     )
 
 

@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import StarIcon from '../components/StarIcon';
 import {
   ApiError,
   apiErrorMessage,
+  deleteNodeAttachment,
+  errorDetail,
   getOperationLogs,
   getProject,
   patchNode,
   patchProject,
+  uploadNodeAttachment,
 } from '../api/client';
 import type {
   Account,
   ApiErrorBody,
   AuthUser,
+  NodeAttachment,
   NodePatch,
   NodeStatus,
   OperationLogItem,
@@ -32,6 +36,10 @@ import DateField from '../components/DateField';
 import Field, { FieldPair, FormFields } from '../components/Field';
 import Toast from '../components/Toast';
 import {
+  ATTACHMENT_EXTENSIONS,
+  attachmentCountError,
+  attachmentSizeError,
+  attachmentTypeError,
   dateFormatError,
   focusFirstInvalid,
   materialUrlError,
@@ -791,6 +799,19 @@ export function nodeEditEscapeAction(saving: boolean): 'close' | 'none' {
   return saving ? 'none' : 'close';
 }
 
+export function formatAttachmentSize(size: number): string {
+  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`;
+  return `${(size / 1024).toFixed(1)} KB`;
+}
+
+function attachmentErrorMessage(err: unknown): string {
+  const mapped = apiErrorMessage(err, '');
+  if (mapped) return mapped;
+  const detail = errorDetail(err);
+  if (detail && /[一-鿿]/.test(detail)) return detail;
+  return '操作失败，请重试';
+}
+
 export function NodeEditDialog({
   node,
   form,
@@ -804,8 +825,14 @@ export function NodeEditDialog({
   accountsError = null,
   staffOptions = [],
   onRetryAccounts,
+  projectId,
+  stopped = false,
+  onAttachmentsChanged,
 }: {
-  node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'>;
+  node: Pick<ProjectNode, 'node_no' | 'name' | 'phase' | 'owner_role'> & {
+    owner_account_id?: number | null;
+    attachments?: NodeAttachment[];
+  };
   form: NodeEditForm;
   error: string | null;
   saving: boolean;
@@ -817,9 +844,25 @@ export function NodeEditDialog({
   accountsError?: string | null;
   staffOptions?: StaffOption[];
   onRetryAccounts?: () => void;
+  projectId?: number;
+  stopped?: boolean;
+  onAttachmentsChanged?: () => void;
 }) {
   const nodeNo = node.node_no;
   const member = user?.role === 'member';
+  const [attachments, setAttachments] = useState<NodeAttachment[]>(
+    () => node.attachments ?? [],
+  );
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const canManageAttachments =
+    !stopped &&
+    !saving &&
+    (user?.role === 'admin' ||
+      (user?.role === 'member' &&
+        node.owner_account_id != null &&
+        node.owner_account_id === user.id));
   const progressDisabled =
     saving || form.status === '已完成' || form.status === '不适用';
   const roleOptions: string[] = [...OWNER_ROLES];
@@ -874,6 +917,64 @@ export function NodeEditDialog({
     onSave();
   }
 
+  async function handleFilesPicked(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (projectId == null || !canManageAttachments || attachBusy) return;
+    if (files.length === 0) return;
+    setAttachError(null);
+    setAttachBusy(true);
+    const messages: string[] = [];
+    let current = attachments;
+    let changed = false;
+    for (const file of files) {
+      const typeErr = attachmentTypeError(file.name);
+      if (typeErr) {
+        messages.push(typeErr);
+        continue;
+      }
+      const sizeErr = attachmentSizeError(file.size);
+      if (sizeErr) {
+        messages.push(sizeErr);
+        continue;
+      }
+      const countErr = attachmentCountError(current.length, 1);
+      if (countErr) {
+        messages.push(countErr);
+        break;
+      }
+      try {
+        const result = await uploadNodeAttachment(projectId, node.node_no, file);
+        current = [...current, result.attachment];
+        setAttachments(current);
+        changed = true;
+      } catch (err: unknown) {
+        messages.push(attachmentErrorMessage(err));
+      }
+    }
+    setAttachBusy(false);
+    if (messages.length > 0) setAttachError(messages.join('；'));
+    if (changed) onAttachmentsChanged?.();
+  }
+
+  async function handleDeleteAttachment(attachmentId: number) {
+    if (projectId == null || attachBusy) return;
+    setAttachError(null);
+    setAttachBusy(true);
+    try {
+      await deleteNodeAttachment(projectId, node.node_no, attachmentId);
+      setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
+      setConfirmDeleteId(null);
+      onAttachmentsChanged?.();
+    } catch (err: unknown) {
+      setAttachError(attachmentErrorMessage(err));
+      setConfirmDeleteId(null);
+    } finally {
+      setAttachBusy(false);
+    }
+  }
+
   return (
     <div
       className="overlay"
@@ -883,6 +984,11 @@ export function NodeEditDialog({
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
+        if (confirmDeleteId !== null) {
+          event.stopPropagation();
+          setConfirmDeleteId(null);
+          return;
+        }
         if (nodeEditEscapeAction(saving) === 'close') onCancel();
       }}
       onMouseDown={(event) => {
@@ -1044,6 +1150,74 @@ export function NodeEditDialog({
                   )
                 }
               />
+            </Field>
+            <Field label="输出资料附件" htmlFor="n-edit-attachments" optional>
+              <div className="attach-box">
+                {attachments.length > 0 && (
+                  <ul className="attach-list">
+                    {attachments.map((att) => (
+                      <li key={att.id} className="attach-item">
+                        <span className="attach-name" title={att.name}>
+                          {att.name} · {formatAttachmentSize(att.size)}
+                        </span>
+                        {canManageAttachments &&
+                          (confirmDeleteId === att.id ? (
+                            <>
+                              <span className="attach-confirm">确认删除？</span>
+                              <button
+                                type="button"
+                                className="btn btn-danger attach-btn"
+                                disabled={attachBusy}
+                                onClick={() => void handleDeleteAttachment(att.id)}
+                              >
+                                确认
+                              </button>
+                              <button
+                                type="button"
+                                className="btn attach-btn"
+                                disabled={attachBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                取消
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn attach-btn"
+                              disabled={attachBusy}
+                              onClick={() => setConfirmDeleteId(att.id)}
+                            >
+                              删除
+                            </button>
+                          ))}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {canManageAttachments && (
+                  <div className="attach-upload">
+                    <input
+                      id="n-edit-attachments"
+                      className="attach-file-input"
+                      type="file"
+                      multiple
+                      accept={ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
+                      aria-label="添加资料附件"
+                      disabled={attachBusy}
+                      onChange={(event) => void handleFilesPicked(event)}
+                    />
+                    <label htmlFor="n-edit-attachments" className="btn attach-btn">
+                      {attachBusy ? '上传中…' : '添加文件'}
+                    </label>
+                  </div>
+                )}
+                {attachError && (
+                  <p className="field-err attach-err" role="alert">
+                    {attachError}
+                  </p>
+                )}
+              </div>
             </Field>
             <Field
               label="节点进度%"
@@ -2444,6 +2618,16 @@ export default function ProjectDetailPage({
     setNodeError(null);
   }
 
+  function refreshAfterAttachmentChange() {
+    getProject(projectId)
+      .then((data) => {
+        setDetail(data);
+        setOpLogsTick(nextOperationLogsTick);
+        onChanged?.();
+      })
+      .catch(() => undefined);
+  }
+
   function nodeEditInputSummary(original: ProjectNode, form: NodeEditForm): string {
     const parts: string[] = [];
     if (form.status !== original.status) parts.push(`状态 ${form.status}`);
@@ -2712,6 +2896,9 @@ export default function ProjectDetailPage({
           accountsError={accountsError}
           staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
+          projectId={projectId}
+          stopped={stopped}
+          onAttachmentsChanged={refreshAfterAttachmentChange}
         />
       )}
 

@@ -154,6 +154,7 @@ def item_payload(reminder: Reminder) -> dict[str, Any]:
         "is_read": reminder.read_at is not None,
         "material_url": reminder.material_url,
         "operator_name": reminder.operator_name,
+        "attachment_count": reminder.attachment_count,
     }
 
 

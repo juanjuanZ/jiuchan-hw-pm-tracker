@@ -536,6 +536,16 @@ button.auto-lag-btn:focus-visible {
   overflow-y: auto;
 }
 
+.attach-box{display:flex;flex-direction:column;gap:6px;min-width:0}
+.attach-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.attach-item{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:13px;color:var(--ink2);line-height:1.4;min-width:0}
+.attach-name{color:var(--ink);overflow-wrap:anywhere;word-break:break-all;min-width:0}
+.attach-confirm{font-size:12px;color:var(--ink2)}
+.node-edit-dialog .attach-btn{height:26px;padding:0 10px;font-size:12px;cursor:pointer}
+.attach-upload{display:flex;align-items:center;gap:6px;min-width:0}
+.node-edit-dialog .field input.attach-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.attach-err{margin:0}
+
 .node-edit-identity {
   margin: 0 0 12px;
   font-size: 14px;

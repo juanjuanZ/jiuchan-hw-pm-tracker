@@ -129,6 +129,15 @@ export type ProjectRow = {
   updated_at: string;
 };
 
+export type NodeAttachment = {
+  id: number;
+  name: string;
+  size: number;
+  mime: string;
+  uploaded_by: string;
+  created_at: string;
+};
+
 export type ProjectNode = {
   node_no: number;
   name: string;
@@ -146,6 +155,7 @@ export type ProjectNode = {
   material_url: string | null;
   reviewer_account_id: number | null;
   reviewer_name: string | null;
+  attachments?: NodeAttachment[];
 };
 
 export type StatusLog = {
@@ -496,6 +506,7 @@ export type ReminderItem = {
   is_read: boolean;
   material_url?: string | null;
   operator_name?: string | null;
+  attachment_count?: number | null;
 };
 
 export type ReminderListResponse = {

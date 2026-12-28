@@ -14,6 +14,7 @@ import type {
   ImportResult,
   LoginRequest,
   LogoutResponse,
+  NodeAttachment,
   NodePatch,
   OperationLogExportPayload,
   OperationLogListResponse,
@@ -66,6 +67,8 @@ export const DETAIL_MESSAGES: Record<string, string> = {
   todo_not_found: '待办不存在',
   project_not_found: '项目不存在',
   node_not_found: '节点不存在',
+  attachment_not_found: '附件不存在',
+  attachment_file_missing: '附件文件不存在',
   follow_not_found: '未关注该项目',
   staff_not_found: '人员不存在',
   staff_already_has_account: '该人员已开通账号，请使用「查看账号」',
@@ -348,6 +351,39 @@ export function patchNode(
     `/api/projects/${projectId}/nodes/${nodeNo}`,
     jsonInit('PATCH', patch),
   );
+}
+
+export function uploadNodeAttachment(
+  projectId: number,
+  nodeNo: number,
+  file: File,
+): Promise<{ attachment: NodeAttachment }> {
+  const form = new FormData();
+  form.append('file', file);
+  return request<{ attachment: NodeAttachment }>(
+    `/api/projects/${projectId}/nodes/${nodeNo}/attachments`,
+    { method: 'POST', body: form },
+  );
+}
+
+export function deleteNodeAttachment(
+  projectId: number,
+  nodeNo: number,
+  attachmentId: number,
+): Promise<{ deleted: number }> {
+  return request<{ deleted: number }>(
+    `/api/projects/${projectId}/nodes/${nodeNo}/attachments/${attachmentId}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function attachmentDownloadUrl(
+  projectId: number,
+  nodeNo: number,
+  attachmentId: number,
+): string {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+  return `${base}/api/projects/${projectId}/nodes/${nodeNo}/attachments/${attachmentId}/download`;
 }
 
 export function getHomeOverview(): Promise<HomeOverview> {

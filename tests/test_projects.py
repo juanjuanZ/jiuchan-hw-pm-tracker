@@ -323,6 +323,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
             "material_url",
             "reviewer_account_id",
             "reviewer_name",
+            "attachments",
         }
         assert node["name"] == template.name
         assert node["phase"] == template.phase
@@ -349,6 +350,7 @@ def test_detail_nodes_order_phases_and_status_logs(ready_client, seed_project):
         "material_url": None,
         "reviewer_account_id": None,
         "reviewer_name": None,
+        "attachments": [],
     }
     assert by_no[21]["status"] == "不适用"
 
@@ -749,6 +751,7 @@ def test_patch_node_owner_trims_and_updates_only_target(ready_client, seed_proje
         "material_url": None,
         "reviewer_account_id": None,
         "reviewer_name": None,
+        "attachments": [],
     }
     after = ready_client.get(f"/api/projects/{project_id}").json()
     assert after["project"] == before["project"]

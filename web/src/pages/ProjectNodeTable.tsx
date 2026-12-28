@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import { patchNode } from '../api/client';
+import { attachmentDownloadUrl, patchNode } from '../api/client';
 import { OWNER_ROLES } from '../api/types';
 import type {
   Account,
@@ -924,6 +924,23 @@ export default function ProjectNodeTable({
                 </div>
               )}
             </div>
+            {(node.attachments ?? []).length > 0 && (
+              <div className="n-meta-row">
+                <span className="n-meta-k">资料附件：</span>
+                {(node.attachments ?? []).map((attachment) => (
+                  <a
+                    key={attachment.id}
+                    className="n-meta-link"
+                    href={attachmentDownloadUrl(pid, node.node_no, attachment.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {attachment.name}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
           <div
             className="ncell ncell-owner n-owner"

@@ -230,6 +230,13 @@
   word-break: break-all;
 }
 
+.rem-attach-note {
+  margin-top: 2px;
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .c-owner {
   color: var(--ink2);
 }

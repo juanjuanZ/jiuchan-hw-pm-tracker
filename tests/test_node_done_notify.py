@@ -1,5 +1,4 @@
 import io
-import re
 import smtplib
 import socket
 import urllib.error
@@ -466,6 +465,7 @@ def test_node_done_manual_trigger_creates_in_app_and_summary(
         assert row.days == 0
         assert row.material_url == "https://example.com/report"
         assert row.operator_name == "admin"
+        assert row.attachment_count == 0
         assert row.project_no == "ND-TRIG"
         assert row.node_no == 7
         assert row.node_name == "设计图纸"
@@ -624,6 +624,7 @@ def test_node_done_unread_switch_and_run_reminders_skip(ready_client, settings, 
         assert item["type"] == "node_done"
         assert item["material_url"] is None
         assert item["operator_name"] == "admin"
+        assert item["attachment_count"] == 0
 
         # run_reminders 不失效 node_done（节点已完成 / 项目进行中）
         result = reminders.run_reminders(db, today=TODAY)
@@ -729,23 +730,27 @@ def test_dingtalk_and_email_content_and_failure_isolation(
     assert len(dingtalk_calls) == 1
     userid, title, content = dingtalk_calls[0]
     assert userid == "ding-owner"
-    assert title == "【项目跟踪】节点完成通知：示例项目ND-SEND #7 设计图纸"
-    assert "项目：ND-SEND 示例项目ND-SEND" in content
-    assert "节点：#7 设计图纸" in content
-    assert "状态：已完成" in content
-    assert f"完成日期：{TODAY.isoformat()}" in content
-    assert "输出资料链接：https://example.com/doc?a=1&b=2" in content
-    assert "操作人：admin" in content
-    assert re.search(r"时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}（Asia/Shanghai）", content)
+    assert title == "【项目跟踪】设计图纸 已完成｜示例项目ND-SEND"
+    lines = content.split("\n")
+    assert lines == [
+        "示例项目ND-SEND · 节点 #7 设计图纸",
+        f"完成日期：{TODAY.isoformat()} ｜ 操作人：admin",
+        "资料：[查看资料](https://example.com/doc?a=1&b=2)",
+    ]
+    for redundant in ["状态：已完成", "项目：", "节点：", "时间：", "Asia/Shanghai"]:
+        assert redundant not in content
+    assert "资料附件：" not in content
 
     assert len(email_calls) == 1
     to_addr, subject, text, html_body = email_calls[0]
     assert to_addr == "owner@example.com"
     assert subject == title
-    assert "输出资料链接：https://example.com/doc?a=1&b=2" in text
-    assert (
-        '<a href="https://example.com/doc?a=1&amp;b=2" target="_blank" rel="noopener">'
-        in html_body
+    assert text == content
+    assert html_body == (
+        "<p>示例项目ND-SEND · 节点 #7 设计图纸</p>"
+        f"<p>完成日期：{TODAY.isoformat()} ｜ 操作人：admin</p>"
+        '<p>资料：<a href="https://example.com/doc?a=1&amp;b=2" '
+        'target="_blank" rel="noopener">查看资料</a></p>'
     )
 
     logs = _summary_logs(settings)
@@ -1197,8 +1202,87 @@ def test_node_patch_logs_new_fields(ready_client, settings, seed_project):
         engine.dispose()
 
 
-def test_health_version_is_0_20_0(ready_client):
-    assert ready_client.get("/api/health").json()["version"] == "0.20.0"
+def test_node_done_notification_format_a_without_link_and_with_attachments(
+    ready_client, settings, seed_project, monkeypatch
+):
+    owner_account = _account(ready_client, "owner1", "负责人甲")
+    owner_staff = _staff(
+        ready_client,
+        "负责人甲",
+        email="owner@example.com",
+        dingtalk_userid="ding-owner",
+    )
+    _link(ready_client, owner_staff["id"], owner_account["id"])
+    monkeypatch.setattr(settings, "dingtalk_mode", "relay")
+    monkeypatch.setattr(settings, "dingtalk_relay_url", "https://relay.example.test/notify")
+    monkeypatch.setattr(node_notifications, "send_dingtalk", lambda *a: None)
+    monkeypatch.setattr(node_notifications, "send_email", lambda *a: None)
+
+    project_id = seed_project(project_no="ND-ATT", model="M-1")
+    _patch(ready_client, project_id, 7, {"owner_account_id": owner_account["id"]})
+
+    # 无链接：正文 2 行（无资料行、无附件行）
+    event = {
+        "project_name": "示例项目ND-ATT",
+        "node_no": 7,
+        "node_name": "设计图纸",
+        "actual_date": TODAY.isoformat(),
+        "operator": "admin",
+        "material_url": None,
+        "attachment_count": 0,
+    }
+    assert node_notifications.message_title(event) == "【项目跟踪】设计图纸 已完成｜示例项目ND-ATT"
+    assert node_notifications.message_lines(event) == [
+        "示例项目ND-ATT · 节点 #7 设计图纸",
+        f"完成日期：{TODAY.isoformat()} ｜ 操作人：admin",
+    ]
+    assert node_notifications.message_html(event) == (
+        "<p>示例项目ND-ATT · 节点 #7 设计图纸</p>"
+        f"<p>完成日期：{TODAY.isoformat()} ｜ 操作人：admin</p>"
+    )
+
+    # 上传 1 个附件后置已完成：第 4 行带附件数，站内快照 attachment_count=1
+    upload = ready_client.post(
+        f"/api/projects/{project_id}/nodes/7/attachments",
+        files={"file": ("报告.pdf", b"%PDF-1.4 demo", "application/pdf")},
+    )
+    assert upload.status_code == 201, upload.text
+    assert _patch(ready_client, project_id, 7, {"status": "已完成"}).status_code == 200
+
+    event_att = {
+        **event,
+        "material_url": "https://example.com/doc",
+        "attachment_count": 1,
+    }
+    lines = node_notifications.message_lines(event_att)
+    assert lines == [
+        "示例项目ND-ATT · 节点 #7 设计图纸",
+        f"完成日期：{TODAY.isoformat()} ｜ 操作人：admin",
+        "资料：[查看资料](https://example.com/doc)",
+        "资料附件：1 个（到项目详情查看）",
+    ]
+    assert node_notifications.message_html(event_att) == (
+        "<p>示例项目ND-ATT · 节点 #7 设计图纸</p>"
+        f"<p>完成日期：{TODAY.isoformat()} ｜ 操作人：admin</p>"
+        '<p>资料：<a href="https://example.com/doc" target="_blank" rel="noopener">查看资料</a></p>'
+        "<p>资料附件：1 个（到项目详情查看）</p>"
+    )
+    rows = _reminders(settings, reminder_type="node_done")
+    assert len(rows) == 1
+    assert rows[0].attachment_count == 1
+    engine, db = _db(settings)
+    try:
+        items = reminders.list_reminders(
+            db, owner_account["id"], filter="all", today=TODAY
+        )
+        assert items["items"][0]["attachment_count"] == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_health_version_is_0_21_0(ready_client):
+    assert ready_client.get("/api/health").json()["version"] == "0.21.0"
 
 
 def test_http_post_json_non_2xx_records_http_status(monkeypatch):

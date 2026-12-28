@@ -29,6 +29,7 @@ def settings(tmp_path):
     s = Settings(
         session_secret="test-secret",
         tracker_db_path=str(tmp_path / "tracker.db"),
+        tracker_attachments_dir=str(tmp_path / "attachments"),
         tracker_cookie_secure=False,
         tracker_cookie_path="/",
     )

@@ -24,6 +24,9 @@ import {
   patchNode,
   patchProject,
   patchReminderSettings,
+  uploadNodeAttachment,
+  deleteNodeAttachment,
+  attachmentDownloadUrl,
 } from './client';
 import type { ProjectDetail, ProjectNode, ProjectRow, ReportSummary } from './types';
 
@@ -560,6 +563,65 @@ describe('patchNode', () => {
     const result = await getProject(1);
 
     expect(result.nodes.map((node) => node.node_progress)).toEqual([null, 68]);
+  });
+});
+
+describe('节点资料附件接口', () => {
+  it('uploadNodeAttachment POSTs multipart FormData without manual content-type', async () => {
+    const mock = stubFetch();
+    const att = {
+      id: 9,
+      name: '设计 图.pdf',
+      size: 12,
+      mime: 'application/pdf',
+      uploaded_by: '管理员',
+      created_at: '2026-12-28T00:00:00',
+    };
+    mock.mockResolvedValue(jsonResponse({ attachment: att }, 201));
+    const file = new File(['%PDF-1.4'], '设计 图.pdf', { type: 'application/pdf' });
+
+    await expect(uploadNodeAttachment(5, 7, file)).resolves.toEqual({ attachment: att });
+
+    const [url, init] = mock.mock.calls[0];
+    expect(url).toBe('/tracker/api/projects/5/nodes/7/attachments');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('same-origin');
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect((init?.body as FormData).get('file')).toBe(file);
+    expect(new Headers(init?.headers).has('content-type')).toBe(false);
+  });
+
+  it('deleteNodeAttachment DELETEs the attachment and parses deleted count', async () => {
+    const mock = stubFetch();
+    mock.mockResolvedValue(jsonResponse({ deleted: 1 }));
+
+    await expect(deleteNodeAttachment(5, 7, 9)).resolves.toEqual({ deleted: 1 });
+
+    const [url, init] = mock.mock.calls[0];
+    expect(url).toBe('/tracker/api/projects/5/nodes/7/attachments/9');
+    expect(init?.method).toBe('DELETE');
+    expect(init?.credentials).toBe('same-origin');
+  });
+
+  it('attachmentDownloadUrl prefixes BASE_URL and strips trailing slash', () => {
+    vi.stubEnv('BASE_URL', '/tracker/');
+    expect(attachmentDownloadUrl(5, 7, 9)).toBe(
+      '/tracker/api/projects/5/nodes/7/attachments/9/download',
+    );
+    vi.stubEnv('BASE_URL', '/');
+    expect(attachmentDownloadUrl(5, 7, 9)).toBe(
+      '/api/projects/5/nodes/7/attachments/9/download',
+    );
+  });
+
+  it('maps attachment error codes to Chinese messages', async () => {
+    const { apiErrorMessage } = await import('./client');
+    for (const [code, message] of [
+      ['attachment_not_found', '附件不存在'],
+      ['attachment_file_missing', '附件文件不存在'],
+    ]) {
+      expect(apiErrorMessage(new ApiError(404, { detail: code }), 'fallback')).toBe(message);
+    }
   });
 });
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   PASSWORD_MIN_LENGTH,
+  attachmentCountError,
+  attachmentSizeError,
+  attachmentTypeError,
   confirmPasswordError,
   dateFormatError,
   displayNameError,
@@ -190,5 +193,36 @@ describe('formValidation first error focus', () => {
       'start',
       'resolved',
     ]);
+  });
+});
+
+describe('附件校验', () => {
+  it('类型白名单（忽略大小写、取路径末段）与错误文案', () => {
+    expect(attachmentTypeError('报告.pdf')).toBe('');
+    expect(attachmentTypeError('PIC.PNG')).toBe('');
+    expect(attachmentTypeError('x.jpeg')).toBe('');
+    expect(attachmentTypeError('evil.exe')).toBe('不支持的文件类型：evil.exe');
+    expect(attachmentTypeError('a.html')).toBe('不支持的文件类型：a.html');
+    expect(attachmentTypeError('noext')).toBe('不支持的文件类型：noext');
+    expect(attachmentTypeError('C:\\tmp\\run.bat')).toBe(
+      '不支持的文件类型：C:\\tmp\\run.bat',
+    );
+  });
+
+  it('大小上限与一位小数文案', () => {
+    expect(attachmentSizeError(0)).toBe('');
+    expect(attachmentSizeError(50 * 1024 * 1024)).toBe('');
+    expect(attachmentSizeError(50 * 1024 * 1024 + 1)).toBe(
+      '文件不能超过 50MB（当前 50.0 MB）',
+    );
+    expect(attachmentSizeError(51 * 1024 * 1024)).toBe(
+      '文件不能超过 50MB（当前 51.0 MB）',
+    );
+  });
+
+  it('每节点最多 5 个', () => {
+    expect(attachmentCountError(4, 1)).toBe('');
+    expect(attachmentCountError(5, 1)).toBe('每个节点最多 5 个附件');
+    expect(attachmentCountError(4, 2)).toBe('每个节点最多 5 个附件');
   });
 });
