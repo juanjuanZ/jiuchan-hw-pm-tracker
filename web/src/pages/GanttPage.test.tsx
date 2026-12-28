@@ -14,6 +14,8 @@ import GanttPage, {
   GanttRows,
   bindGanttEscape,
   ganttErrorMessage,
+  ganttNodeEditForm,
+  ganttNodeToProjectNode,
 } from './GanttPage';
 import { NodeEditDialog, nodeEditEscapeAction } from './ProjectDetailPage';
 import type { NodeEditForm } from './ProjectDetailPage';
@@ -701,6 +703,36 @@ describe('数据映射与节点分组', () => {
     expect(
       toGanttProject(makeRow({ progress_pct: 75 }), []).progress,
     ).toBe('75%');
+  });
+
+  it('节点映射携带附件，甘特编辑弹窗可展示已有附件并上传', () => {
+    const attachments = [
+      { id: 1, name: '资料.pdf', size: 2048, mime: 'application/pdf', uploaded_by: '管理员', created_at: '2026-12-28T00:00:00' },
+    ];
+    const mapped = toGanttProject(makeRow(), [
+      makeRawNode(7, {
+        owner_name: '爱丽丝',
+        owner_account_id: 3,
+        attachments,
+      }),
+    ]);
+    expect(mapped.nodes[0].attachments).toEqual(attachments);
+    const html = renderToStaticMarkup(
+      <NodeEditDialog
+        node={ganttNodeToProjectNode(mapped.nodes[0])}
+        form={ganttNodeEditForm(mapped.nodes[0])}
+        error={null}
+        saving={false}
+        onChange={() => undefined}
+        onCancel={() => undefined}
+        onSave={() => undefined}
+        user={{ id: 1, username: 'admin', display_name: '管理员', job_role: '产品经理', role: 'admin', must_change_password: false, onboarding_completed: true }}
+        projectId={1}
+      />,
+    );
+    expect(html).toContain('添加文件');
+    expect(html).toContain('资料.pdf · 2.0 KB');
+    expect(html).toContain('>删除</button>');
   });
 
   it('节点映射：owner 去空白、空值、计划开始日', () => {

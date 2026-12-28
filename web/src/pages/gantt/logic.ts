@@ -1,6 +1,7 @@
 import { formatOwnerDisplay } from '../../ownerDisplay';
 import type {
   CurrentStage,
+  NodeAttachment,
   NodeStatus,
   Phase,
   ProjectNode,
@@ -41,6 +42,7 @@ export type GanttNode = {
   materialUrl: string | null;
   reviewerAccountId: number | null;
   reviewerName: string | null;
+  attachments?: NodeAttachment[];
 };
 
 export type GanttProject = {
@@ -111,6 +113,7 @@ export function toGanttNode(node: ProjectNode): GanttNode {
     materialUrl: node.material_url ?? null,
     reviewerAccountId: node.reviewer_account_id ?? null,
     reviewerName: node.reviewer_name ?? null,
+    attachments: node.attachments ?? [],
   };
 }
 

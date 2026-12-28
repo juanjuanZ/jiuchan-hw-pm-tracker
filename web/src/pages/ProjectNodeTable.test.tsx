@@ -311,7 +311,7 @@ describe('ProjectNodeTable layout and permissions', () => {
         onEdit={vi.fn()}
       />,
     );
-    expect(ownHtml).not.toContain('node-edit-btn');
+    expect(ownHtml).toContain('class="mini-btn node-edit-btn"');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-owner"');
     expect(ownHtml).toContain('class="nv ro" id="nf-p7-n1-role"');
     for (const field of ['status', 'progress', 'planStart', 'planEnd', 'actualStart', 'actualEnd']) {
@@ -332,6 +332,7 @@ describe('ProjectNodeTable layout and permissions', () => {
       />,
     );
     expect(otherHtml).not.toContain('class="nv edit"');
+    expect(otherHtml).not.toContain('node-edit-btn');
 
     const stoppedHtml = renderToStaticMarkup(
       <ProjectNodeTable
@@ -358,6 +359,13 @@ describe('ProjectNodeTable layout and permissions', () => {
     const btn = collectElements(h.tree()).find((el) => el.props.className === 'mini-btn node-edit-btn')!;
     click(btn);
     expect(h.onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 1 }));
+
+    const own = tableHarness({ user: member, member: true });
+    const ownBtn = collectElements(own.tree()).find(
+      (el) => el.props.className === 'mini-btn node-edit-btn',
+    )!;
+    click(ownBtn);
+    expect(own.onEdit).toHaveBeenCalledWith(expect.objectContaining({ node_no: 1 }));
   });
 
   it('shows empty owner/role and progress states as specified', () => {

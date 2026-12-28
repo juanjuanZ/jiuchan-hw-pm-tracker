@@ -938,7 +938,7 @@ function findSelected(
   return project && node ? { project, node } : null;
 }
 
-function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
+export function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
   return {
     node_no: node.seq,
     name: node.name,
@@ -956,6 +956,7 @@ function ganttNodeToProjectNode(node: GanttNode): ProjectNode {
     material_url: node.materialUrl ?? null,
     reviewer_account_id: node.reviewerAccountId ?? null,
     reviewer_name: node.reviewerName ?? null,
+    attachments: node.attachments ?? [],
   };
 }
 
@@ -1665,12 +1666,7 @@ export function GanttBoard({
       {toast !== null && <Toast message={toast} />}
       {edit && (
         <NodeEditDialog
-          node={{
-            node_no: edit.node.seq,
-            name: edit.node.name,
-            phase: edit.node.phase,
-            owner_role: edit.node.ownerRole,
-          }}
+          node={ganttNodeToProjectNode(edit.node)}
           form={edit.form}
           error={edit.error}
           saving={edit.saving}
@@ -1684,6 +1680,16 @@ export function GanttBoard({
           accountsError={accountsError}
           staffOptions={staffOptions}
           onRetryAccounts={onRetryAccounts}
+          projectId={edit.projectId}
+          stopped={projects.find((p) => p.id === edit.projectId)?.status === '停止'}
+          onAttachmentsChanged={() => {
+            const id = edit.projectId;
+            getProject(id)
+              .then((detail) => {
+                onProjectSaved?.(toGanttProject(detail.project, detail.nodes));
+              })
+              .catch(() => undefined);
+          }}
         />
       )}
     </div>

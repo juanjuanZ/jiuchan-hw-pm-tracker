@@ -1155,7 +1155,11 @@ export default function ProjectNodeTable({
             );
           })}
           <div className="n-op">
-            {!stopped && !isMember && (
+            {!stopped &&
+              (!isMember ||
+                (canEditNode
+                  ? canEditNode(node)
+                  : ownId !== null && node.owner_account_id === ownId)) && (
               <button
                 type="button"
                 className="mini-btn node-edit-btn"

@@ -2309,6 +2309,10 @@ describe('project detail edit save, cancel and escape', () => {
     expect(detailEscapeAction({ ...base, stopConfirmOpen: true })).toBe('cancel-stop');
     expect(detailEscapeAction({ ...base, stopConfirmOpen: true, saving: true })).toBe('none');
     expect(detailEscapeAction({ ...base, nodeEdit: true })).toBe('close-node');
+    expect(detailEscapeAction({ ...base, nodeEdit: true, nodeAttachConfirm: true })).toBe('none');
+    expect(detailEscapeAction({ ...base, nodeEdit: true, nodeAttachConfirm: false })).toBe(
+      'close-node',
+    );
     expect(detailEscapeAction({ ...base, nodeEdit: true, nodeSaving: true })).toBe('none');
     expect(detailEscapeAction({ ...base, saving: true })).toBe('none');
     const project = projectRow();
