@@ -149,6 +149,38 @@ class ProjectNode(Base):
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
+class NodeAttachment(Base):
+    __tablename__ = "node_attachments"
+    __table_args__ = (
+        UniqueConstraint("stored_name", name="uq_node_attachments_stored_name"),
+        Index("ix_node_attachments_node_id", "node_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "project_nodes.id",
+            ondelete="CASCADE",
+            name="fk_node_attachments_node_id",
+        ),
+        nullable=False,
+    )
+    original_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    mime: Mapped[str] = mapped_column(String(128), nullable=False)
+    uploaded_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    uploaded_by_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "admin.id",
+            ondelete="SET NULL",
+            name="fk_node_attachments_uploaded_by_account_id",
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class StatusLog(Base):
     __tablename__ = "status_logs"
 
@@ -353,6 +385,7 @@ class Reminder(Base):
     )
     material_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     operator_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    attachment_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

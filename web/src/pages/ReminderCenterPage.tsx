@@ -217,6 +217,12 @@ export function ReminderCenterView({
                               {item.material_url}
                             </a>
                           )}
+                          {item.type === 'node_done' &&
+                            (item.attachment_count ?? 0) > 0 && (
+                              <div className="rem-attach-note">
+                                资料附件：{item.attachment_count} 个（到项目详情查看）
+                              </div>
+                            )}
                         </td>
                         <td className="c-stage">{reminderStageText(item)}</td>
                         <td className="c-date num">{item.plan_date}</td>

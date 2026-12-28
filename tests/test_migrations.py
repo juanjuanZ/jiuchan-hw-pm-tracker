@@ -25,6 +25,7 @@ EXPECTED_TABLES = {
     "personal_todos",
     "project_follows",
     "operation_logs",
+    "node_attachments",
 }
 
 
@@ -945,5 +946,115 @@ def test_node_done_notify_migration_up_down_up_preserves_existing_data(tmp_path)
     assert again.returncode == 0, again.stderr
     assert "email" in _columns(db_path, "staff")
     assert "node_done" in _table_sql(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 1
+    assert old_tables_unchanged()
+
+
+def test_node_attachments_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "node_attachments_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0016_node_done_notify")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO staff (id, name, department, job_role, status, created_at, updated_at) "
+            "VALUES (1, '张三', '研发部', '产品经理', 'active', "
+            "'2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'HW-001', 'SCC-800', '旧项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '未开始')"
+        )
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at) "
+            "VALUES (1, 1, 1, 1, 'node_done', '2026-12-20', 'd1', 0, 'HW-001', '旧项目', "
+            "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
+
+    up = _run_alembic(db_path, "upgrade", "0017_node_attachments")
+    assert up.returncode == 0, up.stderr
+    assert "node_attachments" in _tables(db_path)
+    assert _columns(db_path, "node_attachments") == {
+        "id",
+        "node_id",
+        "original_name",
+        "stored_name",
+        "size",
+        "mime",
+        "uploaded_by",
+        "uploaded_by_account_id",
+        "created_at",
+    }
+    assert "attachment_count" in _columns(db_path, "reminders")
+    att_sql = _table_sql(db_path, "node_attachments")
+    assert "fk_node_attachments_node_id" in att_sql
+    assert "fk_node_attachments_uploaded_by_account_id" in att_sql
+    assert "CASCADE" in att_sql and "SET NULL" in att_sql
+    assert "uq_node_attachments_stored_name" in att_sql or "UNIQUE" in att_sql
+    assert "ix_node_attachments_node_id" in _index_names(db_path, "node_attachments")
+    assert old_tables_unchanged()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO node_attachments (id, node_id, original_name, stored_name, "
+            "size, mime, uploaded_by, uploaded_by_account_id, created_at) VALUES "
+            "(1, 1, '资料.pdf', 'abc123', 1024, 'application/pdf', '管理员', 1, "
+            "'2026-12-28 00:00:00')"
+        )
+        conn.execute("UPDATE reminders SET attachment_count = 1 WHERE id = 1")
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO node_attachments (id, node_id, original_name, stored_name, "
+                "size, mime, uploaded_by, uploaded_by_account_id, created_at) VALUES "
+                "(2, 1, '重复.pdf', 'abc123', 1, 'application/pdf', '管理员', 1, "
+                "'2026-12-28 00:00:00')"
+            )
+    finally:
+        conn.close()
+    assert _count_rows(db_path, "node_attachments") == 1
+
+    down = _run_alembic(db_path, "downgrade", "0016_node_done_notify")
+    assert down.returncode == 0, down.stderr
+    assert "node_attachments" not in _tables(db_path)
+    assert "attachment_count" not in _columns(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 1
+    assert "node_done" in _table_sql(db_path, "reminders")
+    assert old_tables_unchanged()
+
+    again = _run_alembic(db_path, "upgrade", "0017_node_attachments")
+    assert again.returncode == 0, again.stderr
+    assert "node_attachments" in _tables(db_path)
+    assert "attachment_count" in _columns(db_path, "reminders")
     assert _count_rows(db_path, "reminders") == 1
     assert old_tables_unchanged()

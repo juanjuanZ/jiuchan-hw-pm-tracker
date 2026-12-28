@@ -32,6 +32,7 @@ pyproject.toml  ruff / pytest 配置
 |---|---|---|
 | `SESSION_SECRET` | 必填 | 会话令牌 HMAC 密钥 |
 | `TRACKER_DB_PATH` | `data/tracker.db` | SQLite 数据库文件路径 |
+| `TRACKER_ATTACHMENTS_DIR` | `data/attachments` | 节点资料附件存储目录；不存在新增时创建 0700，不改已有权限 |
 | `TRACKER_COOKIE_SECURE` | `true` | 会话 Cookie 的 `Secure` 标记（本地测试可设 `false`） |
 | `TRACKER_COOKIE_PATH` | `/tracker` | 会话 Cookie 的 `Path`（本地测试可设 `/`） |
 | `TRACKER_SESSION_TTL_HOURS` | `12` | 会话有效期（小时） |

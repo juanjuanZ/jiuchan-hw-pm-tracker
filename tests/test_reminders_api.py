@@ -36,6 +36,7 @@ ITEM_KEYS = {
     "is_read",
     "material_url",
     "operator_name",
+    "attachment_count",
 }
 
 

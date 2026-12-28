@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
 from app.api.accounts import router as accounts_router
+from app.api.attachments import router as attachments_router
 from app.api.auth import router as auth_router
 from app.api.heatmap import router as heatmap_router
 from app.api.home import router as home_router
@@ -21,7 +22,7 @@ from app.api.reminders import router as reminders_router
 from app.api.reports import router as reports_router
 from app.api.staff import router as staff_router
 from app.api.workbench import router as workbench_router
-from app.config import Settings, get_settings
+from app.config import Settings, ensure_attachments_dir, get_settings
 from app.db import create_engine_for, ensure_db_parent
 
 BUILD_COMMIT_FILE = Path(__file__).resolve().parent.parent / ".build_commit"
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None, dist_dir: Path | None = None) -
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         ensure_db_parent(app.state.settings.tracker_db_path)
+        ensure_attachments_dir(app.state.settings.tracker_attachments_dir)
         yield
 
     app = FastAPI(title="jiuchan-hw-pm-tracker", version=__version__, lifespan=lifespan)
@@ -55,6 +57,7 @@ def create_app(settings: Settings | None = None, dist_dir: Path | None = None) -
         bind=engine, autoflush=False, expire_on_commit=False
     )
     app.include_router(accounts_router)
+    app.include_router(attachments_router)
     app.include_router(auth_router)
     app.include_router(heatmap_router)
     app.include_router(home_router)

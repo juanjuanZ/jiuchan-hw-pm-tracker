@@ -1035,6 +1035,7 @@ describe('NodeEditDialog', () => {
       ['n-role-btn', '岗位'],
       ['n-edit-reviewer-account', '审核人'],
       ['n-edit-material', '输出资料链接'],
+      ['n-edit-attachments', '输出资料附件'],
       ['n-edit-progress', '节点进度%'],
       ['n-edit-plan-start', NODE_PLAN_LABEL],
       ['n-edit-plan', '计划完成日'],
@@ -1045,7 +1046,7 @@ describe('NodeEditDialog', () => {
         `<label class="field-label" for="${id}">${label}<span class="opt">选填</span></label>`,
       );
     }
-    expect(html.match(/<label class="field-label"/g)?.length).toBe(10);
+    expect(html.match(/<label class="field-label"/g)?.length).toBe(11);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');

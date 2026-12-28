@@ -19,16 +19,16 @@ from datetime import date, datetime, timezone
 from email.message import EmailMessage
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import utcnow
-from app.models import Admin, Project, ProjectNode, Reminder, Staff
+from app.models import Admin, NodeAttachment, Project, ProjectNode, Reminder, Staff
 from app.services import metrics
 from app.services.operation_logs import actor_name, record_operation
 
 NODE_DONE_TYPE = "node_done"
-DONE_STATUS = "已完成"
 TIMEOUT_CAP_SECONDS = 5
 DINGTOKEN_URL = "https://api.dingtalk.com/v1.0/oauth2/accessToken"
 DINGTALK_SEND_URL = (
@@ -74,6 +74,7 @@ def validate_email(value: str | None) -> str | None:
 
 def build_event(
     *,
+    db: Session,
     project: Project,
     node: ProjectNode,
     before: dict[str, Any],
@@ -84,6 +85,11 @@ def build_event(
     actual_date: date | None = None,
 ) -> dict[str, Any]:
     resolved_date = actual_date or node.actual_date or metrics.today_shanghai()
+    attachment_count = db.scalar(
+        select(func.count())
+        .select_from(NodeAttachment)
+        .where(NodeAttachment.node_id == node.id)
+    )
     return {
         "project_id": project.id,
         "project_no": project.project_no,
@@ -101,6 +107,7 @@ def build_event(
         "reviewer_account_id": node.reviewer_account_id,
         "reviewer_name": node.reviewer_name,
         "material_url": node.material_url,
+        "attachment_count": int(attachment_count or 0),
         "actual_date": resolved_date.isoformat(),
         "operator": operator,
         "operator_account_id": operator_account_id,
@@ -181,6 +188,7 @@ def create_in_app(db: Session, event: dict[str, Any]) -> dict[str, Any]:
                 owner_name=event["owner_name"],
                 material_url=event["material_url"],
                 operator_name=event["operator"],
+                attachment_count=event.get("attachment_count"),
                 created_at=now,
             )
         )
@@ -197,46 +205,37 @@ def notify_node_done(
 
 
 def message_title(event: dict[str, Any]) -> str:
-    return (
-        f"【项目跟踪】节点完成通知：{event['project_name']} "
-        f"#{event['node_no']} {event['node_name']}"
-    )
+    return f"【项目跟踪】{event['node_name']} 已完成｜{event['project_name']}"
 
 
-def _shanghai_time(occurred_at: str) -> str:
-    raw = datetime.fromisoformat(occurred_at)
-    if raw.tzinfo is None:
-        raw = raw.replace(tzinfo=timezone.utc)
-    return raw.astimezone(metrics.SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M")
-
-
-def message_lines(event: dict[str, Any]) -> list[tuple[str, str]]:
+def message_lines(event: dict[str, Any]) -> list[str]:
     lines = [
-        ("项目", f"{event['project_no']} {event['project_name']}"),
-        ("节点", f"#{event['node_no']} {event['node_name']}"),
-        ("状态", DONE_STATUS),
-        ("完成日期", event["actual_date"]),
+        f"{event['project_name']} · 节点 #{event['node_no']} {event['node_name']}",
+        f"完成日期：{event['actual_date']} ｜ 操作人：{event['operator']}",
     ]
     if event.get("material_url"):
-        lines.append(("输出资料链接", event["material_url"]))
-    lines.append(("操作人", event["operator"]))
-    lines.append(("时间", f"{_shanghai_time(event['occurred_at'])}（Asia/Shanghai）"))
+        lines.append(f"资料：[查看资料]({event['material_url']})")
+    count = event.get("attachment_count") or 0
+    if count > 0:
+        lines.append(f"资料附件：{count} 个（到项目详情查看）")
     return lines
 
 
 def message_text(event: dict[str, Any]) -> str:
-    return "\n".join(f"{label}：{value}" for label, value in message_lines(event))
+    return "\n".join(message_lines(event))
 
 
 def message_html(event: dict[str, Any]) -> str:
-    rows: list[str] = []
-    for label, value in message_lines(event):
-        if label == "输出资料链接":
-            escaped = html.escape(value, quote=True)
-            rendered = f'<a href="{escaped}" target="_blank" rel="noopener">{escaped}</a>'
-        else:
-            rendered = html.escape(value)
-        rows.append(f"<p>{html.escape(label)}：{rendered}</p>")
+    lines = message_lines(event)
+    rows = [f"<p>{html.escape(lines[0])}</p>", f"<p>{html.escape(lines[1])}</p>"]
+    if event.get("material_url"):
+        escaped = html.escape(event["material_url"], quote=True)
+        rows.append(
+            f'<p>资料：<a href="{escaped}" target="_blank" rel="noopener">查看资料</a></p>'
+        )
+    count = event.get("attachment_count") or 0
+    if count > 0:
+        rows.append(f"<p>资料附件：{count} 个（到项目详情查看）</p>")
     return "".join(rows)
 
 

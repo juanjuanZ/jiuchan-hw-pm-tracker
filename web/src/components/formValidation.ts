@@ -1,4 +1,22 @@
 export const PASSWORD_MIN_LENGTH = 8;
+export const ATTACHMENT_EXTENSIONS = [
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'txt',
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'zip',
+] as const;
+export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+export const ATTACHMENT_MAX_PER_NODE = 5;
 export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
 export function requiredError(label: string, value: string): string {
@@ -191,4 +209,24 @@ export function focusFirstInvalid(
         `[data-field="${key}"] input, [data-field="${key}"] select, [data-field="${key}"] textarea`,
     )
   );
+}
+
+export function attachmentTypeError(name: string): string {
+  const base = String(name ?? '').replace(/\\/g, '/').split('/').pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  const ext = dot >= 0 ? base.slice(dot + 1).toLowerCase() : '';
+  return (ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)
+    ? ''
+    : `不支持的文件类型：${String(name ?? '')}`;
+}
+
+export function attachmentSizeError(size: number): string {
+  if (size <= ATTACHMENT_MAX_BYTES) return '';
+  return `文件不能超过 50MB（当前 ${(size / 1024 / 1024).toFixed(1)} MB）`;
+}
+
+export function attachmentCountError(existingCount: number, adding = 1): string {
+  return existingCount + adding > ATTACHMENT_MAX_PER_NODE
+    ? '每个节点最多 5 个附件'
+    : '';
 }

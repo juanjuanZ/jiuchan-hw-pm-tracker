@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +11,7 @@ class Settings(BaseSettings):
 
     session_secret: str
     tracker_db_path: str = "data/tracker.db"
+    tracker_attachments_dir: str = "data/attachments"
     tracker_cookie_secure: bool = True
     tracker_cookie_path: str = "/tracker"
     tracker_session_ttl_hours: int = 720
@@ -31,3 +35,15 @@ class Settings(BaseSettings):
 
 def get_settings() -> Settings:
     return Settings()
+
+
+def ensure_attachments_dir(path: str) -> Path:
+    target = Path(path)
+    if target.exists():
+        if not target.is_dir():
+            raise RuntimeError(f"附件目录不可用：{path} 不是目录")
+        if not os.access(target, os.W_OK | os.X_OK):
+            raise RuntimeError(f"附件目录不可写：{path}")
+        return target
+    target.mkdir(parents=True, mode=0o700)
+    return target

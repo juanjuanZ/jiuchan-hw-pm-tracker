@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import (
     Admin,
+    NodeAttachment,
     OperationLog,
     OverdueBackfill,
     OverdueSnapshot,
@@ -162,7 +164,20 @@ def _nodes_for_project(db: Session, project_id: int) -> list[ProjectNode]:
     )
 
 
-def _node_payload(node: ProjectNode) -> dict[str, Any]:
+def attachment_payload(attachment: NodeAttachment) -> dict[str, Any]:
+    return {
+        "id": attachment.id,
+        "name": attachment.original_name,
+        "size": attachment.size,
+        "mime": attachment.mime,
+        "uploaded_by": attachment.uploaded_by,
+        "created_at": attachment.created_at.isoformat(),
+    }
+
+
+def _node_payload(
+    node: ProjectNode, attachments: list[NodeAttachment] | None = None
+) -> dict[str, Any]:
     return {
         "node_no": node.node_no,
         "name": node.name,
@@ -180,6 +195,9 @@ def _node_payload(node: ProjectNode) -> dict[str, Any]:
         "material_url": node.material_url,
         "reviewer_account_id": node.reviewer_account_id,
         "reviewer_name": node.reviewer_name,
+        "attachments": [
+            attachment_payload(item) for item in (attachments or [])
+        ],
     }
 
 
@@ -188,6 +206,15 @@ def _detail_payload(
 ) -> dict[str, Any]:
     today = today or today_shanghai()
     nodes = _nodes_for_project(db, project.id)
+    node_ids = [node.id for node in nodes]
+    attachments_by_node: dict[int, list[NodeAttachment]] = {}
+    if node_ids:
+        for attachment in db.scalars(
+            select(NodeAttachment)
+            .where(NodeAttachment.node_id.in_(node_ids))
+            .order_by(NodeAttachment.id)
+        ).all():
+            attachments_by_node.setdefault(attachment.node_id, []).append(attachment)
     logs = db.scalars(
         select(OperationLog)
         .where(
@@ -199,7 +226,10 @@ def _detail_payload(
     ).all()
     return {
         "project": build_row(project, nodes, today),
-        "nodes": [_node_payload(node) for node in nodes],
+        "nodes": [
+            _node_payload(node, attachments_by_node.get(node.id, []))
+            for node in nodes
+        ],
         "status_logs": [
             {
                 "id": log.id,
@@ -424,6 +454,7 @@ def update_node(
         )
     if final["status"] == "已完成" and before["status"] != "已完成":
         event = node_notifications.build_event(
+            db=db,
             project=project,
             node=node,
             before=before,
@@ -438,7 +469,14 @@ def update_node(
     except Exception:
         db.rollback()
         raise
-    return _node_payload(node)
+    attachments = list(
+        db.scalars(
+            select(NodeAttachment)
+            .where(NodeAttachment.node_id == node.id)
+            .order_by(NodeAttachment.id)
+        ).all()
+    )
+    return _node_payload(node, attachments)
 
 
 def update_project(
@@ -695,10 +733,19 @@ def _delete_projects(
     operator: str | None = None,
     operator_account_id: int | None = None,
     now: datetime | None = None,
+    attachments_dir: str | None = None,
 ) -> dict[str, int]:
     ids = [project.id for project in projects]
     node_count = db.scalar(
         select(func.count()).select_from(ProjectNode).where(ProjectNode.project_id.in_(ids))
+    )
+    node_ids = select(ProjectNode.id).where(ProjectNode.project_id.in_(ids))
+    stored_names = list(
+        db.scalars(
+            select(NodeAttachment.stored_name).where(
+                NodeAttachment.node_id.in_(node_ids)
+            )
+        ).all()
     )
     now = now or utcnow()
     try:
@@ -721,12 +768,23 @@ def _delete_projects(
             )
         db.execute(delete(OverdueSnapshot).where(OverdueSnapshot.project_id.in_(ids)))
         db.execute(delete(OverdueBackfill).where(OverdueBackfill.project_id.in_(ids)))
+        db.execute(
+            delete(NodeAttachment).where(NodeAttachment.node_id.in_(node_ids))
+        )
         db.execute(delete(ProjectNode).where(ProjectNode.project_id.in_(ids)))
         db.execute(delete(Project).where(Project.id.in_(ids)))
         db.commit()
     except Exception:
         db.rollback()
         raise
+    if attachments_dir:
+        base = Path(attachments_dir)
+        for name in stored_names:
+            # shortcut: 失败容忍孤儿文件，升级时加清理任务
+            try:
+                (base / name).unlink(missing_ok=True)
+            except OSError:
+                pass
     return {"deleted_projects": len(ids), "deleted_nodes": int(node_count or 0)}
 
 
@@ -737,6 +795,7 @@ def delete_project(
     operator: str | None = None,
     operator_account_id: int | None = None,
     now: datetime | None = None,
+    attachments_dir: str | None = None,
 ) -> dict[str, int]:
     project = db.get(Project, project_id)
     if project is None:
@@ -747,6 +806,7 @@ def delete_project(
         operator=operator,
         operator_account_id=operator_account_id,
         now=now,
+        attachments_dir=attachments_dir,
     )
 
 
@@ -757,6 +817,7 @@ def delete_projects(
     operator: str | None = None,
     operator_account_id: int | None = None,
     now: datetime | None = None,
+    attachments_dir: str | None = None,
 ) -> dict[str, int]:
     unique_ids = list(dict.fromkeys(ids))
     projects = list(db.scalars(select(Project).where(Project.id.in_(unique_ids))).all())
@@ -768,4 +829,5 @@ def delete_projects(
         operator=operator,
         operator_account_id=operator_account_id,
         now=now,
+        attachments_dir=attachments_dir,
     )

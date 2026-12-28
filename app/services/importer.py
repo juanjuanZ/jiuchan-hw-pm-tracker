@@ -613,6 +613,7 @@ def apply_import(
                     )
                     if node.status == "已完成":
                         event = node_notifications.build_event(
+                            db=db,
                             project=project,
                             node=row,
                             before={},
@@ -714,6 +715,7 @@ def apply_import(
                 )
                 if row.status == "已完成" and before.get("status") != "已完成":
                     event = node_notifications.build_event(
+                        db=db,
                         project=project,
                         node=row,
                         before=before,
