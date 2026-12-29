@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import { attachmentDownloadUrl, patchNode } from '../api/client';
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import {
+  attachmentDownloadUrl,
+  attachmentErrorMessage,
+  deleteNodeAttachment,
+  patchNode,
+  uploadNodeAttachment,
+} from '../api/client';
 import { OWNER_ROLES } from '../api/types';
 import type {
   Account,
   AuthUser,
+  NodeAttachment,
   NodePatch,
   NodeStatus,
   Phase,
@@ -15,7 +22,14 @@ import Collapse from '../components/Collapse';
 import DateBox from '../components/DateBox';
 import OwnerCombo from '../components/OwnerCombo';
 import { placePop, portalToBody } from '../components/popPosition';
-import { dateFormatError, materialUrlError } from '../components/formValidation';
+import {
+  ATTACHMENT_EXTENSIONS,
+  attachmentCountError,
+  attachmentSizeError,
+  attachmentTypeError,
+  dateFormatError,
+  materialUrlError,
+} from '../components/formValidation';
 import { reviewerAccountLabel } from '../components/OwnerPicker';
 import {
   NODE_DATE_API,
@@ -164,6 +178,22 @@ export default function ProjectNodeTable({
   const isMember = member ?? user?.role === 'member';
   const ownId = currentUserId ?? ownAccountId ?? user?.id ?? null;
   const [overrides, setOverrides] = useState<Record<number, ProjectNode>>({});
+  const [attachState, setAttachState] = useState<
+    Record<
+      number,
+      {
+        baseGroups: ProjectNodeTableProps['groups'];
+        sourceKey: string;
+        list: NodeAttachment[];
+      }
+    >
+  >({});
+  const [attachBusyNode, setAttachBusyNode] = useState<number | null>(null);
+  const [attachErrors, setAttachErrors] = useState<Record<number, string>>({});
+  const [attachConfirm, setAttachConfirm] = useState<string | null>(null);
+  const attachInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const attachConfirmRef = useRef<HTMLButtonElement | null>(null);
+  const attachBusyRef = useRef(false);
   const [inline, setInline] = useState<InlineState | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [progressText, setProgressText] = useState('');
@@ -195,6 +225,149 @@ export default function ProjectNodeTable({
       templateRoles.current[node.node_no] = node.owner_role || '产品经理';
     }
     return templateRoles.current[node.node_no];
+  }
+
+  function canManageAttachments(node: ProjectNode): boolean {
+    return (
+      !stopped &&
+      (user?.role === 'admin' ||
+        (user?.role === 'member' &&
+          node.owner_account_id != null &&
+          node.owner_account_id === user.id))
+    );
+  }
+
+  function attachmentKey(list: NodeAttachment[]): string {
+    return list.map((item) => item.id).join(',');
+  }
+
+  // 本地附件覆盖只服务 props 尚未追上的窗口：父级一旦传入新 groups（或 id 序列变化）即以 props 为准，
+  // 旧条目经 effect 清理，避免 props 回到旧键时复活已删附件。
+  function effectiveAttachments(node: ProjectNode): NodeAttachment[] {
+    const propsList = node.attachments ?? [];
+    const local = attachState[node.node_no];
+    if (
+      local &&
+      local.baseGroups === groups &&
+      local.sourceKey === attachmentKey(propsList)
+    ) {
+      return local.list;
+    }
+    return propsList;
+  }
+
+  function writeAttachments(node: ProjectNode, next: NodeAttachment[]) {
+    setAttachState((prev) => ({
+      ...prev,
+      [node.node_no]: {
+        baseGroups: groups,
+        sourceKey: attachmentKey(node.attachments ?? []),
+        list: next,
+      },
+    }));
+  }
+
+  function applyAttachments(node: ProjectNode, next: NodeAttachment[]) {
+    writeAttachments(node, next);
+    onSaved?.({ ...currentOf(node.node_no, node), attachments: next });
+  }
+
+  function confirmAttachmentExists(key: string | null): boolean {
+    if (key === null) return false;
+    const [nodeNoText, attIdText] = key.split(':');
+    const propNode = allNodes.find((n) => n.node_no === Number(nodeNoText));
+    if (!propNode) return false;
+    return effectiveAttachments(propNode).some(
+      (item) => item.id === Number(attIdText),
+    );
+  }
+
+  function setAttachError(nodeNo: number, message: string) {
+    setAttachErrors((prev) => {
+      if (!message) {
+        if (!(nodeNo in prev)) return prev;
+        const next = { ...prev };
+        delete next[nodeNo];
+        return next;
+      }
+      return { ...prev, [nodeNo]: message };
+    });
+  }
+
+  async function handleFilesPicked(
+    node: ProjectNode,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (projectId == null || !canManageAttachments(node) || attachBusyRef.current) return;
+    if (files.length === 0) return;
+    attachBusyRef.current = true;
+    setAttachBusyNode(node.node_no);
+    setAttachError(node.node_no, '');
+    const messages: string[] = [];
+    let current = effectiveAttachments(node);
+    let changed = false;
+    for (const file of files) {
+      const typeErr = attachmentTypeError(file.name);
+      if (typeErr) {
+        messages.push(typeErr);
+        continue;
+      }
+      const sizeErr = attachmentSizeError(file.size);
+      if (sizeErr) {
+        messages.push(sizeErr);
+        continue;
+      }
+      const countErr = attachmentCountError(current.length, 1);
+      if (countErr) {
+        messages.push(countErr);
+        break;
+      }
+      try {
+        const result = await uploadNodeAttachment(projectId, node.node_no, file);
+        current = [...current, result.attachment];
+        setAttachState((prev) => ({
+          ...prev,
+          [node.node_no]: {
+            baseGroups: groups,
+            sourceKey: attachmentKey(node.attachments ?? []),
+            list: current,
+          },
+        }));
+        changed = true;
+      } catch (err: unknown) {
+        messages.push(attachmentErrorMessage(err));
+      }
+    }
+    attachBusyRef.current = false;
+    setAttachBusyNode(null);
+    if (messages.length > 0) setAttachError(node.node_no, messages.join('；'));
+    if (changed) {
+      onSaved?.({ ...currentOf(node.node_no, node), attachments: current });
+      showToast?.('附件已上传');
+    }
+  }
+
+  async function handleDeleteAttachment(node: ProjectNode, attachmentId: number) {
+    if (projectId == null || !canManageAttachments(node) || attachBusyRef.current) return;
+    attachBusyRef.current = true;
+    setAttachBusyNode(node.node_no);
+    setAttachError(node.node_no, '');
+    try {
+      await deleteNodeAttachment(projectId, node.node_no, attachmentId);
+      const next = effectiveAttachments(node).filter((item) => item.id !== attachmentId);
+      applyAttachments(node, next);
+      setAttachConfirm(null);
+      showToast?.('附件已删除');
+    } catch (err: unknown) {
+      setAttachError(node.node_no, attachmentErrorMessage(err));
+      setAttachConfirm(null);
+    } finally {
+      attachBusyRef.current = false;
+      setAttachBusyNode(null);
+    }
   }
 
   function nodePerm(node: ProjectNode, field: NodeField): boolean {
@@ -647,6 +820,47 @@ export default function ProjectNodeTable({
   }, [inline]);
 
   useEffect(() => {
+    if (attachConfirm !== null) attachConfirmRef.current?.focus();
+  }, [attachConfirm]);
+
+  useEffect(() => {
+    setAttachState((prev) => {
+      let changed = false;
+      const next: typeof prev = {};
+      for (const [key, entry] of Object.entries(prev)) {
+        const nodeNo = Number(key);
+        const propNode = allNodes.find((n) => n.node_no === nodeNo);
+        const propsKey = attachmentKey(propNode?.attachments ?? []);
+        if (entry.baseGroups === groups && entry.sourceKey === propsKey) {
+          next[nodeNo] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [groups]);
+
+  useEffect(() => {
+    if (attachConfirm !== null && !confirmAttachmentExists(attachConfirm)) {
+      setAttachConfirm(null);
+    }
+  }, [attachConfirm, attachState, groups]);
+
+  useEffect(() => {
+    if (attachConfirm === null || !confirmAttachmentExists(attachConfirm)) return;
+    if (typeof document === 'undefined') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setAttachConfirm(null);
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, [attachConfirm, attachState, groups]);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const pairs: [string, string][] = [];
     for (const key of Object.keys(errors)) {
@@ -789,6 +1003,20 @@ export default function ProjectNodeTable({
       );
       const materialEditable = nodePerm(node, 'material_url');
       const materialValue = node.material_url ?? '';
+      const attachments = effectiveAttachments(rawNode);
+      const canManageAttach = canManageAttachments(rawNode);
+      const attachBusy = attachBusyNode === rawNode.node_no;
+      const attachError = attachErrors[rawNode.node_no] ?? '';
+      const showAttachRow = canManageAttach || attachments.length > 0;
+      const confirmVisible = attachments.some(
+        (item) => `${rawNode.node_no}:${item.id}` === attachConfirm,
+      );
+      const cancelConfirmOnEsc = (event: ReactKeyboardEvent<HTMLElement>) => {
+        if (event.key !== 'Escape' || !confirmVisible) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setAttachConfirm(null);
+      };
 
       return (
         <div
@@ -924,21 +1152,90 @@ export default function ProjectNodeTable({
                 </div>
               )}
             </div>
-            {(node.attachments ?? []).length > 0 && (
-              <div className="n-meta-row">
+            {showAttachRow && (
+              <div className="n-meta-row" onKeyDown={cancelConfirmOnEsc}>
                 <span className="n-meta-k">资料附件：</span>
-                {(node.attachments ?? []).map((attachment) => (
-                  <a
-                    key={attachment.id}
-                    className="n-meta-link"
-                    href={attachmentDownloadUrl(pid, node.node_no, attachment.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {attachment.name}
-                  </a>
-                ))}
+                {attachments.map((attachment) => {
+                  const confirmKey = `${rawNode.node_no}:${attachment.id}`;
+                  const confirming = attachConfirm === confirmKey;
+                  return (
+                    <span key={attachment.id} className="n-attach-item">
+                      <a
+                        className="n-meta-link"
+                        href={attachmentDownloadUrl(pid, rawNode.node_no, attachment.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {attachment.name}
+                      </a>
+                      {canManageAttach &&
+                        (confirming ? (
+                          <span className="n-attach-confirm" onKeyDown={cancelConfirmOnEsc}>
+                            <span className="attach-confirm">确认删除？</span>
+                            <button
+                              type="button"
+                              className="btn btn-danger attach-btn"
+                              ref={attachConfirmRef}
+                              disabled={attachBusy}
+                              onClick={() =>
+                                void handleDeleteAttachment(rawNode, attachment.id)
+                              }
+                            >
+                              确认
+                            </button>
+                            <button
+                              type="button"
+                              className="btn attach-btn"
+                              disabled={attachBusy}
+                              onClick={() => setAttachConfirm(null)}
+                            >
+                              取消
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn attach-btn"
+                            disabled={attachBusy}
+                            onClick={() => setAttachConfirm(confirmKey)}
+                          >
+                            删除
+                          </button>
+                        ))}
+                    </span>
+                  );
+                })}
+                {canManageAttach && (
+                  <>
+                    <input
+                      ref={(el) => {
+                        attachInputRefs.current[nodeId] = el;
+                      }}
+                      id={`n-attach-${nodeId}`}
+                      className="attach-file-input"
+                      type="file"
+                      multiple
+                      accept={ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
+                      aria-label="添加资料附件"
+                      disabled={attachBusy}
+                      onChange={(event) => void handleFilesPicked(rawNode, event)}
+                    />
+                    <button
+                      type="button"
+                      className="btn attach-btn"
+                      disabled={attachBusy}
+                      onClick={() => attachInputRefs.current[nodeId]?.click()}
+                    >
+                      {attachBusy ? '上传中…' : '＋添加文件'}
+                    </button>
+                  </>
+                )}
+                {attachError && (
+                  <div className="n-meta-err" role="alert">
+                    {attachError}
+                  </div>
+                )}
               </div>
             )}
           </div>

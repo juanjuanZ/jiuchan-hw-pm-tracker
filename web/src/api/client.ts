@@ -91,6 +91,14 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+export function attachmentErrorMessage(err: unknown): string {
+  const mapped = apiErrorMessage(err, '');
+  if (mapped) return mapped;
+  const detail = errorDetail(err);
+  if (detail && /[一-鿿]/.test(detail)) return detail;
+  return '操作失败，请重试';
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: ApiErrorBody;
