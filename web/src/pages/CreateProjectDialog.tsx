@@ -3,7 +3,8 @@ import { ApiError, apiErrorMessage, createProject } from '../api/client';
 import { OWNER_ROLES, statusLabel } from '../api/types';
 import type { Account, ApiErrorBody, ProjectCreate, ProjectStatus, StaffOption } from '../api/types';
 import DateField, { isValidIsoDate } from '../components/DateField';
-import Field, { FieldPair, FormFields } from '../components/Field';
+import DateRangeField from '../components/DateRangeField';
+import Field, { FormFields } from '../components/Field';
 import {
   dateFormatError,
   focusFirstInvalid,
@@ -553,38 +554,23 @@ export default function CreateProjectDialog({
                         onChange={(next) => updateField('status', next as ProjectStatus)}
                       />
                     </Field>
-                    <FieldPair>
-                      <Field
-                        label="计划开始日"
-                        htmlFor="c-plan-start"
-                        required
-                        errorRenderedByChild
-                      >
-                        <DateField
-                          id="c-plan-start"
-                          value={form.plan_start_date}
-                          disabled={saving}
-                          error={errors.plan_start_date}
-                          onChange={(value) => updateField('plan_start_date', value, true)}
-                          onBlur={() => validateOnBlur('plan_start_date')}
-                        />
-                      </Field>
-                      <Field
-                        label="计划完成日"
-                        htmlFor="c-plan-finish"
-                        required
-                        errorRenderedByChild
-                      >
-                        <DateField
-                          id="c-plan-finish"
-                          value={form.plan_finish_date}
-                          disabled={saving}
-                          error={errors.plan_finish_date}
-                          onChange={(value) => updateField('plan_finish_date', value, true)}
-                          onBlur={() => validateOnBlur('plan_finish_date')}
-                        />
-                      </Field>
-                    </FieldPair>
+                    <DateRangeField
+                      startLabel="计划开始日"
+                      endLabel="计划完成日"
+                      startId="c-plan-start"
+                      endId="c-plan-finish"
+                      requiredStart
+                      requiredEnd
+                      start={form.plan_start_date}
+                      end={form.plan_finish_date}
+                      disabled={saving}
+                      errorStart={errors.plan_start_date}
+                      errorEnd={errors.plan_finish_date}
+                      onChangeStart={(value) => updateField('plan_start_date', value, true)}
+                      onChangeEnd={(value) => updateField('plan_finish_date', value, true)}
+                      onBlurStart={() => validateOnBlur('plan_start_date')}
+                      onBlurEnd={() => validateOnBlur('plan_finish_date')}
+                    />
                   </FormFields>
                 </div>
                 <div className="step-pane" data-pane="3" hidden={step !== 3}>

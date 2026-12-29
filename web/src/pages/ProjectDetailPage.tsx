@@ -33,7 +33,8 @@ import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import Collapse from '../components/Collapse';
 import Select from '../components/Select';
 import DateField from '../components/DateField';
-import Field, { FieldPair, FormFields } from '../components/Field';
+import DateRangeField from '../components/DateRangeField';
+import Field, { FormFields } from '../components/Field';
 import Toast from '../components/Toast';
 import {
   ATTACHMENT_EXTENSIONS,
@@ -1247,96 +1248,64 @@ export function NodeEditDialog({
                 }
               />
             </Field>
-            <FieldPair>
-              <Field
-                label={NODE_PLAN_LABEL}
-                htmlFor="n-edit-plan-start"
-                optional
-                error={errors.plan_start_date}
-                errorRenderedByChild
-              >
-                <DateField
-                  id="n-edit-plan-start"
-                  ariaLabel={`节点 ${nodeNo} 计划开始日`}
-                  value={form.plan_start_date}
-                  disabled={saving}
-                  error={errors.plan_start_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
-                  onChange={(value) =>
-                    applyForm(
-                      { ...form, plan_start_date: value },
-                      ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
-                    )
-                  }
-                />
-              </Field>
-              <Field
-                label="计划完成日"
-                htmlFor="n-edit-plan"
-                optional
-                error={errors.plan_date}
-                errorRenderedByChild
-              >
-                <DateField
-                  id="n-edit-plan"
-                  ariaLabel={`节点 ${nodeNo} 计划完成日`}
-                  value={form.plan_date}
-                  disabled={saving}
-                  error={errors.plan_date}
-                  onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
-                  onChange={(value) =>
-                    applyForm(
-                      { ...form, plan_date: value },
-                      ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
-                    )
-                  }
-                />
-              </Field>
-            </FieldPair>
-            <Field
-              label="实际开始日期"
-              htmlFor="n-edit-actual-start"
-              optional
-              error={errors.actual_start_date}
-              errorRenderedByChild
-            >
-              <DateField
-                id="n-edit-actual-start"
-                ariaLabel={`节点 ${nodeNo} 实际开始日期`}
-                value={form.actual_start_date}
-                disabled={saving}
-                error={errors.actual_start_date}
-                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
-                onChange={(value) =>
-                  applyForm(
-                    { ...form, actual_start_date: value },
-                    ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
-                  )
-                }
-              />
-            </Field>
-            <Field
-              label="实际完成日"
-              htmlFor="n-edit-actual"
-              optional
-              error={errors.actual_date}
-              errorRenderedByChild
-            >
-              <DateField
-                id="n-edit-actual"
-                ariaLabel={`节点 ${nodeNo} 实际完成日`}
-                value={form.actual_date}
-                disabled={saving}
-                error={errors.actual_date}
-                onBlur={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
-                onChange={(value) =>
-                  applyForm(
-                    { ...form, actual_date: value },
-                    ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
-                  )
-                }
-              />
-            </Field>
+            <DateRangeField
+              startLabel={NODE_PLAN_LABEL}
+              endLabel="计划完成日"
+              startId="n-edit-plan-start"
+              endId="n-edit-plan"
+              startAriaLabel={`节点 ${nodeNo} 计划开始日`}
+              endAriaLabel={`节点 ${nodeNo} 计划完成日`}
+              optionalStart
+              optionalEnd
+              start={form.plan_start_date}
+              end={form.plan_date}
+              disabled={saving}
+              errorStart={errors.plan_start_date}
+              errorEnd={errors.plan_date}
+              onBlurStart={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
+              onBlurEnd={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
+              onChangeStart={(value) =>
+                applyForm(
+                  { ...formRef.current, plan_start_date: value },
+                  ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
+                )
+              }
+              onChangeEnd={(value) =>
+                applyForm(
+                  { ...formRef.current, plan_date: value },
+                  ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
+                )
+              }
+            />
+            <DateRangeField
+              startLabel="实际开始日期"
+              endLabel="实际完成日"
+              startId="n-edit-actual-start"
+              endId="n-edit-actual"
+              startAriaLabel={`节点 ${nodeNo} 实际开始日期`}
+              endAriaLabel={`节点 ${nodeNo} 实际完成日`}
+              optionalStart
+              optionalEnd
+              start={form.actual_start_date}
+              end={form.actual_date}
+              disabled={saving}
+              errorStart={errors.actual_start_date}
+              errorEnd={errors.actual_date}
+              onBlurStart={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
+              onBlurEnd={() => validateOnBlur(['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'])}
+              onChangeStart={(value) =>
+                applyForm(
+                  { ...formRef.current, actual_start_date: value },
+                  ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
+                )
+              }
+              onChangeEnd={(value) =>
+                applyForm(
+                  { ...formRef.current, actual_date: value },
+                  ['plan_start_date', 'plan_date', 'actual_start_date', 'actual_date'],
+                )
+              }
+            />
           </FormFields>
           {error && (
             <p className="form-err node-edit-err" role="alert">
@@ -2064,44 +2033,28 @@ export function ProjectFields({
         </div>
       )}
       {canEdit('plan_start_date') ? (
-        <Field
-          label={NODE_PLAN_LABEL}
-          htmlFor="d-plan-start"
-          required
-          error={errors.plan_start_date}
-          errorRenderedByChild
-        >
-          <DateField
-            id="d-plan-start"
-            value={draft.plan_start_date}
-            disabled={saving}
-            error={errors.plan_start_date}
-            onBlur={() => onFieldBlur?.('plan_start_date')}
-            onChange={(value) => onFieldChange('plan_start_date', value)}
-          />
-        </Field>
+        <DateRangeField
+          startLabel={NODE_PLAN_LABEL}
+          endLabel="计划完成日"
+          startId="d-plan-start"
+          endId="d-plan"
+          requiredStart
+          requiredEnd
+          start={draft.plan_start_date}
+          end={draft.plan_finish_date}
+          disabled={saving}
+          errorStart={errors.plan_start_date}
+          errorEnd={errors.plan_finish_date}
+          onBlurStart={() => onFieldBlur?.('plan_start_date')}
+          onBlurEnd={() => onFieldBlur?.('plan_finish_date')}
+          onChangeStart={(value) => onFieldChange('plan_start_date', value)}
+          onChangeEnd={(value) => onFieldChange('plan_finish_date', value)}
+        />
       ) : (
-        readOnly(NODE_PLAN_LABEL, project.plan_start_date)
-      )}
-      {canEdit('plan_finish_date') ? (
-        <Field
-          label="计划完成日"
-          htmlFor="d-plan"
-          required
-          error={errors.plan_finish_date}
-          errorRenderedByChild
-        >
-          <DateField
-            id="d-plan"
-            value={draft.plan_finish_date}
-            disabled={saving}
-            error={errors.plan_finish_date}
-            onBlur={() => onFieldBlur?.('plan_finish_date')}
-            onChange={(value) => onFieldChange('plan_finish_date', value)}
-          />
-        </Field>
-      ) : (
-        readOnly('计划完成日', project.plan_finish_date)
+        <>
+          {readOnly(NODE_PLAN_LABEL, project.plan_start_date)}
+          {readOnly('计划完成日', project.plan_finish_date)}
+        </>
       )}
       {readOnly('实际开始日', project.actual_start_date)}
       {readOnly('实际完成日', project.actual_finish_date)}

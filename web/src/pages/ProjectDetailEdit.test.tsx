@@ -19,6 +19,7 @@ import ProjectDetailHeader, {
   trapDialogFocus,
 } from './ProjectDetailEdit';
 import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
+import DateRangeField from '../components/DateRangeField';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
@@ -330,8 +331,11 @@ describe('ProjectEditModal', () => {
       last = index;
     }
     expect(html).toContain('项目名称<span class="req">*</span>');
-    expect(html).toContain('计划开始日<span class="req">*</span>');
-    expect(html).toContain('计划完成日<span class="req">*</span>');
+    expect(html).toContain('class="date-range-field"');
+    expect(html).toContain('data-field="e-planStart"');
+    expect(html).toContain('data-field="e-planEnd"');
+    expect(html).toContain('计划开始日<span class="req" aria-label="必填">*</span>');
+    expect(html).toContain('计划完成日<span class="req" aria-label="必填">*</span>');
     expect(html.match(/class="req"/g)).toHaveLength(3);
     expect(html).toContain('下次跟进日期<span class="opt">选填</span>');
   });
@@ -347,7 +351,14 @@ describe('ProjectEditModal', () => {
       />,
     );
     expect(html).toContain('项目名称 <b>旧项目名</b>');
-    for (const field of ['planStart', 'planEnd', 'risk', 'follow']) {
+    expect(html).toContain('class="date-range-field"');
+    for (const field of ['planStart', 'planEnd']) {
+      expect(html).toContain(`data-field="e-${field}"`);
+      expect(html).toContain(`id="e-${field}"`);
+    }
+    expect(html).toContain('value="2026-12-01"');
+    expect(html).toContain('value="2026-12-31"');
+    for (const field of ['risk', 'follow']) {
       expect(html).toContain(`data-mfield="${field}"`);
     }
     for (const field of ['name', 'owner', 'role', 'status']) {
@@ -543,16 +554,196 @@ describe('project detail plan date required and 422 detail', () => {
       onClose: vi.fn(),
       onSaved: vi.fn(),
     });
-    (byId(h.tree(), 'e-planStart').props.onInputChange as (raw: string) => void)('');
-    h.render();
-    (byId(h.tree(), 'e-planEnd').props.onInputChange as (raw: string) => void)('');
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(range?.props.startId).toBe('e-planStart');
+    expect(range?.props.endId).toBe('e-planEnd');
+    (range!.props.onChangeStart as (value: string) => void)('');
+    (range!.props.onChangeEnd as (value: string) => void)('');
     h.render();
     click(byId(h.tree(), 'e-save'));
     h.render();
     expect(mockedPatchProject).not.toHaveBeenCalled();
-    const errors = allByClass(h.tree(), 'mf-err').map((el) => el.props.children);
-    expect(errors).toContain('计划开始日不能为空');
-    expect(errors).toContain('计划完成日不能为空');
+    const rangeAfter = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(rangeAfter?.props.errorStart).toBe('计划开始日不能为空');
+    expect(rangeAfter?.props.errorEnd).toBe('计划完成日不能为空');
+  });
+
+  it('applies unified date text rules to modal plan dates on save', () => {
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onRawChangeStart as (raw: string) => void)('2026年12月20日');
+    h.render();
+    click(byId(h.tree(), 'e-save'));
+    h.render();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    const after = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(after?.props.errorStart).toBe(
+      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026年12月20日」）',
+    );
+  });
+
+  it('keeps invalid modal plan date raw text through input/echo/blur and rejects save with original text', () => {
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    const raw = '2026年12月20日';
+    (range!.props.onRawChangeStart as (v: string) => void)(raw);
+    (range!.props.onChangeStart as (v: string) => void)(raw);
+    (range!.props.onBlurStart as () => void)();
+    h.render();
+    const echoed = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(echoed?.props.start).toBe('2026-12-01');
+    expect(echoed?.props.errorStart).toBe(
+      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026年12月20日」）',
+    );
+    click(byId(h.tree(), 'e-save'));
+    h.render();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    const rejected = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(rejected?.props.errorStart).toBe(
+      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026年12月20日」）',
+    );
+
+    // Valid value clears the format error and updates the draft.
+    (rejected!.props.onRawChangeStart as (v: string) => void)('2026-12-20');
+    (rejected!.props.onChangeStart as (v: string) => void)('2026-12-20');
+    (rejected!.props.onBlurStart as () => void)();
+    h.render();
+    const valid = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(valid?.props.start).toBe('2026-12-20');
+    expect(valid?.props.errorStart).toBe('');
+  });
+
+  it('shows required modal plan date errors immediately on blur and clears on valid input', () => {
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onRawChangeStart as (v: string) => void)('');
+    (range!.props.onBlurStart as () => void)();
+    h.render();
+    const cleared = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(cleared?.props.errorStart).toBe('计划开始日不能为空');
+    expect(cleared?.props.start).toBe('2026-12-01');
+
+    (cleared!.props.onRawChangeEnd as (v: string) => void)('');
+    (cleared!.props.onBlurEnd as () => void)();
+    h.render();
+    expect(
+      collectElements(h.tree()).find((el) => el.type === DateRangeField)?.props.errorEnd,
+    ).toBe('计划完成日不能为空');
+
+    (cleared!.props.onRawChangeStart as (v: string) => void)('2026-12-05');
+    (cleared!.props.onChangeStart as (v: string) => void)('2026-12-05');
+    (cleared!.props.onBlurStart as () => void)();
+    h.render();
+    const fixed = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(fixed?.props.start).toBe('2026-12-05');
+    expect(fixed?.props.errorStart).toBe('');
+  });
+
+  it('saves reverse-order modal plan dates with the pair error unchanged', () => {
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onRawChangeStart as (v: string) => void)('2026-12-20');
+    (range!.props.onChangeStart as (v: string) => void)('2026-12-20');
+    (range!.props.onBlurStart as () => void)();
+    (range!.props.onRawChangeEnd as (v: string) => void)('2026-12-18');
+    (range!.props.onChangeEnd as (v: string) => void)('2026-12-18');
+    (range!.props.onBlurEnd as () => void)();
+    h.render();
+    click(byId(h.tree(), 'e-save'));
+    h.render();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    const rejected = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(rejected?.props.errorEnd).toBe(
+      '计划完成日不能早于计划开始日：请改到 2026-12-20 或之后（当前输入 2026-12-18）',
+    );
+  });
+
+  it('wires range changes to the modal draft and saves both plan dates', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-05', plan_finish_date: '2026-12-20' })),
+    );
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onChangeStart as (value: string) => void)('2026-12-05');
+    (range!.props.onChangeEnd as (value: string) => void)('2026-12-20');
+    h.render();
+    const next = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(next?.props.start).toBe('2026-12-05');
+    expect(next?.props.end).toBe('2026-12-20');
+    click(byId(h.tree(), 'e-save'));
+    await flush();
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { plan_start_date: '2026-12-05', plan_finish_date: '2026-12-20' },
+      undefined,
+    );
+  });
+
+  it('keeps the modal open on Escape and backdrop click while the date panel is open', () => {
+    const onClose = vi.fn();
+    const h = createHookHarness(ProjectEditModal, {
+      project: projectRow(),
+      user: admin,
+      accounts,
+      onClose,
+      onSaved: vi.fn(),
+    });
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onOpenChange as (open: boolean) => void)(true);
+    h.render();
+    key(byId(h.tree(), 'dlg-edit'), 'Escape');
+    expect(onClose).not.toHaveBeenCalled();
+    const backdrop = collectElements(h.tree()).find(
+      (el) => el.props.className === 'modal-backdrop',
+    );
+    const self = {};
+    (backdrop!.props.onMouseDown as (event: unknown) => void)({
+      target: self,
+      currentTarget: self,
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    const rangeClosed = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (rangeClosed!.props.onOpenChange as (open: boolean) => void)(false);
+    h.render();
+    const backdropClosed = collectElements(h.tree()).find(
+      (el) => el.props.className === 'modal-backdrop',
+    );
+    (backdropClosed!.props.onMouseDown as (event: unknown) => void)({
+      target: self,
+      currentTarget: self,
+    });
+    expect(onClose).toHaveBeenCalledWith(true);
   });
 
   it('shows raw server 422 Chinese validation detail in modal error area', async () => {

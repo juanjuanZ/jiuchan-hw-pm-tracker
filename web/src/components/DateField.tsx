@@ -26,7 +26,7 @@ export type DateFieldProps = {
 export type DateTextView = { year: number; month: number };
 
 const CAL_WIDTH = 248;
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function todayShanghai(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(now);
@@ -45,11 +45,11 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-function isoFromDate(date: Date): string {
+export function isoFromDate(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
-function dateFromIso(iso: string): Date {
+export function dateFromIso(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d);
 }
@@ -177,7 +177,7 @@ function CalendarDayButton({ day, modifiers, ...buttonProps }: DayButtonProps) {
   );
 }
 
-function EmptyCaption() {
+export function EmptyCaption() {
   return <></>;
 }
 
