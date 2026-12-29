@@ -9,8 +9,8 @@
 ## v0.21.1 — 2026-12-29
 
 - 日期：2026-12-29
-- Commit：`（发布后回填）`
-- PR：#（发布后回填）
+- Commit：`6c2831df25dbe6a3e4bd9bbee9baa633d66cc350`
+- PR：#92
 - 上线地址：<https://juanai.com.cn/tracker/>
 
 ### 节点行内直接上传附件入口
