@@ -1047,6 +1047,7 @@ describe('NodeEditDialog', () => {
       );
     }
     expect(html.match(/<label class="field-label"/g)?.length).toBe(11);
+    expect(html.match(/class="date-range-field"/g)?.length).toBe(2);
     expect(html).toContain('id="n-edit-owner"');
     expect(html).toContain('value="张三"');
     expect(html).toContain('id="n-edit-progress"');
@@ -2088,6 +2089,7 @@ describe('project detail read-only default and edit permissions', () => {
     });
     expect(html).toContain('id="d-plan-start"');
     expect(html).toContain('id="d-plan"');
+    expect(html.match(/class="date-range-field"/g)?.length).toBe(1);
     expect(html).not.toContain('id="d-actual"');
     expect(html).toContain('id="d-risk"');
     expect(html).toContain('id="d-follow"');

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { isValidElement } from 'react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import DateField from './DateField';
+import DateRangeField from './DateRangeField';
 import PeriodPicker, {
   PeriodPickerView,
   customPeriodError,
@@ -118,7 +118,7 @@ describe('PeriodPicker rendering', () => {
     expect(html).toContain('>2026-12-01 ~ 2026-12-31</button>');
   });
 
-  it('shows two shared DateFields and the committed custom range when custom is active', () => {
+  it('shows one shared DateRangeField and the committed custom range when custom is active', () => {
     const html = renderToStaticMarkup(
       <PeriodPicker
         value={{ key: 'custom', start: '2026-12-01', end: '2026-12-15' }}
@@ -126,12 +126,16 @@ describe('PeriodPicker rendering', () => {
         onChange={() => undefined}
       />,
     );
+    expect(html).toContain('class="date-range-field"');
     expect(html).toContain('id="period-custom-start"');
     expect(html).toContain('id="period-custom-end"');
+    expect(html).toContain('>开始日期</label>');
+    expect(html).toContain('>结束日期</label>');
     expect(html).toContain('aria-label="自定义开始日期"');
     expect(html).toContain('aria-label="自定义结束日期"');
     expect(html).toContain('value="2026-12-01"');
     expect(html).toContain('value="2026-12-15"');
+    expect(html.match(/role="dialog"/g)?.length ?? 0).toBe(1);
     expect(html).toContain('>2026-12-01 ~ 2026-12-15</button>');
     expect(html).toContain('>自定义</span>');
   });
@@ -190,13 +194,14 @@ describe('PeriodPickerView callbacks', () => {
     expect(viewProps.onQuick).toHaveBeenCalledWith('month');
   });
 
-  it('wires start and end DateField changes', () => {
+  it('wires start and end DateRangeField changes', () => {
     const tree = PeriodPickerView(viewProps) as ReactNode;
-    const start = findElement(tree, (el) => el.type === DateField && el.props.id === 'period-custom-start');
-    const end = findElement(tree, (el) => el.type === DateField && el.props.id === 'period-custom-end');
-    (start!.props.onChange as (value: string) => void)('2026-12-02');
+    const range = findElement(tree, (el) => el.type === DateRangeField);
+    expect(range!.props.startId).toBe('period-custom-start');
+    expect(range!.props.endId).toBe('period-custom-end');
+    (range!.props.onChangeStart as (value: string) => void)('2026-12-02');
     expect(viewProps.onStartChange).toHaveBeenCalledWith('2026-12-02');
-    (end!.props.onChange as (value: string) => void)('2026-12-20');
+    (range!.props.onChangeEnd as (value: string) => void)('2026-12-20');
     expect(viewProps.onEndChange).toHaveBeenCalledWith('2026-12-20');
   });
 
@@ -206,10 +211,15 @@ describe('PeriodPickerView callbacks', () => {
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain('>结束不能早于开始</p>');
-    const endField = findElement(
-      PeriodPickerView({ ...viewProps, error: '结束不能早于开始' }) as ReactNode,
-      (el) => el.type === DateField && el.props.id === 'period-custom-end',
+    const endMatch = html.match(
+      /aria-label="自定义结束日期"[\s\S]*?<p id="[^"]+-end-err" class="date-field-err" role="alert">结束不能早于开始<\/p>/,
     );
-    expect(endField!.props.error).toBe('结束不能早于开始');
+    expect(endMatch).not.toBeNull();
+    const range = findElement(
+      PeriodPickerView({ ...viewProps, error: '结束不能早于开始' }) as ReactNode,
+      (el) => el.type === DateRangeField,
+    );
+    expect(range!.props.errorEnd).toBe('结束不能早于开始');
+    expect(range!.props.errorStart).toBeUndefined();
   });
 });

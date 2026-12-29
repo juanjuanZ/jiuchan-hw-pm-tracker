@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createProject } from '../api/client';
 import { OWNER_ROLES } from '../api/types';
+import DateRangeField from '../components/DateRangeField';
 import OwnerPicker from '../components/OwnerPicker';
 import Select, { type SelectOption } from '../components/Select';
 import { collectElements, createHookHarness } from '../test-utils/hookHarness';
@@ -425,6 +426,7 @@ describe('CreateProjectDialog markup', () => {
     expect(html).toMatch(/for="c-name">项目名称<span class="req" aria-label="必填">\*<\/span><\/label>/);
     expect(html).toMatch(/for="c-plan-start">计划开始日<span class="req" aria-label="必填">\*<\/span><\/label>/);
     expect(html).toMatch(/for="c-plan-finish">计划完成日<span class="req" aria-label="必填">\*<\/span><\/label>/);
+    expect(html.match(/class="date-range-field"/g)?.length).toBe(1);
     expect(html).not.toContain('c-actual-finish');
     expect(html).not.toContain('实际完成日');
     expect(html).toContain('id="c-plan-start"');
@@ -531,3 +533,102 @@ describe('CreateProjectDialog markup', () => {
     expect(html).not.toContain('>取消</button>');
   });
 });
+
+describe('CreateProjectDialog required plan date clear paths', () => {
+  function byId(tree: Parameters<typeof collectElements>[0], id: string) {
+    return collectElements(tree).find((el) => el.props.id === id);
+  }
+
+  function mountAtStep2(noopFn: () => void) {
+    const h = createHookHarness(CreateProjectDialog, {
+      onClose: noopFn,
+      onChanged: noopFn,
+      onCreated: noopFn,
+    });
+    (byId(h.tree(), 'c-project-no')!.props.onChange as (event: unknown) => void)({
+      target: { value: 'P-1' },
+    });
+    (byId(h.tree(), 'c-name')!.props.onChange as (event: unknown) => void)({
+      target: { value: '项目' },
+    });
+    h.render();
+    (byId(h.tree(), 'create-next')!.props.onClick as () => void)();
+    h.render();
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onChangeStart as (v: string) => void)('2026-12-01');
+    (range!.props.onChangeEnd as (v: string) => void)('2026-12-15');
+    h.render();
+    return h;
+  }
+
+  function expectStillStep2(h: { tree: () => React.ReactNode }) {
+    const pane2 = collectElements(h.tree()).find((el) => el.props['data-pane'] === '2');
+    const pane3 = collectElements(h.tree()).find((el) => el.props['data-pane'] === '3');
+    expect(pane2?.props.hidden).toBe(false);
+    expect(pane3?.props.hidden).toBe(true);
+  }
+
+  it('manual clear and blur shows original required messages, clears form values and blocks Next', () => {
+    const h = mountAtStep2(noop);
+    let range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onChangeStart as (v: string) => void)('');
+    (range!.props.onBlurStart as () => void)();
+    h.render();
+    range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(range?.props.start).toBe('');
+    expect(range?.props.errorStart).toBe('计划开始日不能为空');
+    (byId(h.tree(), 'create-next')!.props.onClick as () => void)();
+    h.render();
+    expectStillStep2(h);
+    expect(
+      collectElements(h.tree()).find((el) => el.type === DateRangeField)?.props.errorStart,
+    ).toBe('计划开始日不能为空');
+
+    range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onChangeStart as (v: string) => void)('2026-12-01');
+    h.render();
+    range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(range?.props.errorStart).toBeUndefined();
+    (range!.props.onChangeEnd as (v: string) => void)('');
+    (range!.props.onBlurEnd as () => void)();
+    h.render();
+    range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(range?.props.end).toBe('');
+    expect(range?.props.errorEnd).toBe('计划完成日不能为空');
+    (byId(h.tree(), 'create-next')!.props.onClick as () => void)();
+    h.render();
+    expectStillStep2(h);
+  });
+
+  it('quick clear emits empty values with both original required messages and blocks Next', () => {
+    const h = mountAtStep2(noop);
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    // DateRangeField quick clear commits both empty values without blur.
+    (range!.props.onChangeStart as (v: string) => void)('');
+    (range!.props.onChangeEnd as (v: string) => void)('');
+    h.render();
+    const cleared = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    expect(cleared?.props.start).toBe('');
+    expect(cleared?.props.end).toBe('');
+    expect(cleared?.props.errorStart).toBe('计划开始日不能为空');
+    expect(cleared?.props.errorEnd).toBe('计划完成日不能为空');
+    (byId(h.tree(), 'create-next')!.props.onClick as () => void)();
+    h.render();
+    expectStillStep2(h);
+  });
+
+  it('keeps the existing invalid-format message after invalid blur', () => {
+    const h = mountAtStep2(noop);
+    const range = collectElements(h.tree()).find((el) => el.type === DateRangeField);
+    (range!.props.onChangeStart as (v: string) => void)('2026-02-30');
+    (range!.props.onBlurStart as () => void)();
+    h.render();
+    expect(
+      collectElements(h.tree()).find((el) => el.type === DateRangeField)?.props.errorStart,
+    ).toBe('日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-02-30」）');
+    (byId(h.tree(), 'create-next')!.props.onClick as () => void)();
+    h.render();
+    expectStillStep2(h);
+  });
+});
+

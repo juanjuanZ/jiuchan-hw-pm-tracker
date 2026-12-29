@@ -1,0 +1,69 @@
+.date-range-field {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.date-range-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.date-range-cal .date-cal-grid {
+  touch-action: none;
+}
+
+.date-range-cal .date-cal-day {
+  user-select: none;
+}
+
+.date-range-cal .date-cal-day.is-range-middle,
+.date-range-cal .date-cal-day.is-range-middle:hover,
+.date-range-cal .date-cal-day.is-range-middle.is-selected,
+.date-range-cal .date-cal-day.is-range-middle.is-selected:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.date-range-cal .date-cal-day.is-range-middle.is-today {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+
+.date-range-cal .date-cal-day.is-range-middle:focus-visible,
+.date-range-cal .date-cal-day.is-range-middle:hover:focus-visible,
+.date-range-cal .date-cal-day.is-range-middle.is-selected:focus-visible,
+.date-range-cal .date-cal-day.is-range-middle.is-selected:hover:focus-visible,
+.date-range-cal .date-cal-day.is-preview.is-range-middle:focus-visible,
+.date-range-cal .date-cal-day.is-preview.is-range-middle:hover:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.date-range-cal .date-cal-day.is-preview.is-range-start,
+.date-range-cal .date-cal-day.is-preview.is-range-end,
+.date-range-cal .date-cal-day.is-preview.is-range-start:hover,
+.date-range-cal .date-cal-day.is-preview.is-range-end:hover {
+  background: #fff;
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+
+.date-range-cal .date-cal-day.is-preview.is-range-middle,
+.date-range-cal .date-cal-day.is-preview.is-range-middle:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+  box-shadow: none;
+}
+
+@media (max-width: 1023px) {
+  .date-range-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

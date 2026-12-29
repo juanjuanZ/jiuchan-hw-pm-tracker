@@ -232,7 +232,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.22.0');
+    expect(APP_VERSION).toBe('0.23.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -1199,7 +1199,7 @@ describe('built-in manual entry and view', () => {
     expect(html).toContain('class="topbar-title">使用说明书</h1>');
     expect(html).toContain('class="view manual-page"');
     expect(html).toContain('class="manual-article"');
-    expect(html).toContain('v0.22.0');
+    expect(html).toContain('v0.23.0');
     expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
     expect(html).toMatch(
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>使用说明书<\/span>/,

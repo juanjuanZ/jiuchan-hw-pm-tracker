@@ -12,6 +12,8 @@ import type {
 } from '../api/types';
 import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import DateBox, { parseLoose } from '../components/DateBox';
+import DateRangeField from '../components/DateRangeField';
+import { parseDateText } from '../components/DateField';
 import OwnerCombo, { ownerPickRole } from '../components/OwnerCombo';
 import Select from '../components/Select';
 import { dateFormatError, readableValidationMessages } from '../components/formValidation';
@@ -116,6 +118,11 @@ function stopDialogKeyDown(
 const MEMBER_EDIT_FIELDS: ProjectEditFieldKey[] = ['planStart', 'planEnd', 'risk', 'follow'];
 const DATE_KEYS = ['planStart', 'planEnd'] as const;
 type DateKey = (typeof DATE_KEYS)[number];
+
+function parseModalDate(raw: string): string | null {
+  const parsed = parseDateText(raw, true);
+  return parsed.ok ? parsed.value : null;
+}
 
 function PencilIcon({ staticStyle = false }: { staticStyle?: boolean }) {
   return (
@@ -1086,10 +1093,13 @@ export function ProjectEditModal({
     planEnd: project.plan_finish_date ?? '',
     follow: project.next_follow_up ?? '',
   });
+  const rawDatesRef = useRef(rawDates);
+  rawDatesRef.current = rawDates;
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [datePanelOpen, setDatePanelOpen] = useState(false);
   const dlgRef = useRef<HTMLDivElement>(null);
   const stopRef = useRef<HTMLDivElement>(null);
 
@@ -1103,6 +1113,38 @@ export function ProjectEditModal({
 
   function setErr(key: string, message: string) {
     setFieldErrors((prev) => ({ ...prev, [key]: message }));
+  }
+
+  function setRawDate(key: 'planStart' | 'planEnd' | 'follow', value: string) {
+    rawDatesRef.current = { ...rawDatesRef.current, [key]: value };
+    setRawDates((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function setRangeDate(key: 'planStart' | 'planEnd', value: string) {
+    setRawDate(key, value);
+    const text = value.trim();
+    if (!text) {
+      setErr(key, '');
+      return;
+    }
+    const parsed = parseDateText(text, true);
+    if (!parsed.ok) {
+      setErr(key, parsed.error);
+      return;
+    }
+    setDraft((prev) => ({ ...prev, [key]: parsed.value }));
+    setErr(key, '');
+  }
+
+  function validateRangeDateOnBlur(key: 'planStart' | 'planEnd') {
+    const raw = rawDatesRef.current[key] ?? '';
+    const text = raw.trim();
+    if (!text) {
+      setErr(key, key === 'planStart' ? '计划开始日不能为空' : '计划完成日不能为空');
+      return;
+    }
+    const parsed = parseDateText(text, true);
+    if (!parsed.ok) setErr(key, parsed.error);
   }
 
   function close(focusTrigger: boolean) {
@@ -1144,7 +1186,7 @@ export function ProjectEditModal({
         errors[key] = key === 'planStart' ? '计划开始日不能为空' : '计划完成日不能为空';
         continue;
       }
-      const parsed = parseLoose(raw);
+      const parsed = key === 'follow' ? parseLoose(raw) : parseModalDate(raw);
       if (parsed === null) {
         errors[key] = dateFormatError(raw.trim());
         continue;
@@ -1153,8 +1195,8 @@ export function ProjectEditModal({
       next[key] = parsed;
       if (key !== 'follow') {
         const pairErr = projectDatePairError(key, parsed, {
-          planStart: parsedDates.planStart ?? parseLoose(rawDates.planStart) ?? '',
-          planEnd: parsedDates.planEnd ?? parseLoose(rawDates.planEnd) ?? '',
+          planStart: parsedDates.planStart ?? parseModalDate(rawDates.planStart) ?? '',
+          planEnd: parsedDates.planEnd ?? parseModalDate(rawDates.planEnd) ?? '',
         });
         if (pairErr) errors[key] = pairErr;
       }
@@ -1293,6 +1335,7 @@ export function ProjectEditModal({
       return;
     }
     if (event.key === 'Escape') {
+      if (datePanelOpen) return;
       event.preventDefault();
       event.stopPropagation();
       if (stopOpen) cancelModal();
@@ -1300,12 +1343,12 @@ export function ProjectEditModal({
     }
   }
 
-  function dateField(key: DateKey | 'follow') {
+  function dateField(key: 'follow') {
     return (
       <div className="mf" data-mfield={key} key={key}>
         <label className="mf-k" htmlFor={`e-${key}`}>
           {EDIT_FIELD_LABELS[key]}
-          {key === 'follow' ? <span className="opt">选填</span> : <span className="req">*</span>}
+          <span className="opt">选填</span>
         </label>
         <DateBox
           id={`e-${key}`}
@@ -1315,14 +1358,14 @@ export function ProjectEditModal({
           errorClass="none"
           onErrorChange={(msg) => setErr(key, msg)}
           onInputChange={(raw) => {
-            setRawDates((prev) => ({ ...prev, [key]: raw }));
+            setRawDate(key, raw);
             const parsed = parseLoose(raw);
             if (parsed !== null) {
               if (fieldErrors[key]) setErr(key, '');
             }
           }}
           onCommit={(value) => {
-            setRawDates((prev) => ({ ...prev, [key]: value }));
+            setRawDate(key, value);
             setDraft((prev) => ({ ...prev, [key]: value }));
             setErr(key, '');
             return null;
@@ -1356,6 +1399,7 @@ export function ProjectEditModal({
         className="modal-backdrop"
         data-dlg="edit"
         onMouseDown={(event: ReactMouseEvent<HTMLDivElement>) => {
+          if (datePanelOpen) return;
           if (event.target === event.currentTarget) cancelModal();
         }}
       >
@@ -1508,8 +1552,28 @@ export function ProjectEditModal({
                   </div>
                 </>
               )}
-              {dateField('planStart')}
-              {dateField('planEnd')}
+              <DateRangeField
+                startLabel={EDIT_FIELD_LABELS.planStart}
+                endLabel={EDIT_FIELD_LABELS.planEnd}
+                startId="e-planStart"
+                endId="e-planEnd"
+                startAriaLabel={EDIT_FIELD_LABELS.planStart}
+                endAriaLabel={EDIT_FIELD_LABELS.planEnd}
+                requiredStart
+                requiredEnd
+                start={draft.planStart}
+                end={draft.planEnd}
+                disabled={saving}
+                errorStart={fieldErrors.planStart}
+                errorEnd={fieldErrors.planEnd}
+                onRawChangeStart={(raw) => setRawDate('planStart', raw)}
+                onRawChangeEnd={(raw) => setRawDate('planEnd', raw)}
+                onBlurStart={() => validateRangeDateOnBlur('planStart')}
+                onBlurEnd={() => validateRangeDateOnBlur('planEnd')}
+                onChangeStart={(value) => setRangeDate('planStart', value)}
+                onChangeEnd={(value) => setRangeDate('planEnd', value)}
+                onOpenChange={setDatePanelOpen}
+              />
               <div className="mf" data-mfield="actualStart">
                 <div className="mf-k">
                   实际开始日

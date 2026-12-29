@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import DateField, { isValidIsoDate } from './DateField';
+import { isValidIsoDate } from './DateField';
+import DateRangeField from './DateRangeField';
 import './PeriodPicker.css';
 
 export type PeriodOption = { key: string; label: string };
@@ -131,25 +132,19 @@ export function PeriodPickerView({
         </div>
         <div className="period-custom">
           <span className="period-custom-k">自定义起止</span>
-          <div className="period-field">
-            <span className="period-label">开始日期</span>
-            <DateField
-              id="period-custom-start"
-              ariaLabel="自定义开始日期"
-              value={draftStart}
-              onChange={onStartChange}
-            />
-          </div>
-          <div className="period-field">
-            <span className="period-label">结束日期</span>
-            <DateField
-              id="period-custom-end"
-              ariaLabel="自定义结束日期"
-              value={draftEnd}
-              error={error}
-              onChange={onEndChange}
-            />
-          </div>
+          <DateRangeField
+            startLabel="开始日期"
+            endLabel="结束日期"
+            startId="period-custom-start"
+            endId="period-custom-end"
+            startAriaLabel="自定义开始日期"
+            endAriaLabel="自定义结束日期"
+            start={draftStart}
+            end={draftEnd}
+            errorEnd={error}
+            onChangeStart={onStartChange}
+            onChangeEnd={onEndChange}
+          />
         </div>
       </div>
     </div>
@@ -167,6 +162,8 @@ export default function PeriodPicker({
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const latestDrafts = useRef({ start: draftStart, end: draftEnd });
+  latestDrafts.current = { start: draftStart, end: draftEnd };
   const error = customPeriodError(draftStart, draftEnd);
 
   useEffect(() => {
@@ -202,6 +199,7 @@ export default function PeriodPicker({
   }
 
   function changeDraft(nextStart: string, nextEnd: string) {
+    latestDrafts.current = { start: nextStart, end: nextEnd };
     setDraftStart(nextStart);
     setDraftEnd(nextEnd);
     const patch = customPeriodPatch(nextStart, nextEnd);
@@ -255,8 +253,8 @@ export default function PeriodPicker({
         error={error}
         onToggle={() => (open ? closePanel(false) : setOpen(true))}
         onQuick={chooseQuick}
-        onStartChange={(next) => changeDraft(next, draftEnd)}
-        onEndChange={(next) => changeDraft(draftStart, next)}
+        onStartChange={(next) => changeDraft(next, latestDrafts.current.end)}
+        onEndChange={(next) => changeDraft(latestDrafts.current.start, next)}
         triggerRef={triggerRef}
         panelRef={panelRef}
       />

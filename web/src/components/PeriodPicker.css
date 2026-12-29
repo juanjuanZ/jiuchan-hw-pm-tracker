@@ -194,23 +194,21 @@
   color: var(--ink2);
 }
 
-.period-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+.period-custom > .date-range-field {
+  grid-column: 1 / -1;
+  gap: 8px;
 }
 
-.period-field .date-field {
+.period-custom .date-range-field .date-field {
   width: 100%;
 }
 
-.period-field .date-field input {
+.period-custom .date-range-field .date-field input {
   height: 32px;
   font-size: 12.5px;
 }
 
-.period-label {
+.period-custom .date-range-field .field-label {
   font-size: 12px;
   color: var(--ink3);
 }

@@ -92,6 +92,10 @@
   grid-column: 1 / -1;
 }
 
+.detail-fields-wrap .date-range-field {
+  grid-column: span 2;
+}
+
 .fld .fld-k {
   margin-bottom: 4px;
   font-size: 12px;
@@ -852,6 +856,10 @@ textarea.inline-input{height:40px;padding:1px 10px;line-height:19px;resize:none}
 .mf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px;align-items:start}
 .mf-grid .mf{margin-bottom:0}
 .mf-grid .mf.span-all{grid-column:1/-1}
+.mf-grid .date-range-field{grid-column:span 2;gap:8px 14px}
+.mf-grid .date-range-field .field-label{font-size:12px;color:var(--ink2);line-height:16px;margin-bottom:3px}
+.mf-grid .date-range-field .date-field input{height:32px;padding:0 10px}
+.mf-grid .date-range-field .date-field-err{margin-top:3px;font-size:12px;line-height:1.35;color:var(--danger)}
 .mf .ro{display:flex;align-items:center;height:auto;min-height:32px;padding:5px 9px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--line2);font-size:13px;line-height:1.35;color:var(--ink2);cursor:default;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .modal-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:14px 20px 6px}
 .modal-hd h3{font-size:15px;font-weight:600;margin:0;line-height:22px}

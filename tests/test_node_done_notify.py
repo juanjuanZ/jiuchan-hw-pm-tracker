@@ -1282,7 +1282,7 @@ def test_node_done_notification_format_a_without_link_and_with_attachments(
 
 
 def test_health_version_is_0_22_0(ready_client):
-    assert ready_client.get("/api/health").json()["version"] == "0.22.0"
+    assert ready_client.get("/api/health").json()["version"] == "0.23.0"
 
 
 def test_http_post_json_non_2xx_records_http_status(monkeypatch):
