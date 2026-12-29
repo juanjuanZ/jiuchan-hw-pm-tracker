@@ -4,8 +4,8 @@ import StarIcon from '../components/StarIcon';
 import {
   ApiError,
   apiErrorMessage,
+  attachmentErrorMessage,
   deleteNodeAttachment,
-  errorDetail,
   getOperationLogs,
   getProject,
   patchNode,
@@ -803,14 +803,6 @@ export function nodeEditEscapeAction(saving: boolean): 'close' | 'none' {
 export function formatAttachmentSize(size: number): string {
   if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`;
   return `${(size / 1024).toFixed(1)} KB`;
-}
-
-function attachmentErrorMessage(err: unknown): string {
-  const mapped = apiErrorMessage(err, '');
-  if (mapped) return mapped;
-  const detail = errorDetail(err);
-  if (detail && /[一-鿿]/.test(detail)) return detail;
-  return '操作失败，请重试';
 }
 
 export function NodeEditDialog({
