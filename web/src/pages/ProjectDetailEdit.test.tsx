@@ -20,6 +20,7 @@ import ProjectDetailHeader, {
 } from './ProjectDetailEdit';
 import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 import DateRangeField from '../components/DateRangeField';
+import InlineDateRange from '../components/InlineDateRange';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
@@ -786,16 +787,29 @@ describe('project detail plan date required and 422 detail', () => {
     expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-actualStart')).toBe(false);
     click(byId(h.tree(), 'f-planStart'));
     h.render();
-    const dateBox = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planStart');
-    expect((dateBox?.props.onCommit as (value: string) => string | null)('')).toBe(
-      '计划开始日不能为空',
-    );
+    const range = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planStart');
+    expect(range?.type).toBe(InlineDateRange);
+    expect(range?.props.requiredStart).toBe(true);
+    expect(range?.props.requiredEnd).toBe(true);
+    expect(range?.props.initialFocus).toBe('start');
+    (range?.props.onRangeCommit as (start: string, end: string) => void)('', '');
     h.render();
-    expect(
-      collectElements(h.tree()).some(
-        (el) => el.props.className === 'fld-err' && el.props.children === '计划开始日不能为空',
-      ),
-    ).toBe(true);
+    const after = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planStart');
+    expect(after?.props.errorStart).toBe('计划开始日不能为空');
+    expect(after?.props.errorEnd).toBe('计划完成日不能为空');
+    const field = createHookHarness(
+      DateRangeField,
+      after!.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const fieldErrs = collectElements(field.tree())
+      .filter((el) => el.props.className === 'date-field-err')
+      .map((el) => el.props.children);
+    expect(fieldErrs).toEqual(['计划开始日不能为空', '计划完成日不能为空']);
+    const pageErrs = collectElements(h.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(pageErrs).not.toContain('计划开始日不能为空');
+    expect(pageErrs).not.toContain('计划完成日不能为空');
     expect(mockedPatchProject).not.toHaveBeenCalled();
   });
 });
@@ -1069,35 +1083,98 @@ describe('ProjectDetailHeader inline editing', () => {
     );
   });
 
-  it('date inline validates pairs, saves valid/clear values with toast, cancels on Esc', async () => {
-    mockedPatchProject.mockResolvedValue(detailRow(projectRow({ plan_finish_date: '2026-12-20' })));
+  it('date inline uses the shared range panel, validates pairs, saves both dates with toast and cancels', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-05', plan_finish_date: '2026-12-20' })),
+    );
     const h = headerHarness();
     click(byId(h.tree(), 'f-planEnd'));
     h.render();
-    let dateBox = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
-    expect(dateBox?.props.ariaLabel).toBe('计划完成日');
-    expect(dateBox?.props.inline).toBe(true);
-    const result = (dateBox?.props.onCommit as (value: string) => string | null)('2026-11-01');
-    expect(result).toBe('计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-01）');
+    let range = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
+    expect(range?.type).toBe(InlineDateRange);
+    expect(range?.props.startLabel).toBe('计划开始日');
+    expect(range?.props.endLabel).toBe('计划完成日');
+    expect(range?.props.requiredStart).toBe(true);
+    expect(range?.props.requiredEnd).toBe(true);
+    expect(range?.props.initialFocus).toBe('end');
+    expect(range?.props.anchorId).toBe('f-planEnd');
+    expect(range?.props.start).toBe('2026-12-01');
+    expect(range?.props.end).toBe('2026-12-31');
+    (range?.props.onFieldCommit as (which: 'start' | 'end', value: string) => void)(
+      'end',
+      '2026-11-01',
+    );
     h.render();
     expect(mockedPatchProject).not.toHaveBeenCalled();
-    expect(
-      collectElements(h.tree()).some(
-        (el) => el.props.children === '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-01）',
-      ),
-    ).toBe(true);
-    (collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd')?.props.onCancel as () => void)();
+    const pairRange = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
+    expect(pairRange?.props.errorStart).toBe(
+      '计划开始日不能晚于计划完成日：请改到 2026-11-01 或之前（当前输入 2026-12-01）',
+    );
+    expect(pairRange?.props.errorEnd).toBe(
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-01）',
+    );
+    const pairField = createHookHarness(
+      DateRangeField,
+      pairRange!.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const pairErrs = collectElements(pairField.tree())
+      .filter((el) => el.props.className === 'date-field-err')
+      .map((el) => el.props.children);
+    expect(pairErrs).toEqual([
+      '计划开始日不能晚于计划完成日：请改到 2026-11-01 或之前（当前输入 2026-12-01）',
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-01）',
+    ]);
+    const pairPageErrs = collectElements(h.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(pairPageErrs).not.toContain(
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-01）',
+    );
+    range = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
+    (range?.props.onClose as () => void)();
     h.render();
     expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planEnd')).toBe(false);
+    expect(mockedPatchProject).not.toHaveBeenCalled();
 
     click(byId(h.tree(), 'f-planEnd'));
     h.render();
-    dateBox = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
-    expect((dateBox?.props.onCommit as (value: string) => string | null)('2026-12-20')).toBeNull();
+    range = collectElements(h.tree()).find((el) => el.props.id === 'df-inline-planEnd');
+    (range?.props.onRangeCommit as (start: string, end: string) => void)(
+      '2026-12-05',
+      '2026-12-20',
+    );
     await flush();
     h.render();
-    expect(mockedPatchProject).toHaveBeenCalledWith(7, { plan_finish_date: '2026-12-20' }, undefined);
+    expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { plan_start_date: '2026-12-05', plan_finish_date: '2026-12-20' },
+      undefined,
+    );
     expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planEnd')).toBe(false);
+
+    mockedPatchProject.mockReset();
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-03', plan_finish_date: '2026-12-31' })),
+    );
+    const h3 = headerHarness();
+    click(byId(h3.tree(), 'f-planStart'));
+    h3.render();
+    range = collectElements(h3.tree()).find((el) => el.props.id === 'df-inline-planStart');
+    expect(range?.props.initialFocus).toBe('start');
+    (range?.props.onFieldCommit as (which: 'start' | 'end', value: string) => void)(
+      'start',
+      '2026-12-03',
+    );
+    await flush();
+    h3.render();
+    expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { plan_start_date: '2026-12-03', plan_finish_date: '2026-12-31' },
+      undefined,
+    );
 
     mockedPatchProject.mockReset();
     mockedPatchProject.mockResolvedValue(detailRow(projectRow({ next_follow_up: null })));
@@ -1106,9 +1183,211 @@ describe('ProjectDetailHeader inline editing', () => {
     h2.render();
     const followBox = collectElements(h2.tree()).find((el) => el.props.id === 'df-inline-follow');
     expect(followBox?.props.ariaLabel).toBe('下次跟进日期');
+    expect(followBox?.props.inline).toBe(true);
     (followBox?.props.onCommit as (value: string) => string | null)('');
     await flush();
     expect(mockedPatchProject).toHaveBeenCalledWith(7, { next_follow_up: null }, undefined);
+  });
+
+  it('keeps the inline plan range open when focus moves between untouched boxes and saves after changing one', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-01', plan_finish_date: '2026-12-20' })),
+    );
+    const h = headerHarness();
+    click(byId(h.tree(), 'f-planStart'));
+    h.render();
+    const range = byId(h.tree(), 'df-inline-planStart');
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    (inputEl('inline-range-planStart').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render();
+    h.render();
+    expect(byId(field.tree(), 'inline-range-planStart')).toBeTruthy();
+    expect(byId(field.tree(), 'inline-range-planEnd')).toBeTruthy();
+    expect(byId(h.tree(), 'df-inline-planStart')).toBeTruthy();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    (inputEl('inline-range-planEnd').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render();
+    h.render();
+    expect(byId(h.tree(), 'df-inline-planStart')).toBeTruthy();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+
+    (inputEl('inline-range-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-20' },
+    });
+    field.render();
+    h.render();
+    (inputEl('inline-range-planEnd').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { plan_start_date: '2026-12-01', plan_finish_date: '2026-12-20' },
+      undefined,
+    );
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planStart')).toBe(false);
+  });
+
+  it('retries an inline plan date save on Enter after API failure using the real range field', async () => {
+    mockedPatchProject
+      .mockRejectedValueOnce(new ApiError(409, { detail: 'project_stopped' }))
+      .mockResolvedValueOnce(
+        detailRow(projectRow({ plan_start_date: '2026-12-01', plan_finish_date: '2026-12-20' })),
+      );
+    const h = headerHarness();
+    click(byId(h.tree(), 'f-planStart'));
+    h.render();
+    const range = byId(h.tree(), 'df-inline-planStart');
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    const enterEnd = () =>
+      (inputEl('inline-range-planEnd').props.onKeyDown as (event: unknown) => void)({
+        key: 'Enter',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+    (inputEl('inline-range-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-20' },
+    });
+    field.render();
+    h.render();
+    enterEnd();
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+    expect(byId(h.tree(), 'df-inline-planStart')).toBeTruthy();
+    const failedRange = byId(h.tree(), 'df-inline-planStart');
+    expect(failedRange.props.errorStart).toBe(
+      '保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-01 ~ 2026-12-20）',
+    );
+    const failedField = createHookHarness(
+      DateRangeField,
+      failedRange.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    expect(
+      collectElements(failedField.tree())
+        .filter((el) => el.props.className === 'date-field-err')
+        .map((el) => el.props.children),
+    ).toEqual(['保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-01 ~ 2026-12-20）']);
+    expect(
+      collectElements(h.tree()).some(
+        (el) =>
+          el.props.className === 'fld-err' &&
+          el.props.children ===
+            '保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-01 ~ 2026-12-20）',
+      ),
+    ).toBe(false);
+
+    enterEnd();
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchProject).toHaveBeenCalledTimes(2);
+    expect(mockedPatchProject).toHaveBeenLastCalledWith(
+      7,
+      { plan_start_date: '2026-12-01', plan_finish_date: '2026-12-20' },
+      undefined,
+    );
+    expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planStart')).toBe(false);
+  });
+
+  it('rejects an invalid sibling date format before saving inline plan dates', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-03', plan_finish_date: '2026-12-20' })),
+    );
+    const h = headerHarness();
+    click(byId(h.tree(), 'f-planStart'));
+    h.render();
+    const range = byId(h.tree(), 'df-inline-planStart');
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    (inputEl('inline-range-planStart').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-1' },
+    });
+    field.render();
+    h.render();
+    (inputEl('inline-range-planStart').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render();
+    h.render();
+    (inputEl('inline-range-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-20' },
+    });
+    field.render();
+    h.render();
+    (inputEl('inline-range-planEnd').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchProject).not.toHaveBeenCalled();
+    expect(byId(h.tree(), 'df-inline-planStart')).toBeTruthy();
+    const badFormat = '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-1」）';
+    const invalidRange = byId(h.tree(), 'df-inline-planStart');
+    expect(invalidRange.props.errorStart).toBe(badFormat);
+    const invalidField = createHookHarness(
+      DateRangeField,
+      invalidRange.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const fieldErrs = collectElements(invalidField.tree())
+      .filter((el) => el.props.className === 'date-field-err')
+      .map((el) => el.props.children);
+    expect(fieldErrs).toEqual([badFormat]);
+    const pageErrs = collectElements(h.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(pageErrs).not.toContain(badFormat);
+
+    (inputEl('inline-range-planStart').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-03' },
+    });
+    field.render();
+    h.render();
+    (inputEl('inline-range-planStart').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchProject).toHaveBeenCalledTimes(1);
+    expect(mockedPatchProject).toHaveBeenCalledWith(
+      7,
+      { plan_start_date: '2026-12-03', plan_finish_date: '2026-12-20' },
+      undefined,
+    );
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planStart')).toBe(false);
   });
 
   it('header save failure keeps input, shows formatted error and retries successfully', async () => {
@@ -1663,6 +1942,190 @@ describe('ProjectDetailEdit focus, stop errors and failure retention', () => {
       expect(h.showToast).not.toHaveBeenCalled();
     } finally {
       focusDoc.restore();
+    }
+  });
+});
+
+describe('ProjectDetailEdit inline date range cancellation', () => {
+  const g = globalThis as unknown as { window?: unknown; document?: unknown };
+
+  function applyRef(el: TestElement | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (typeof ref === 'function') (ref as (next: unknown) => void)(value);
+    else if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+  }
+
+  function setupDom() {
+    const prev = { window: g.window, document: g.document };
+    const docListeners = new Map<string, Set<(event: unknown) => void>>();
+    const winListeners = new Map<string, Set<(event: unknown) => void>>();
+    const focusable = () => ({
+      focus: vi.fn(),
+      contains: () => false,
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 200,
+        top: 20,
+        bottom: 40,
+        width: 100,
+        height: 20,
+      }),
+    });
+    const byId: Record<string, unknown> = {
+      'f-planStart': focusable(),
+      'inline-range-planStart': { focus: vi.fn(), contains: () => false },
+      'inline-range-planEnd': { focus: vi.fn(), contains: () => false },
+    };
+    g.window = {
+      innerWidth: 1440,
+      innerHeight: 900,
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    g.document = {
+      body: { nodeType: 1 },
+      getElementById: (id: string) => byId[id] ?? null,
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+    return {
+      docListeners: (type: string) => Array.from(docListeners.get(type) ?? []),
+      restore: () => {
+        if (prev.window === undefined) delete g.window;
+        else g.window = prev.window;
+        if (prev.document === undefined) delete g.document;
+        else g.document = prev.document;
+      },
+    };
+  }
+
+  function mountChain(range: TestElement) {
+    const inline = createHookHarness(
+      InlineDateRange,
+      range.props as unknown as Parameters<typeof InlineDateRange>[0],
+    );
+    const rootEl = collectElements(inline.tree()).find(
+      (el) => el.props.className === 'inline-range-pop',
+    );
+    applyRef(rootEl, {
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 420,
+        top: 44,
+        bottom: 120,
+        width: 320,
+        height: 76,
+      }),
+      contains: () => false,
+    });
+    inline.runEffects();
+    const tree = inline.render();
+    const root = collectElements(tree).find(
+      (el) => el.props.className === 'inline-range-pop',
+    )!;
+    const fieldEl = collectElements(tree).find((el) => el.type === DateRangeField)!;
+    const fieldProps = fieldEl.props as unknown as Parameters<typeof DateRangeField>[0];
+    const field = createHookHarness(DateRangeField, fieldProps);
+    return { field, fieldProps, root };
+  }
+
+  function typeStartAndCancel(
+    h: ReturnType<typeof headerHarness>,
+    cancel: (root: TestElement) => void,
+  ) {
+    click(byId(h.tree(), 'f-planStart'));
+    h.render();
+    const { field, fieldProps, root } = mountChain(byId(h.tree(), 'df-inline-planStart'));
+    (byId(field.tree(), 'inline-range-planStart').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-10' },
+    });
+    field.render(fieldProps);
+    h.render();
+    cancel(root);
+    (byId(field.tree(), 'inline-range-planStart').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render(fieldProps);
+    return h;
+  }
+
+  it('cancels a typed plan start on Esc without patching, clearing the end or keeping hidden errors', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-10', plan_finish_date: '2026-12-31' })),
+    );
+    const h = headerHarness();
+    const dom = setupDom();
+    try {
+      typeStartAndCancel(h, (root) => {
+        (root.props.onKeyDownCapture as (event: unknown) => void)({
+          key: 'Escape',
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        });
+      });
+      await flush();
+      h.render();
+      expect(mockedPatchProject).not.toHaveBeenCalled();
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planStart'),
+      ).toBe(false);
+      expect(renderToStaticMarkup(byId(h.tree(), 'f-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'f-planEnd'))).toContain('2026-12-31');
+
+      click(byId(h.tree(), 'f-planStart'));
+      h.render();
+      const reopened = byId(h.tree(), 'df-inline-planStart');
+      expect(reopened.props.errorStart ?? '').toBe('');
+      expect(reopened.props.errorEnd ?? '').toBe('');
+      const reopenedField = createHookHarness(
+        DateRangeField,
+        reopened.props as unknown as Parameters<typeof DateRangeField>[0],
+      );
+      expect(
+        collectElements(reopenedField.tree()).filter(
+          (el) => el.props.className === 'date-field-err',
+        ),
+      ).toHaveLength(0);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('cancels a typed plan start on outside mousedown without patching or clearing the end', async () => {
+    mockedPatchProject.mockResolvedValue(
+      detailRow(projectRow({ plan_start_date: '2026-12-10', plan_finish_date: '2026-12-31' })),
+    );
+    const h = headerHarness();
+    const dom = setupDom();
+    try {
+      typeStartAndCancel(h, () => {
+        const listeners = dom.docListeners('mousedown');
+        expect(listeners.length).toBeGreaterThan(0);
+        for (const listener of listeners) listener({ target: { closest: () => null } });
+      });
+      await flush();
+      h.render();
+      expect(mockedPatchProject).not.toHaveBeenCalled();
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'df-inline-planStart'),
+      ).toBe(false);
+      expect(renderToStaticMarkup(byId(h.tree(), 'f-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'f-planEnd'))).toContain('2026-12-31');
+    } finally {
+      dom.restore();
     }
   });
 });

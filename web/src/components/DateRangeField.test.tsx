@@ -899,6 +899,282 @@ describe('DateRangeField shared panel', () => {
     expect(scrolled.props.onChangeEnd).not.toHaveBeenCalled();
   });
 
+  it('reports range commits for quick pick, clear and two clicks, and never on pending cancel or release outside', () => {
+    vi.useFakeTimers();
+    const doc = setupDom();
+    const onRangeCommit = vi.fn();
+    const onFieldCommit = vi.fn();
+    const { h } = mount({ start: '', end: '', onRangeCommit, onFieldCommit });
+    const calendar = () =>
+      collectElements(h.tree()).find(
+        (el) => typeof el.type === 'function' && el.type.name === 'RangeCalendar',
+      );
+    openPanel(h);
+    (calendar()!.props.onQuickPick as (iso: string) => void)('2026-12-20');
+    h.render();
+    expect(onRangeCommit).toHaveBeenLastCalledWith('2026-12-20', '2026-12-20');
+    openPanel(h);
+    (calendar()!.props.onQuickPick as (iso: string) => void)('');
+    h.render();
+    expect(onRangeCommit).toHaveBeenLastCalledWith('', '');
+
+    const clickDay = (iso: string) => {
+      const panel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+      const btn = { dataset: { date: iso }, closest: () => btn, focus: vi.fn() };
+      const noop = vi.fn();
+      (panel!.props.onPointerDown as (event: unknown) => void)({
+        pointerId: 1,
+        button: 0,
+        target: btn,
+        preventDefault: noop,
+        currentTarget: { setPointerCapture: noop },
+      });
+      (panel!.props.onPointerUp as (event: unknown) => void)({
+        pointerId: 1,
+        target: btn,
+      });
+      h.render();
+    };
+    openPanel(h);
+    clickDay('2026-12-06');
+    expect(onRangeCommit).toHaveBeenCalledTimes(2);
+    clickDay('2026-12-04');
+    expect(onRangeCommit).toHaveBeenLastCalledWith('2026-12-04', '2026-12-06');
+    expect(onRangeCommit).toHaveBeenCalledTimes(3);
+
+    openPanel(h);
+    clickDay('2026-12-05');
+    const escPanel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    (escPanel!.props.onKeyDown as (event: unknown) => void)({
+      key: 'Escape',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    h.render();
+    expect(onRangeCommit).toHaveBeenCalledTimes(3);
+
+    openPanel(h);
+    clickDay('2026-12-05');
+    const outsidePanel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    const root = collectElements(h.tree()).find(
+      (el) => el.props.className === 'date-range-field',
+    );
+    applyRef(root, { contains: () => false });
+    applyRef(outsidePanel, { contains: () => false });
+    const listeners = doc.listenerFor('pointerdown');
+    listeners[listeners.length - 1]({ target: { nodeType: 1 } });
+    vi.runAllTimers();
+    h.render();
+    expect(onRangeCommit).toHaveBeenCalledTimes(3);
+
+    openPanel(h);
+    const dragPanel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    const down = { dataset: { date: '2026-12-08' }, closest: () => down, focus: vi.fn() };
+    const over = { dataset: { date: '2026-12-12' }, closest: () => over, focus: vi.fn() };
+    const outside = { closest: () => null };
+    const noop = vi.fn();
+    (dragPanel!.props.onPointerDown as (event: unknown) => void)({
+      pointerId: 2,
+      button: 0,
+      target: down,
+      preventDefault: noop,
+      currentTarget: { setPointerCapture: noop },
+    });
+    (g.document as { elementFromPoint?: unknown }).elementFromPoint = () => over;
+    (dragPanel!.props.onPointerMove as (event: unknown) => void)({
+      pointerId: 2,
+      clientX: 0,
+      clientY: 0,
+      target: over,
+    });
+    (g.document as { elementFromPoint?: unknown }).elementFromPoint = () => outside;
+    (dragPanel!.props.onPointerUp as (event: unknown) => void)({
+      pointerId: 2,
+      target: outside,
+    });
+    h.render();
+    expect(onRangeCommit).toHaveBeenCalledTimes(3);
+    expect(onFieldCommit).not.toHaveBeenCalled();
+  });
+
+  it('reports valid field commits on blur and Enter, skipping invalid and restore paths', () => {
+    setupDom();
+    const onFieldCommit = vi.fn();
+    const onRangeCommit = vi.fn();
+    const { h } = mount({ onFieldCommit, onRangeCommit });
+    const input = (id: string) =>
+      collectElements(h.tree()).find((el) => el.props.id === id);
+    const enter = (id: string) =>
+      (input(id)!.props.onKeyDown as (event: unknown) => void)({
+        key: 'Enter',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+
+    setDraft(h, 'r-start', '2026-12-05');
+    enter('r-start');
+    h.render();
+    expect(onFieldCommit).toHaveBeenLastCalledWith('start', '2026-12-05');
+    expect(onRangeCommit).not.toHaveBeenCalled();
+
+    onFieldCommit.mockClear();
+    setDraft(h, 'r-start', 'bad');
+    enter('r-start');
+    h.render();
+    expect(onFieldCommit).not.toHaveBeenCalled();
+
+    openPanel(h);
+    (input('r-start')!.props.onKeyDown as (event: unknown) => void)({
+      key: 'Escape',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    h.render();
+    expect(onFieldCommit).not.toHaveBeenCalled();
+
+    setDraft(h, 'r-end', '2026-12-08');
+    (input('r-end')!.props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    h.render();
+    expect(onFieldCommit).toHaveBeenLastCalledWith('end', '2026-12-08');
+
+    setDraft(h, 'r-end', '');
+    (input('r-end')!.props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    h.render();
+    expect(onFieldCommit).toHaveBeenLastCalledWith('end', '');
+  });
+
+  it('skips onFieldCommit for untouched blur, fires on Enter and once per real change', () => {
+    setupDom();
+    const onFieldCommit = vi.fn();
+    const { h } = mount({ onFieldCommit });
+    const input = (id: string) =>
+      collectElements(h.tree()).find((el) => el.props.id === id);
+    const blur = (id: string) =>
+      (input(id)!.props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    const enter = (id: string) =>
+      (input(id)!.props.onKeyDown as (event: unknown) => void)({
+        key: 'Enter',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+
+    blur('r-start');
+    h.render();
+    blur('r-end');
+    h.render();
+    expect(onFieldCommit).not.toHaveBeenCalled();
+
+    enter('r-end');
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(1);
+    expect(onFieldCommit).toHaveBeenLastCalledWith('end', '2026-12-10');
+    onFieldCommit.mockClear();
+
+    setDraft(h, 'r-end', '2026-12-08');
+    enter('r-end');
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(1);
+    expect(onFieldCommit).toHaveBeenLastCalledWith('end', '2026-12-08');
+
+    blur('r-end');
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(1);
+
+    setDraft(h, 'r-start', '2026-12-03');
+    blur('r-start');
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(2);
+    expect(onFieldCommit).toHaveBeenLastCalledWith('start', '2026-12-03');
+  });
+
+  it('keeps input-anchored placement when no calendarAnchor is provided', () => {
+    setupDom();
+    const { h, inputFor } = mount();
+    (inputFor('r-start')!.props.onFocus as () => void)();
+    h.render();
+    const panel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    applyRef(panel, { getBoundingClientRect: () => ({ height: 290 }) });
+    h.runEffects();
+    h.render();
+    const dialog = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    expect(dialog?.props.style).toEqual({ left: 100, top: 44 });
+  });
+
+  it('anchors the calendar to an external rect and repositions when the key changes', () => {
+    setupDom();
+    const win = g.window as { innerWidth: number; innerHeight: number };
+    win.innerWidth = 1440;
+    win.innerHeight = 900;
+    let pop = { left: 843, right: 1163, top: 795, bottom: 871 };
+    const { h, props, inputFor } = mount({
+      calendarAnchor: () => pop,
+      calendarAnchorKey: 'a',
+    });
+    (inputFor('r-start')!.props.onFocus as () => void)();
+    h.render();
+    let panel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    applyRef(panel, { getBoundingClientRect: () => ({ height: 290 }) });
+    h.runEffects();
+    h.render();
+    let dialog = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    expect(dialog?.props.style).toEqual({ left: 843, top: 501 });
+
+    pop = { left: 100, right: 420, top: 200, bottom: 276 };
+    h.render({ ...props, calendarAnchor: () => pop, calendarAnchorKey: 'b' });
+    panel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    applyRef(panel, { getBoundingClientRect: () => ({ height: 290 }) });
+    h.runEffects();
+    h.render({ ...props, calendarAnchor: () => pop, calendarAnchorKey: 'b' });
+    dialog = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    expect(dialog?.props.style).toEqual({ left: 100, top: 280 });
+
+    pop = { left: 1250, right: 1570, top: 200, bottom: 276 };
+    h.render({ ...props, calendarAnchor: () => pop, calendarAnchorKey: 'c' });
+    panel = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    applyRef(panel, { getBoundingClientRect: () => ({ height: 290 }) });
+    h.runEffects();
+    h.render({ ...props, calendarAnchor: () => pop, calendarAnchorKey: 'c' });
+    dialog = collectElements(h.tree()).find((el) => el.props.role === 'dialog');
+    expect(dialog?.props.style).toEqual({ left: 1322, top: 280 });
+  });
+
+  it('suppresses blur commit after cancelRef cancel until typing resumes', () => {
+    setupDom();
+    const onFieldCommit = vi.fn();
+    const cancelRef = { current: null as (() => void) | null };
+    const { h } = mount({ onFieldCommit, cancelRef });
+    const input = (id: string) =>
+      collectElements(h.tree()).find((el) => el.props.id === id);
+    const blur = (id: string) =>
+      (input(id)!.props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    openPanel(h);
+    setDraft(h, 'r-start', '2026-12-03');
+    expect(typeof cancelRef.current).toBe('function');
+    cancelRef.current!();
+    blur('r-start');
+    h.render();
+    expect(onFieldCommit).not.toHaveBeenCalled();
+
+    setDraft(h, 'r-start', '2026-12-04');
+    blur('r-start');
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(1);
+    expect(onFieldCommit).toHaveBeenLastCalledWith('start', '2026-12-04');
+  });
+
+  it('commits blur normally when no cancelRef prop is supplied', () => {
+    setupDom();
+    const onFieldCommit = vi.fn();
+    const { h } = mount({ onFieldCommit });
+    openPanel(h);
+    setDraft(h, 'r-start', '2026-12-03');
+    const input = collectElements(h.tree()).find((el) => el.props.id === 'r-start');
+    (input!.props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    h.render();
+    expect(onFieldCommit).toHaveBeenCalledTimes(1);
+    expect(onFieldCommit).toHaveBeenLastCalledWith('start', '2026-12-03');
+  });
+
 });
 
 describe('rangePanelPosition', () => {
