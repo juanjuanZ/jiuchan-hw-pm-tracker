@@ -34,6 +34,7 @@ import {
 import GanttPage from './pages/GanttPage';
 import AccountsPage from './pages/AccountsPage';
 import OperationLogsPage from './pages/OperationLogsPage';
+import ManualPage from './pages/ManualPage';
 import StaffPage from './pages/StaffPage';
 import HomePage from './pages/home/HomePage';
 import CreateProjectDialog, { CREATE_SUCCESS_TOAST, type CreateTab } from './pages/CreateProjectDialog';
@@ -57,7 +58,8 @@ export type View =
   | { name: 'staff' }
   | { name: 'operation-logs' }
   | { name: 'reminders' }
-  | { name: 'reminder-settings' };
+  | { name: 'reminder-settings' }
+  | { name: 'manual' };
 
 type Screen = 'loading' | 'load-error' | 'login' | 'change-password' | 'shell';
 
@@ -94,6 +96,7 @@ const PAGE_TITLES: Record<View['name'], string> = {
   'operation-logs': '操作日志',
   reminders: '提醒中心',
   'reminder-settings': '个人设置',
+  manual: '使用说明书',
 };
 
 export const DEFAULT_VIEW: View = { name: 'workbench' };
@@ -113,7 +116,12 @@ export function staffPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.21.1';
+export function manualPathname(pathname: string): string | null {
+  const match = /^(.*\/)?manual\/?$/.exec(pathname);
+  return match ? (match[1] ?? '/') : null;
+}
+
+export const APP_VERSION = '0.22.0';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -221,6 +229,7 @@ export function activeNav(view: View): NavName | null {
   }
   if (view.name === 'home' || (view.name === 'detail' && view.from === 'home')) return 'home';
   if (view.name === 'reminders' || view.name === 'reminder-settings') return null;
+  if (view.name === 'manual') return null;
   if (view.name === 'detail' && view.from === 'reminders') return null;
   return 'list';
 }
@@ -751,6 +760,7 @@ export function ShellView({
   onRetryAccounts,
   onAccountsChanged,
   onNavigate,
+  onOpenManual,
   onOpenCreate,
   onCloseCreate,
   onOpenProject,
@@ -776,6 +786,7 @@ export function ShellView({
   onRetryAccounts?: () => void;
   onAccountsChanged?: () => void;
   onNavigate: (name: NavName) => void;
+  onOpenManual?: () => void;
   onOpenCreate: (tab: CreateTab) => void;
   onCloseCreate: () => void;
   onOpenProject: (
@@ -1003,6 +1014,29 @@ export function ShellView({
             </>
           )}
         </nav>
+        <div className="manual-sb-entry">
+          <button
+            type="button"
+            className={`sb-item${view.name === 'manual' ? ' is-active' : ''}`}
+            aria-current={view.name === 'manual' ? 'page' : undefined}
+            onClick={() => onOpenManual?.()}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            <span>使用说明书</span>
+          </button>
+        </div>
         <div className="sb-foot">
           <span className="acct-pill">
             {user.display_name || user.username}（{roleLabel(user.role)}）
@@ -1182,6 +1216,7 @@ export function ShellView({
               onUnreadCountChange={applyUnreadCount}
             />
           )}
+          {view.name === 'manual' && <ManualPage version={APP_VERSION} />}
         </main>
       </div>
       {createOpen && admin && (
@@ -1306,8 +1341,14 @@ export default function App() {
   const tourAutoShown = useRef(false);
   const tourSnapshot = useRef<TourSnapshot | null>(null);
   const pendingStaffRoute = useRef(false);
+  const pendingManualRoute = useRef(false);
 
   function takePendingStaffView(u: AuthUser): View {
+    if (pendingManualRoute.current) {
+      // 首次强制改密时先保留 pending，改密完成后仍进入说明书
+      if (resolveAuthScreen(u) !== 'change-password') pendingManualRoute.current = false;
+      return { name: 'manual' };
+    }
     if (!pendingStaffRoute.current) return DEFAULT_VIEW;
     pendingStaffRoute.current = false;
     return isAdmin(u) ? NAV_VIEWS.staff : DEFAULT_VIEW;
@@ -1388,14 +1429,19 @@ export default function App() {
 
   useEffect(() => {
     const pathname = window.location.pathname;
+    const manualBase = manualPathname(pathname);
     const importsBase = importsPathname(pathname);
     const staffBase = staffPathname(pathname);
-    const next = importsBase ?? staffBase ?? homePathname(pathname);
-    if (staffBase !== null) pendingStaffRoute.current = true;
-    if (next !== pathname) window.history.replaceState(null, '', next);
-    if (importsBase !== null) {
-      setCreateTab('import');
-      setCreateOpen(true);
+    if (manualBase !== null) {
+      pendingManualRoute.current = true;
+    } else {
+      const next = importsBase ?? staffBase ?? homePathname(pathname);
+      if (staffBase !== null) pendingStaffRoute.current = true;
+      if (next !== pathname) window.history.replaceState(null, '', next);
+      if (importsBase !== null) {
+        setCreateTab('import');
+        setCreateOpen(true);
+      }
     }
     loadUser();
   }, []);
@@ -1444,11 +1490,18 @@ export default function App() {
       .finally(() => setSubmitting(false));
   }
 
+  function leaveManualUrl() {
+    const manualBase = manualPathname(window.location.pathname);
+    if (manualBase !== null) window.history.replaceState(null, '', manualBase);
+  }
+
   function handleLogout() {
     setLogoutError(null);
     setLoggingOut(true);
     logout()
       .then(() => {
+        leaveManualUrl();
+        pendingManualRoute.current = false;
         tourAutoShown.current = false;
         tourSnapshot.current = null;
         setTourOpen(false);
@@ -1467,6 +1520,7 @@ export default function App() {
   }
 
   function handleNavigate(name: NavName) {
+    leaveManualUrl();
     if (name === 'accounts') {
       if (isAdmin(user)) setView(NAV_VIEWS.accounts);
       return;
@@ -1488,6 +1542,11 @@ export default function App() {
     ) {
       setView(NAV_VIEWS[name]);
     }
+  }
+
+  function handleOpenManual() {
+    setView({ name: 'manual' });
+    window.history.replaceState(null, '', `${import.meta.env.BASE_URL}manual`);
   }
 
   function handleToggleFollow(projectId: number, followed: boolean): Promise<void> {
@@ -1522,6 +1581,7 @@ export default function App() {
       refreshAuthUser(user).then((next) => {
         setUser(next);
         if (!isAdmin(next)) {
+          leaveManualUrl();
           setView((prev) =>
             prev.name === 'accounts' ||
             prev.name === 'staff' ||
@@ -1540,6 +1600,7 @@ export default function App() {
     tourSnapshot.current = null;
     setTourOpen(false);
     setTourReplay(false);
+    leaveManualUrl();
     setView(result.view);
     setCreateOpen(result.createOpen);
     setCreateTab(result.createTab);
@@ -1556,6 +1617,7 @@ export default function App() {
 
   function handleTourStepNavigate(nav: TourNav) {
     const patch = tourStepPatch(nav);
+    leaveManualUrl();
     setView(patch.view);
     setCreateOpen(patch.createOpen);
     if (patch.createTab) setCreateTab(patch.createTab);
@@ -1598,19 +1660,30 @@ export default function App() {
           onRetryAccounts={retryAccounts}
           onAccountsChanged={handleAccountsChanged}
           onNavigate={handleNavigate}
+          onOpenManual={handleOpenManual}
           onOpenCreate={(tab) => {
             setCreateTab(tab);
             setCreateOpen(true);
           }}
           onCloseCreate={() => setCreateOpen(false)}
-          onOpenProject={(projectId, from, nodeNo, lagOnly) =>
-            setView(detailView(projectId, from, nodeNo, lagOnly))
-          }
-          onBack={() => setView(detailBackView(view))}
+          onOpenProject={(projectId, from, nodeNo, lagOnly) => {
+            leaveManualUrl();
+            setView(detailView(projectId, from, nodeNo, lagOnly));
+          }}
+          onBack={() => {
+            leaveManualUrl();
+            setView(detailBackView(view));
+          }}
           onLogout={handleLogout}
           onReplayTour={handleReplayTour}
-          onOpenReminders={() => setView({ name: 'reminders' })}
-          onOpenReminderSettings={() => setView({ name: 'reminder-settings' })}
+          onOpenReminders={() => {
+            leaveManualUrl();
+            setView({ name: 'reminders' });
+          }}
+          onOpenReminderSettings={() => {
+            leaveManualUrl();
+            setView({ name: 'reminder-settings' });
+          }}
           onToggleFollow={handleToggleFollow}
           followedIds={followedIds}
           initialToast={shellToast}
