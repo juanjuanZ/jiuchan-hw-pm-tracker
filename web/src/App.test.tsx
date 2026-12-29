@@ -26,6 +26,7 @@ import App, {
   detailView,
   homePathname,
   importsPathname,
+  manualPathname,
   staffPathname,
   readSidebarCollapsed,
   writeSidebarCollapsed,
@@ -231,7 +232,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.21.1');
+    expect(APP_VERSION).toBe('0.22.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -239,10 +240,14 @@ describe('App shell views', () => {
     expect(html).not.toContain('汇报视图');
     expect(html).toContain('class="brand-mark" aria-hidden="true">跟</span>');
     expect(html).toContain('项目跟踪／汇报工具');
-    expect(html.match(/class="sb-item/g)?.length).toBe(8);
+    expect(html.match(/class="sb-item/g)?.length).toBe(9);
     expect(html).toContain('<span>账号管理</span>');
     expect(html).toContain('<span>人员管理</span>');
     expect(html).toContain('<span>操作日志</span>');
+    expect(html).toContain('<span>使用说明书</span>');
+    const manualEntryIdx = html.indexOf('class="manual-sb-entry"');
+    expect(manualEntryIdx).toBeGreaterThan(html.indexOf('<span>操作日志</span>'));
+    expect(manualEntryIdx).toBeLessThan(html.indexOf('class="sb-foot"'));
     const accountsIdx = html.indexOf('<span>账号管理</span>');
     const staffIdx = html.indexOf('<span>人员管理</span>');
     const opLogsIdx = html.indexOf('<span>操作日志</span>');
@@ -436,6 +441,16 @@ describe('App shell views', () => {
     expect(staffPathname('/tracker/staff/')).toBe('/tracker/');
     expect(staffPathname('/tracker/list')).toBeNull();
     expect(staffPathname('/')).toBeNull();
+  });
+
+  it('normalizes manual pathnames to the app base path', () => {
+    expect(manualPathname('/manual')).toBe('/');
+    expect(manualPathname('/manual/')).toBe('/');
+    expect(manualPathname('/tracker/manual')).toBe('/tracker/');
+    expect(manualPathname('/tracker/manual/')).toBe('/tracker/');
+    expect(manualPathname('/tracker/list')).toBeNull();
+    expect(manualPathname('/tracker/')).toBeNull();
+    expect(manualPathname('/')).toBeNull();
   });
 
   it('list header opens the create dialog on the single tab and empty state opens the import tab', () => {
@@ -1153,5 +1168,53 @@ describe('reminders shell entries', () => {
     expect(activeNav({ name: 'reminders' })).toBeNull();
     expect(activeNav({ name: 'reminder-settings' })).toBeNull();
     expect(activeNav({ name: 'detail', projectId: 7, from: 'reminders' })).toBeNull();
+  });
+});
+
+describe('built-in manual entry and view', () => {
+  it('admin and member shells both show the manual entry at the sidebar bottom', () => {
+    const adminHtml = renderToStaticMarkup(<ShellView {...shellProps({ user: adminUser })} />);
+    expect(adminHtml).toContain('<span>使用说明书</span>');
+    expect(adminHtml.indexOf('class="manual-sb-entry"')).toBeLessThan(
+      adminHtml.indexOf('class="sb-foot"'),
+    );
+
+    const memberHtml = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'list' } })} />,
+    );
+    expect(memberHtml.match(/class="sb-item/g)?.length).toBe(6);
+    expect(memberHtml).toContain('<span>使用说明书</span>');
+    expect(memberHtml.indexOf('class="manual-sb-entry"')).toBeGreaterThan(
+      memberHtml.indexOf('<span>统计</span>'),
+    );
+    expect(memberHtml.indexOf('class="manual-sb-entry"')).toBeLessThan(
+      memberHtml.indexOf('class="sb-foot"'),
+    );
+  });
+
+  it('manual view renders ManualPage, highlights only the manual entry and skips onboarding auto-start', () => {
+    const html = renderToStaticMarkup(
+      <ShellView {...shellProps({ user: memberUser, view: { name: 'manual' } })} />,
+    );
+    expect(html).toContain('class="topbar-title">使用说明书</h1>');
+    expect(html).toContain('class="view manual-page"');
+    expect(html).toContain('class="manual-article"');
+    expect(html).toContain('v0.22.0');
+    expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
+    expect(html).toMatch(
+      /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>使用说明书<\/span>/,
+    );
+    expect(activeNav({ name: 'manual' })).toBeNull();
+    expect(
+      shouldAutoStartOnboarding(adminUser, 'shell', { name: 'manual' }, false),
+    ).toBe(false);
+  });
+
+  it('unauthenticated login screen has no manual entry or content', () => {
+    const html = renderToStaticMarkup(
+      <LoginView submitting={false} error={null} onLogin={() => {}} />,
+    );
+    expect(html).not.toContain('使用说明书');
+    expect(html).not.toContain('manual-sb-entry');
   });
 });
