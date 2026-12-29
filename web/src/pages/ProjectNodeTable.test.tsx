@@ -5,6 +5,8 @@ import type { Account, AuthUser, Phase, PhaseProgress, ProjectNode, StaffOption 
 import { OWNER_ROLES } from '../api/types';
 import OwnerCombo from '../components/OwnerCombo';
 import DateBox, { parseLoose } from '../components/DateBox';
+import DateRangeField from '../components/DateRangeField';
+import InlineDateRange from '../components/InlineDateRange';
 import ProjectNodeTable, {
   nodeDatePairError,
   nodeDomId,
@@ -756,68 +758,184 @@ describe('ProjectNodeTable inline editing', () => {
     expect(h2.showToast).toHaveBeenCalledWith('已保存');
   });
 
-  it('node dates use inline DateBox ids/labels, validate pairs/format, save/clear with toast, Esc restores', async () => {
-    mockedPatchNode.mockResolvedValue(node({ plan_date: '2026-12-08' }));
+  it('node plan date cells open one shared range panel, save the pair once and validate or cancel', async () => {
+    mockedPatchNode.mockResolvedValue(node({ plan_start_date: '2026-12-04', plan_date: '2026-12-08' }));
     const h = tableHarness();
-    click(byId(h.tree(), 'nf-p7-n1-planEnd'));
+    click(byId(h.tree(), 'nf-p7-n1-planStart'));
     h.render();
-    let box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
-    expect(box?.props.panelId).toBe('ndfp-p7-n1-planEnd');
-    expect(box?.props.ariaLabel).toBe('计划完成日');
-    expect(byId(h.tree(), 'nf-p7-n1-planEnd').props['aria-controls']).toBe('ndfp-p7-n1-planEnd');
-    expect((box?.props.onCommit as (v: string) => string | null)('2026-11-30')).toBe(
-      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
-    );
+    let range = byId(h.tree(), 'ndfp-p7-n1-plan');
+    expect(range.type).toBe(InlineDateRange);
+    expect(range.props.startLabel).toBe('计划开始日');
+    expect(range.props.endLabel).toBe('计划完成日');
+    expect(range.props.startId).toBe('ndf-p7-n1-planStart');
+    expect(range.props.endId).toBe('ndf-p7-n1-planEnd');
+    expect(range.props.initialFocus).toBe('start');
+    expect(range.props.anchorId).toBe('nf-p7-n1-planStart');
+    expect(range.props.start).toBe('2026-12-01');
+    expect(range.props.end).toBe('2026-12-10');
+    expect(byId(h.tree(), 'nf-p7-n1-planStart').props['aria-expanded']).toBe('true');
+    expect(byId(h.tree(), 'nf-p7-n1-planEnd').props['aria-expanded']).toBe('true');
+    expect(byId(h.tree(), 'nf-p7-n1-actualStart').props['aria-expanded']).toBe('false');
+    expect(byId(h.tree(), 'nf-p7-n1-planStart').props['aria-controls']).toBe('ndfp-p7-n1-plan');
+    expect(byId(h.tree(), 'nf-p7-n1-planEnd').props['aria-controls']).toBe('ndfp-p7-n1-plan');
+    (range.props.onChangeStart as (v: string) => void)('2026-12-03');
     h.render();
+    range = byId(h.tree(), 'ndfp-p7-n1-plan');
+    expect(range.props.start).toBe('2026-12-03');
     expect(mockedPatchNode).not.toHaveBeenCalled();
-    expect(
-      collectElements(h.tree()).some(
-        (el) => el.props.className === 'fld-err' && String(el.props.children).startsWith('计划完成日不能早于计划开始日'),
-      ),
-    ).toBe(true);
-    (collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd')?.props.onCancel as () => void)();
-    h.render();
-    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndf-p7-n1-planEnd')).toBe(false);
-
-    click(byId(h.tree(), 'nf-p7-n1-planEnd'));
-    h.render();
-    box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
-    expect((box?.props.onCommit as (v: string) => string | null)('2026-12-08')).toBeNull();
+    (range.props.onRangeCommit as (s: string, e: string) => void)('2026-12-04', '2026-12-08');
     await flush();
     h.render();
-    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { plan_date: '2026-12-08' });
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      plan_start_date: '2026-12-04',
+      plan_date: '2026-12-08',
+    });
     expect(h.showToast).toHaveBeenCalledWith('已保存');
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
 
     mockedPatchNode.mockReset();
-    mockedPatchNode.mockResolvedValue(node({ actual_date: null }));
-    const h2 = tableHarness({ groups: makeGroups([node({ actual_date: '2026-12-09' })]) });
-    click(byId(h2.tree(), 'nf-p7-n1-actualEnd'));
+    const h2 = tableHarness();
+    click(byId(h2.tree(), 'nf-p7-n1-planEnd'));
     h2.render();
-    const actualBox = collectElements(h2.tree()).find((el) => el.props.id === 'ndf-p7-n1-actualEnd');
-    expect(actualBox?.props.ariaLabel).toBe('实际完成日');
-    (actualBox?.props.onCommit as (v: string) => string | null)('');
+    range = byId(h2.tree(), 'ndfp-p7-n1-plan');
+    expect(range.type).toBe(InlineDateRange);
+    expect(range.props.initialFocus).toBe('end');
+    expect(range.props.anchorId).toBe('nf-p7-n1-planEnd');
+    (range.props.onFieldCommit as (w: 'start' | 'end', v: string) => void)('end', '2026-11-30');
+    h2.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(byId(h2.tree(), 'ndfp-p7-n1-plan')).toBeTruthy();
+    const errs = collectElements(h2.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(errs).toContain(
+      '计划完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
+    );
+    expect(errs).toContain(
+      '计划开始日不能晚于计划完成日：请改到 2026-11-30 或之前（当前输入 2026-12-01）',
+    );
+    mockedPatchNode.mockResolvedValue(node({ plan_date: '2026-12-08' }));
+    range = byId(h2.tree(), 'ndfp-p7-n1-plan');
+    (range.props.onFieldCommit as (w: 'start' | 'end', v: string) => void)('end', '2026-12-08');
     await flush();
-    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { actual_date: null });
+    h2.render();
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-08',
+    });
+    expect(collectElements(h2.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
 
     mockedPatchNode.mockReset();
     const h3 = tableHarness();
     click(byId(h3.tree(), 'nf-p7-n1-planStart'));
     h3.render();
-    const startBox = collectElements(h3.tree()).find((el) => el.props.id === 'ndf-p7-n1-planStart');
-    expect(startBox?.props.ariaLabel).toBe('计划开始日');
-    (startBox?.props.onErrorChange as (msg: string) => void)(
-      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「bad」）',
-    );
+    range = byId(h3.tree(), 'ndfp-p7-n1-plan');
+    (range.props.onClose as () => void)();
     h3.render();
-    expect(
-      collectElements(h3.tree()).some(
-        (el) => el.props.className === 'fld-err' && el.props.children === '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「bad」）',
-      ),
-    ).toBe(true);
+    expect(collectElements(h3.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
     expect(mockedPatchNode).not.toHaveBeenCalled();
-    (collectElements(h3.tree()).find((el) => el.props.id === 'ndf-p7-n1-planStart')?.props.onCancel as () => void)();
-    h3.render();
-    expect(collectElements(h3.tree()).some((el) => el.props.id === 'ndf-p7-n1-planStart')).toBe(false);
+  });
+
+  it('keeps the inline plan range open when focus moves between untouched boxes and saves after changing one', async () => {
+    mockedPatchNode.mockResolvedValue(node({ plan_start_date: '2026-12-01', plan_date: '2026-12-08' }));
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-planStart'));
+    h.render();
+    const range = byId(h.tree(), 'ndfp-p7-n1-plan');
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    (inputEl('ndf-p7-n1-planStart').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render();
+    h.render();
+    expect(byId(field.tree(), 'ndf-p7-n1-planStart')).toBeTruthy();
+    expect(byId(field.tree(), 'ndf-p7-n1-planEnd')).toBeTruthy();
+    expect(byId(h.tree(), 'ndfp-p7-n1-plan')).toBeTruthy();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    (inputEl('ndf-p7-n1-planEnd').props.onBlur as (event: unknown) => void)({ relatedTarget: null });
+    field.render();
+    h.render();
+    expect(byId(h.tree(), 'ndfp-p7-n1-plan')).toBeTruthy();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+
+    (inputEl('ndf-p7-n1-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-08' },
+    });
+    field.render();
+    h.render();
+    (inputEl('ndf-p7-n1-planEnd').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-08',
+    });
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
+  });
+
+  it('node actual date cells open one shared actual range panel and save or validate both dates', async () => {
+    mockedPatchNode.mockResolvedValue(node({ actual_start_date: null, actual_date: null }));
+    const h = tableHarness({
+      groups: makeGroups([node({ actual_start_date: '2026-12-02', actual_date: '2026-12-09' })]),
+    });
+    click(byId(h.tree(), 'nf-p7-n1-actualStart'));
+    h.render();
+    let range = byId(h.tree(), 'ndfp-p7-n1-actual');
+    expect(range.type).toBe(InlineDateRange);
+    expect(range.props.startLabel).toBe('实际开始日期');
+    expect(range.props.endLabel).toBe('实际完成日');
+    expect(range.props.startId).toBe('ndf-p7-n1-actualStart');
+    expect(range.props.endId).toBe('ndf-p7-n1-actualEnd');
+    expect(range.props.initialFocus).toBe('start');
+    expect(range.props.start).toBe('2026-12-02');
+    expect(range.props.end).toBe('2026-12-09');
+    expect(byId(h.tree(), 'nf-p7-n1-actualStart').props['aria-expanded']).toBe('true');
+    expect(byId(h.tree(), 'nf-p7-n1-actualEnd').props['aria-expanded']).toBe('true');
+    expect(byId(h.tree(), 'nf-p7-n1-actualStart').props['aria-controls']).toBe('ndfp-p7-n1-actual');
+    (range.props.onRangeCommit as (s: string, e: string) => void)('', '');
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      actual_start_date: null,
+      actual_date: null,
+    });
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-actual')).toBe(false);
+
+    mockedPatchNode.mockReset();
+    const h2 = tableHarness({
+      groups: makeGroups([node({ actual_start_date: '2026-12-02', actual_date: '2026-12-09' })]),
+    });
+    click(byId(h2.tree(), 'nf-p7-n1-actualEnd'));
+    h2.render();
+    range = byId(h2.tree(), 'ndfp-p7-n1-actual');
+    expect(range.props.initialFocus).toBe('end');
+    (range.props.onFieldCommit as (w: 'start' | 'end', v: string) => void)('end', '2026-11-30');
+    h2.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(byId(h2.tree(), 'ndfp-p7-n1-actual')).toBeTruthy();
+    const errs = collectElements(h2.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(errs).toContain(
+      '实际完成日不能早于计划开始日：请改到 2026-12-01 或之后（当前输入 2026-11-30）',
+    );
+    expect(errs).toContain(
+      '实际开始日不能晚于实际完成日：请改到 2026-11-30 或之前（当前输入 2026-12-02）',
+    );
   });
 
   it('keeps status input, error and retry after patch failure', async () => {
@@ -889,34 +1007,128 @@ describe('ProjectNodeTable inline editing', () => {
     expect(collectElements(h.tree()).some((el) => el.props.id === 'nin-p7-n1-progress')).toBe(false);
   });
 
-  it('keeps date box, error and retry after patch failure', async () => {
-    mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
+  it('keeps date range editor, error and retries on Enter after patch failure', async () => {
+    mockedPatchNode
+      .mockRejectedValueOnce(new ApiError(409, { detail: 'project_stopped' }))
+      .mockResolvedValueOnce(node({ plan_date: '2026-12-08' }));
     const h = tableHarness();
     click(byId(h.tree(), 'nf-p7-n1-planEnd'));
     h.render();
-    let box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
-    expect((box?.props.onCommit as (v: string) => string | null)('2026-12-08')).toBeNull();
+    const range = byId(h.tree(), 'ndfp-p7-n1-plan');
+    expect(range.type).toBe(InlineDateRange);
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    const enterEnd = () =>
+      (inputEl('ndf-p7-n1-planEnd').props.onKeyDown as (event: unknown) => void)({
+        key: 'Enter',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+    (inputEl('ndf-p7-n1-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-08' },
+    });
+    field.render();
+    h.render();
+    enterEnd();
+    field.render();
+    h.render();
     await flush();
     h.render();
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
     expect(h.showToast).not.toHaveBeenCalled();
-    box = collectElements(h.tree()).find((el) => el.props.id === 'ndf-p7-n1-planEnd');
-    expect(box).toBeTruthy();
+    expect(byId(h.tree(), 'ndfp-p7-n1-plan')).toBeTruthy();
     expect(
       collectElements(h.tree()).some(
         (el) =>
           el.props.className === 'fld-err' &&
-          el.props.children === '保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-08）',
+          el.props.children ===
+            '保存失败：项目已终止，不能再修改，请重试（当前输入 2026-12-01 ~ 2026-12-08）',
       ),
     ).toBe(true);
 
-    mockedPatchNode.mockReset();
-    mockedPatchNode.mockResolvedValue(node({ plan_date: '2026-12-08' }));
-    (box?.props.onCommit as (v: string) => string | null)('2026-12-08');
+    enterEnd();
+    field.render();
+    h.render();
     await flush();
     h.render();
-    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, { plan_date: '2026-12-08' });
+    expect(mockedPatchNode).toHaveBeenCalledTimes(2);
+    expect(mockedPatchNode).toHaveBeenLastCalledWith(7, 1, {
+      plan_start_date: '2026-12-01',
+      plan_date: '2026-12-08',
+    });
     expect(h.showToast).toHaveBeenCalledWith('已保存');
-    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndf-p7-n1-planEnd')).toBe(false);
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
+  });
+
+  it('rejects an invalid sibling date format before saving a node date pair', async () => {
+    mockedPatchNode.mockResolvedValue(
+      node({ plan_start_date: '2026-12-03', plan_date: '2026-12-08' }),
+    );
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-planStart'));
+    h.render();
+    const range = byId(h.tree(), 'ndfp-p7-n1-plan');
+    const field = createHookHarness(
+      DateRangeField,
+      range.props as unknown as Parameters<typeof DateRangeField>[0],
+    );
+    const inputEl = (id: string) => byId(field.tree(), id);
+    (inputEl('ndf-p7-n1-planStart').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-1' },
+    });
+    field.render();
+    h.render();
+    (inputEl('ndf-p7-n1-planStart').props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render();
+    h.render();
+    (inputEl('ndf-p7-n1-planEnd').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-08' },
+    });
+    field.render();
+    h.render();
+    (inputEl('ndf-p7-n1-planEnd').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchNode).not.toHaveBeenCalled();
+    expect(byId(h.tree(), 'ndfp-p7-n1-plan')).toBeTruthy();
+    const errs = collectElements(h.tree())
+      .filter((el) => el.props.className === 'fld-err')
+      .map((el) => el.props.children);
+    expect(errs).toContain(
+      '日期格式应为 YYYY-MM-DD，请按 2026-12-20 的格式填写（当前填了「2026-1」）',
+    );
+
+    (inputEl('ndf-p7-n1-planStart').props.onChange as (event: unknown) => void)({
+      target: { value: '2026-12-03' },
+    });
+    field.render();
+    h.render();
+    (inputEl('ndf-p7-n1-planStart').props.onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
+    field.render();
+    h.render();
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      plan_start_date: '2026-12-03',
+      plan_date: '2026-12-08',
+    });
+    expect(collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan')).toBe(false);
   });
 
   it('keeps owner draft, error and retry after patch failure', async () => {
@@ -1129,6 +1341,321 @@ describe('ProjectNodeTable inline popup positioning', () => {
       expect(collectElements(h.tree()).some((el) => el.props.id === 'npop-p7-n1-role')).toBe(false);
     } finally {
       env.restore();
+    }
+  });
+});
+
+describe('ProjectNodeTable inline date range cancellation', () => {
+  const g = globalThis as unknown as { window?: unknown; document?: unknown };
+
+  function applyRef(el: TestElement | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (typeof ref === 'function') (ref as (next: unknown) => void)(value);
+    else if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+  }
+
+  function setupDom(anchorId: string, inputIds: string[]) {
+    const prev = { window: g.window, document: g.document };
+    const docListeners = new Map<string, Set<(event: unknown) => void>>();
+    const winListeners = new Map<string, Set<(event: unknown) => void>>();
+    const anchor = {
+      getBoundingClientRect: () => ({ left: 100, right: 200, top: 20, bottom: 40, width: 100, height: 20 }),
+      contains: () => false,
+    };
+    const inputs: Record<string, unknown> = {};
+    for (const id of inputIds) inputs[id] = { focus: vi.fn(), contains: () => false };
+    const byId: Record<string, unknown> = { [anchorId]: anchor, ...inputs };
+    g.window = {
+      innerWidth: 1440,
+      innerHeight: 900,
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    g.document = {
+      body: { nodeType: 1 },
+      getElementById: (id: string) => byId[id] ?? null,
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+    return {
+      docListeners: (type: string) => Array.from(docListeners.get(type) ?? []),
+      restore: () => {
+        if (prev.window === undefined) delete g.window;
+        else g.window = prev.window;
+        if (prev.document === undefined) delete g.document;
+        else g.document = prev.document;
+      },
+    };
+  }
+
+  function mountChain(range: TestElement) {
+    const inline = createHookHarness(
+      InlineDateRange,
+      range.props as unknown as Parameters<typeof InlineDateRange>[0],
+    );
+    const rootEl = collectElements(inline.tree()).find(
+      (el) => el.props.className === 'inline-range-pop',
+    );
+    applyRef(rootEl, {
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 420,
+        top: 44,
+        bottom: 120,
+        width: 320,
+        height: 76,
+      }),
+      contains: () => false,
+    });
+    inline.runEffects();
+    const tree = inline.render();
+    const root = collectElements(tree).find(
+      (el) => el.props.className === 'inline-range-pop',
+    )!;
+    const fieldEl = collectElements(tree).find((el) => el.type === DateRangeField)!;
+    const fieldProps = fieldEl.props as unknown as Parameters<typeof DateRangeField>[0];
+    const field = createHookHarness(DateRangeField, fieldProps);
+    return { inline, field, fieldProps, root };
+  }
+
+  function typeInto(
+    field: ReturnType<typeof createHookHarness<Parameters<typeof DateRangeField>[0]>>,
+    fieldProps: Parameters<typeof DateRangeField>[0],
+    id: string,
+    value: string,
+  ) {
+    (byId(field.tree(), id).props.onChange as (event: unknown) => void)({
+      target: { value },
+    });
+    field.render(fieldProps);
+  }
+
+  function blurInput(
+    field: ReturnType<typeof createHookHarness<Parameters<typeof DateRangeField>[0]>>,
+    fieldProps: Parameters<typeof DateRangeField>[0],
+    id: string,
+  ) {
+    (byId(field.tree(), id).props.onBlur as (event: unknown) => void)({
+      relatedTarget: null,
+    });
+    field.render(fieldProps);
+  }
+
+  it('cancels a typed plan start on Esc without patching or clearing the end date', async () => {
+    mockedPatchNode.mockResolvedValue(node({}));
+    const h = tableHarness();
+    const dom = setupDom('nf-p7-n1-planStart', ['ndf-p7-n1-planStart', 'ndf-p7-n1-planEnd']);
+    try {
+      click(byId(h.tree(), 'nf-p7-n1-planStart'));
+      h.render();
+      const { field, fieldProps, root } = mountChain(byId(h.tree(), 'ndfp-p7-n1-plan'));
+      typeInto(field, fieldProps, 'ndf-p7-n1-planStart', '2026-12-05');
+      h.render();
+      const preventDefault = vi.fn();
+      const stopPropagation = vi.fn();
+      (root.props.onKeyDownCapture as (event: unknown) => void)({
+        key: 'Escape',
+        preventDefault,
+        stopPropagation,
+      });
+      expect(preventDefault).toHaveBeenCalled();
+      expect(stopPropagation).toHaveBeenCalled();
+      blurInput(field, fieldProps, 'ndf-p7-n1-planStart');
+      await flush();
+      h.render();
+      expect(mockedPatchNode).not.toHaveBeenCalled();
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan'),
+      ).toBe(false);
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planEnd'))).toContain('2026-12-10');
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('cancels a typed plan start on outside mousedown without patching or clearing the end date', async () => {
+    mockedPatchNode.mockResolvedValue(node({}));
+    const h = tableHarness();
+    const dom = setupDom('nf-p7-n1-planStart', ['ndf-p7-n1-planStart', 'ndf-p7-n1-planEnd']);
+    try {
+      click(byId(h.tree(), 'nf-p7-n1-planStart'));
+      h.render();
+      const { field, fieldProps } = mountChain(byId(h.tree(), 'ndfp-p7-n1-plan'));
+      typeInto(field, fieldProps, 'ndf-p7-n1-planStart', '2026-12-04');
+      h.render();
+      const listeners = dom.docListeners('mousedown');
+      expect(listeners.length).toBeGreaterThan(0);
+      for (const listener of listeners) listener({ target: { closest: () => null } });
+      blurInput(field, fieldProps, 'ndf-p7-n1-planStart');
+      await flush();
+      h.render();
+      expect(mockedPatchNode).not.toHaveBeenCalled();
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan'),
+      ).toBe(false);
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planEnd'))).toContain('2026-12-10');
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('cancels typed actual date boxes on Esc without writing or losing the sibling date', async () => {
+    const cases = [
+      {
+        anchor: 'nf-p7-n1-actualStart',
+        inputId: 'ndf-p7-n1-actualStart',
+        value: '2026-12-03',
+      },
+      {
+        anchor: 'nf-p7-n1-actualEnd',
+        inputId: 'ndf-p7-n1-actualEnd',
+        value: '2026-12-30',
+      },
+    ];
+    for (const item of cases) {
+      mockedPatchNode.mockReset();
+      mockedPatchNode.mockResolvedValue(node({}));
+      const h = tableHarness({
+        groups: makeGroups([node({ actual_start_date: '2026-12-02', actual_date: '2026-12-09' })]),
+      });
+      const dom = setupDom(item.anchor, ['ndf-p7-n1-actualStart', 'ndf-p7-n1-actualEnd']);
+      try {
+        click(byId(h.tree(), item.anchor));
+        h.render();
+        const { field, fieldProps, root } = mountChain(
+          byId(h.tree(), 'ndfp-p7-n1-actual'),
+        );
+        typeInto(field, fieldProps, item.inputId, item.value);
+        h.render();
+        (root.props.onKeyDownCapture as (event: unknown) => void)({
+          key: 'Escape',
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        });
+        blurInput(field, fieldProps, item.inputId);
+        await flush();
+        h.render();
+        expect(mockedPatchNode).not.toHaveBeenCalled();
+        expect(
+          collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-actual'),
+        ).toBe(false);
+        expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-actualStart'))).toContain('2026-12-02');
+        expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-actualEnd'))).toContain('2026-12-09');
+      } finally {
+        dom.restore();
+      }
+    }
+  });
+
+  it('cancels invalid format input on Esc without writing or leaving errors', async () => {
+    mockedPatchNode.mockResolvedValue(node({}));
+    const h = tableHarness();
+    const dom = setupDom('nf-p7-n1-planStart', ['ndf-p7-n1-planStart', 'ndf-p7-n1-planEnd']);
+    try {
+      click(byId(h.tree(), 'nf-p7-n1-planStart'));
+      h.render();
+      const { field, fieldProps, root } = mountChain(byId(h.tree(), 'ndfp-p7-n1-plan'));
+      typeInto(field, fieldProps, 'ndf-p7-n1-planStart', '2026-02-30');
+      h.render();
+      (root.props.onKeyDownCapture as (event: unknown) => void)({
+        key: 'Escape',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+      blurInput(field, fieldProps, 'ndf-p7-n1-planStart');
+      await flush();
+      h.render();
+      expect(mockedPatchNode).not.toHaveBeenCalled();
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan'),
+      ).toBe(false);
+      expect(
+        collectElements(h.tree())
+          .filter((el) => el.props.className === 'fld-err')
+          .map((el) => el.props.children)
+          .filter(Boolean),
+      ).toEqual([]);
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planEnd'))).toContain('2026-12-10');
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('still saves the full pair when a changed box blurs', async () => {
+    mockedPatchNode.mockResolvedValue(
+      node({ plan_start_date: '2026-12-05', plan_date: '2026-12-10' }),
+    );
+    const h = tableHarness();
+    const dom = setupDom('nf-p7-n1-planStart', ['ndf-p7-n1-planStart', 'ndf-p7-n1-planEnd']);
+    try {
+      click(byId(h.tree(), 'nf-p7-n1-planStart'));
+      h.render();
+      const { field, fieldProps } = mountChain(byId(h.tree(), 'ndfp-p7-n1-plan'));
+      typeInto(field, fieldProps, 'ndf-p7-n1-planStart', '2026-12-05');
+      h.render();
+      blurInput(field, fieldProps, 'ndf-p7-n1-planStart');
+      await flush();
+      h.render();
+      expect(mockedPatchNode).toHaveBeenCalledTimes(1);
+      expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+        plan_start_date: '2026-12-05',
+        plan_date: '2026-12-10',
+      });
+      expect(
+        collectElements(h.tree()).some((el) => el.props.id === 'ndfp-p7-n1-plan'),
+      ).toBe(false);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('cancels before switching to another node date pair without writing a half pair', async () => {
+    mockedPatchNode.mockResolvedValue(node({}));
+    const h = tableHarness({
+      groups: makeGroups([
+        node(),
+        node({ node_no: 2, plan_start_date: '2026-12-05', plan_date: '2026-12-15' }),
+      ]),
+    });
+    const dom = setupDom('nf-p7-n1-planStart', ['ndf-p7-n1-planStart', 'ndf-p7-n1-planEnd']);
+    try {
+      click(byId(h.tree(), 'nf-p7-n1-planStart'));
+      h.render();
+      const { field, fieldProps } = mountChain(byId(h.tree(), 'ndfp-p7-n1-plan'));
+      typeInto(field, fieldProps, 'ndf-p7-n1-planStart', '2026-12-04');
+      h.render();
+      const listeners = dom.docListeners('mousedown');
+      for (const listener of listeners) listener({ target: { closest: () => null } });
+      blurInput(field, fieldProps, 'ndf-p7-n1-planStart');
+      await flush();
+      h.render();
+      expect(mockedPatchNode).not.toHaveBeenCalled();
+
+      click(byId(h.tree(), 'nf-p7-n2-planStart'));
+      h.render();
+      const range2 = byId(h.tree(), 'ndfp-p7-n2-plan');
+      expect(range2.props.start).toBe('2026-12-05');
+      expect(range2.props.end).toBe('2026-12-15');
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planStart'))).toContain('2026-12-01');
+      expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-planEnd'))).toContain('2026-12-10');
+    } finally {
+      dom.restore();
     }
   });
 });

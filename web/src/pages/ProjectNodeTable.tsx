@@ -19,7 +19,8 @@ import type {
   StaffOption,
 } from '../api/types';
 import Collapse from '../components/Collapse';
-import DateBox from '../components/DateBox';
+import { parseDateText } from '../components/DateField';
+import InlineDateRange from '../components/InlineDateRange';
 import OwnerCombo from '../components/OwnerCombo';
 import { placePop, portalToBody } from '../components/popPosition';
 import {
@@ -35,12 +36,14 @@ import {
   NODE_DATE_API,
   NODE_DATE_FIELDS,
   nodeDatePairError,
+  nodeDatePairErrorFor,
   nodeOwnerClearFields,
   nodeOwnerPickFields,
   nodeProgressCheck,
   nodeSaveErrorMessage,
   nodeStatusPatch,
   type NodeDateField,
+  type NodeDates,
 } from '../components/nodeValidation';
 export { nodeDatePairError, nodeProgressCheck };
 
@@ -67,6 +70,21 @@ const NODE_FIELD_LABELS = {
 
 type NodeField = keyof typeof NODE_FIELD_LABELS;
 type CellField = 'owner' | 'status' | 'progress' | NodeDateField | 'reviewer' | 'material_url';
+
+type DatePair = 'plan' | 'actual';
+const NODE_DATE_PAIR: Record<NodeDateField, DatePair> = {
+  planStart: 'plan',
+  planEnd: 'plan',
+  actualStart: 'actual',
+  actualEnd: 'actual',
+};
+const NODE_DATE_PAIR_FIELDS: Record<DatePair, [NodeDateField, NodeDateField]> = {
+  plan: ['planStart', 'planEnd'],
+  actual: ['actualStart', 'actualEnd'],
+};
+function datePairOf(field: NodeField): DatePair | null {
+  return field in NODE_DATE_PAIR ? NODE_DATE_PAIR[field as NodeDateField] : null;
+}
 
 export const NODE_INLINE_FIELD_LABELS = NODE_FIELD_LABELS;
 
@@ -195,6 +213,9 @@ export default function ProjectNodeTable({
   const attachConfirmRef = useRef<HTMLButtonElement | null>(null);
   const attachBusyRef = useRef(false);
   const [inline, setInline] = useState<InlineState | null>(null);
+  const inlineRef = useRef<InlineState | null>(null);
+  inlineRef.current = inline;
+  const [dateDraft, setDateDraft] = useState<{ start: string; end: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [progressText, setProgressText] = useState('');
   const [materialText, setMaterialText] = useState('');
@@ -211,6 +232,7 @@ export default function ProjectNodeTable({
   const materialInputRef = useRef<HTMLInputElement>(null);
   const progressDoneRef = useRef(false);
   const materialDoneRef = useRef(false);
+  const dateDraftRef = useRef({ start: '', end: '' });
   const pendingRef = useRef<Set<string>>(new Set());
 
   const allNodes = groups.flatMap((group) => group.nodes);
@@ -414,16 +436,53 @@ export default function ProjectNodeTable({
   function closeInline(cancel: boolean) {
     const cur = inline;
     if (!cur) return;
-    clearNodeErr(cur.nodeId, cellFieldFor(cur.field));
+    const pair = datePairOf(cur.field);
+    if (pair) {
+      for (const f of NODE_DATE_PAIR_FIELDS[pair]) clearNodeErr(cur.nodeId, f);
+      setDateDraftValues({ start: '', end: '' });
+    } else {
+      clearNodeErr(cur.nodeId, cellFieldFor(cur.field));
+    }
     setInline(null);
     if (cancel) focusTrigger(cur.nodeId, cur.field);
   }
 
   function closeInlineAfterSave(nodeId: string, field: NodeField) {
-    clearNodeErr(nodeId, cellFieldFor(field));
-    setInline((prev) =>
-      prev && prev.nodeId === nodeId && prev.field === field ? null : prev,
-    );
+    const cur = inlineRef.current;
+    const pair = datePairOf(field);
+    if (
+      !cur ||
+      cur.nodeId !== nodeId ||
+      (pair ? datePairOf(cur.field) !== pair : cur.field !== field)
+    ) {
+      return;
+    }
+    if (pair) {
+      for (const f of NODE_DATE_PAIR_FIELDS[pair]) clearNodeErr(nodeId, f);
+      setDateDraftValues({ start: '', end: '' });
+    } else {
+      clearNodeErr(nodeId, cellFieldFor(field));
+    }
+    setInline((prev) => {
+      if (!prev || prev.nodeId !== nodeId) return prev;
+      const match = pair ? datePairOf(prev.field) === pair : prev.field === field;
+      return match ? null : prev;
+    });
+  }
+
+  function setDateDraftValues(next: { start: string; end: string }) {
+    dateDraftRef.current = next;
+    setDateDraft(next);
+  }
+
+  function updateDateDraft(
+    which: 'start' | 'end',
+    value: string,
+    nodeId: string,
+    cellField: NodeDateField,
+  ) {
+    setDateDraftValues({ ...dateDraftRef.current, [which]: value });
+    clearNodeErr(nodeId, cellField);
   }
 
   async function saveNodePatch(
@@ -467,7 +526,17 @@ export default function ProjectNodeTable({
       return;
     }
     if (inline) closeInline(false);
-    clearNodeErr(nodeId, cellFieldFor(field));
+    const pair = datePairOf(field);
+    if (pair) {
+      const [startField, endField] = NODE_DATE_PAIR_FIELDS[pair];
+      for (const f of NODE_DATE_PAIR_FIELDS[pair]) clearNodeErr(nodeId, f);
+      setDateDraftValues({
+        start: current[NODE_DATE_API[startField]] ?? '',
+        end: current[NODE_DATE_API[endField]] ?? '',
+      });
+    } else {
+      clearNodeErr(nodeId, cellFieldFor(field));
+    }
     if (field === 'progress') {
       progressDoneRef.current = false;
       setProgressText(nodeProgressInput(current));
@@ -712,33 +781,55 @@ export default function ProjectNodeTable({
     })();
   }
 
-  function handleNodeDateCommit(node: ProjectNode, field: NodeDateField, value: string): string | null {
+  function commitNodeDatePair(
+    node: ProjectNode,
+    clickedField: NodeDateField,
+    startValue: string,
+    endValue: string,
+  ) {
     const current = currentOf(node.node_no, node);
     const nodeId = nodeDomId(pid, current.node_no);
-    const pairError = nodeDatePairError(current, field, value);
-    if (pairError) {
-      setNodeErr(nodeId, field, pairError);
-      return pairError;
+    const pair = NODE_DATE_PAIR[clickedField];
+    const [startField, endField] = NODE_DATE_PAIR_FIELDS[pair];
+    const startParsed = parseDateText(startValue, false);
+    const endParsed = parseDateText(endValue, false);
+    if (!startParsed.ok || !endParsed.ok) {
+      setNodeErr(nodeId, startField, startParsed.ok ? '' : startParsed.error);
+      setNodeErr(nodeId, endField, endParsed.ok ? '' : endParsed.error);
+      return;
     }
-    clearNodeErr(nodeId, field);
-    const apiField = NODE_DATE_API[field];
-    const oldValue = current[apiField] ?? '';
-    if (value === oldValue) {
-      closeInline(false);
-      return null;
+    startValue = startParsed.value;
+    endValue = endParsed.value;
+    const dates: NodeDates = {
+      planStart: current.plan_start_date,
+      planEnd: current.plan_date,
+      actualStart: current.actual_start_date,
+      actualEnd: current.actual_date,
+      [startField]: startValue,
+      [endField]: endValue,
+    };
+    const startErr = nodeDatePairErrorFor(startField, startValue, dates);
+    const endErr = nodeDatePairErrorFor(endField, endValue, dates);
+    setNodeErr(nodeId, startField, startErr);
+    setNodeErr(nodeId, endField, endErr);
+    if (startErr || endErr) return;
+    const startApi = NODE_DATE_API[startField];
+    const endApi = NODE_DATE_API[endField];
+    if (startValue === (current[startApi] ?? '') && endValue === (current[endApi] ?? '')) {
+      closeInlineAfterSave(nodeId, clickedField);
+      return;
     }
     void (async () => {
       const ok = await saveNodePatch(
         current,
-        field,
-        { [apiField]: value || null } as NodePatch,
+        startField,
+        { [startApi]: startValue || null, [endApi]: endValue || null } as NodePatch,
         '已保存',
-        value || '空',
-        field,
+        `${startValue || '空'} ~ ${endValue || '空'}`,
+        clickedField,
       );
-      if (ok) closeInlineAfterSave(nodeId, field);
+      if (ok) closeInlineAfterSave(nodeId, clickedField);
     })();
-    return null;
   }
 
   function handleListKeyDown(
@@ -914,7 +1005,11 @@ export default function ProjectNodeTable({
         </span>
       );
     }
-    const editing = inline !== null && inline.nodeId === nodeId && inline.field === field;
+    const fieldPair = datePairOf(field);
+    const editing =
+      inline !== null &&
+      inline.nodeId === nodeId &&
+      (fieldPair ? datePairOf(inline.field) === fieldPair : inline.field === field);
     const isList = field === 'role' || field === 'status';
     const activeId =
       editing && isList ? `npop-${nodeId}-${field}-o${inline ? inline.active : 0}` : undefined;
@@ -1414,7 +1509,9 @@ export default function ProjectNodeTable({
             ) : (
               <span className="empty-v">—</span>
             );
-            const panelId = `ndfp-${nodeId}-${field}`;
+            const pair = NODE_DATE_PAIR[field];
+            const [startField, endField] = NODE_DATE_PAIR_FIELDS[pair];
+            const panelId = `ndfp-${nodeId}-${pair}`;
             return (
               <div
                 className="ncell n-date"
@@ -1429,23 +1526,37 @@ export default function ProjectNodeTable({
                   haspopup: 'dialog',
                   controls: panelId,
                 })}
-                {editingField === field && (
-                  <div className="inline-ctl">
-                    <DateBox
-                      key={`${nodeId}:${field}`}
-                      id={`ndf-${nodeId}-${field}`}
-                      panelId={panelId}
-                      ariaLabel={NODE_FIELD_LABELS[field]}
-                      value={dateValue}
-                      inline
-                      inputClass="df-input inline-input"
-                      error={errors[`${nodeId}:${field}`] ?? ''}
-                      errorClass="none"
-                      onErrorChange={(message) => setNodeErr(nodeId, field, message)}
-                      onCommit={(value) => handleNodeDateCommit(node, field, value)}
-                      onCancel={() => closeInline(true)}
-                    />
-                  </div>
+                {editingField === field && dateDraft && (
+                  <InlineDateRange
+                    key={`${nodeId}:${pair}`}
+                    id={panelId}
+                    anchorId={`nf-${nodeId}-${field}`}
+                    startLabel={NODE_FIELD_LABELS[startField]}
+                    endLabel={NODE_FIELD_LABELS[endField]}
+                    startId={`ndf-${nodeId}-${startField}`}
+                    endId={`ndf-${nodeId}-${endField}`}
+                    start={dateDraft.start}
+                    end={dateDraft.end}
+                    initialFocus={field === startField ? 'start' : 'end'}
+                    onChangeStart={(value) =>
+                      updateDateDraft('start', value, nodeId, startField)
+                    }
+                    onChangeEnd={(value) =>
+                      updateDateDraft('end', value, nodeId, endField)
+                    }
+                    onRangeCommit={(startValue, endValue) =>
+                      commitNodeDatePair(node, field, startValue, endValue)
+                    }
+                    onFieldCommit={(which, value) => {
+                      const next =
+                        which === 'start'
+                          ? { start: value, end: dateDraftRef.current.end }
+                          : { start: dateDraftRef.current.start, end: value };
+                      setDateDraftValues(next);
+                      commitNodeDatePair(node, field, next.start, next.end);
+                    }}
+                    onClose={() => closeInline(true)}
+                  />
                 )}
                 {renderCellError(nodeId, field)}
               </div>

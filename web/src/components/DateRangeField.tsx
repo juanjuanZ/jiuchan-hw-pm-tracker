@@ -40,6 +40,13 @@ import {
 } from './dateRangeLogic';
 import './DateRangeField.css';
 
+export type CalendarAnchorRect = {
+  left: number;
+  right: number;
+  top?: number;
+  bottom: number;
+};
+
 export type DateRangeFieldProps = {
   start: string;
   end: string;
@@ -63,6 +70,11 @@ export type DateRangeFieldProps = {
   errorStart?: string;
   errorEnd?: string;
   onOpenChange?: (open: boolean) => void;
+  onRangeCommit?: (start: string, end: string) => void;
+  onFieldCommit?: (which: 'start' | 'end', value: string) => void;
+  calendarAnchor?: () => CalendarAnchorRect | null;
+  calendarAnchorKey?: string | number;
+  cancelRef?: { current: (() => void) | null };
 };
 
 type Side = 'start' | 'end';
@@ -283,6 +295,11 @@ export default function DateRangeField({
   errorStart: externalErrorStart,
   errorEnd: externalErrorEnd,
   onOpenChange,
+  onRangeCommit,
+  onFieldCommit,
+  calendarAnchor,
+  calendarAnchorKey,
+  cancelRef,
 }: DateRangeFieldProps) {
   const [open, setOpen] = useState(false);
   const [startDraft, setStartDraftState] = useState(start);
@@ -303,6 +320,7 @@ export default function DateRangeField({
 
   const openRef = useRef(false);
   const skipOpenRef = useRef(false);
+  const cancelingRef = useRef(false);
   const startFocusedRef = useRef(false);
   const endFocusedRef = useRef(false);
   const activeFieldRef = useRef<Side>('start');
@@ -313,6 +331,8 @@ export default function DateRangeField({
   const lastEndRef = useRef(end);
   const savedStartRef = useRef(isValidIsoDate(start) ? start : '');
   const savedEndRef = useRef(isValidIsoDate(end) ? end : '');
+  const committedStartRef = useRef(isValidIsoDate(start) ? start : '');
+  const committedEndRef = useRef(isValidIsoDate(end) ? end : '');
   const startDraftRef = useRef(start);
   const endDraftRef = useRef(end);
   const clickStateRef = useRef<RangeSelectionState>(EMPTY_RANGE_SELECTION);
@@ -401,13 +421,14 @@ export default function DateRangeField({
 
   function openPanel(which: Side, focusPanel = false) {
     if (disabled || openRef.current || skipOpenRef.current) return;
+    cancelingRef.current = false;
     const today = todayShanghai();
     const base = which === 'start' ? startDraftRef.current : endDraftRef.current;
     setView(viewOf(isValidIsoDate(base) ? base : '', today));
     pendingFocusRef.current = '';
     setFocusDay(focusPanel);
     const input = which === 'start' ? startRef.current : endRef.current;
-    const rect = input?.getBoundingClientRect();
+    const rect = calendarAnchor?.() ?? input?.getBoundingClientRect();
     if (rect) setPos(calendarPosition(rect, window.innerWidth));
     openFieldRef.current = which;
     setOpenAndNotify(true);
@@ -447,12 +468,22 @@ export default function DateRangeField({
   }
 
   function cancelEdit() {
+    cancelingRef.current = true;
     const which = activeFieldRef.current || openFieldRef.current;
     restoreInput('start');
     restoreInput('end');
     closePanel();
     focusInputWithoutReopen(which);
   }
+
+  if (cancelRef) cancelRef.current = cancelEdit;
+
+  useEffect(() => {
+    return () => {
+      cancelingRef.current = false;
+      if (cancelRef) cancelRef.current = null;
+    };
+  }, [cancelRef]);
 
   function commitField(which: Side, callBlur: boolean): boolean {
     if (which === 'start') {
@@ -463,6 +494,10 @@ export default function DateRangeField({
         setStartError('');
         savedStartRef.current = parsed.value;
         emitStart(parsed.value);
+        if (!callBlur || parsed.value !== committedStartRef.current) {
+          committedStartRef.current = parsed.value;
+          onFieldCommit?.('start', parsed.value);
+        }
       } else {
         const text = raw.trim();
         setStartDraft(text);
@@ -481,6 +516,10 @@ export default function DateRangeField({
       setEndError('');
       savedEndRef.current = parsed.value;
       emitEnd(parsed.value);
+      if (!callBlur || parsed.value !== committedEndRef.current) {
+        committedEndRef.current = parsed.value;
+        onFieldCommit?.('end', parsed.value);
+      }
     } else {
       const text = raw.trim();
       setEndDraft(text);
@@ -496,6 +535,8 @@ export default function DateRangeField({
   function commitRange(startValue: string, endValue: string) {
     savedStartRef.current = startValue;
     savedEndRef.current = endValue;
+    committedStartRef.current = startValue;
+    committedEndRef.current = endValue;
     setStartDraft(startValue);
     setEndDraft(endValue);
     setStartError('');
@@ -508,6 +549,7 @@ export default function DateRangeField({
     const which = activeFieldRef.current || openFieldRef.current;
     closePanel();
     focusInputWithoutReopen(which);
+    onRangeCommit?.(startValue, endValue);
   }
 
   function handleDayPick(iso: string) {
@@ -529,6 +571,7 @@ export default function DateRangeField({
   }
 
   function handleInputChange(which: Side, event: ReactChangeEvent<HTMLInputElement>) {
+    cancelingRef.current = false;
     const raw = event.target.value;
     const required = which === 'start' ? requiredStart : requiredEnd;
     if (which === 'start') {
@@ -573,6 +616,7 @@ export default function DateRangeField({
   function handleInputBlur(which: Side, event: ReactFocusEvent<HTMLInputElement>) {
     if (which === 'start') startFocusedRef.current = false;
     else endFocusedRef.current = false;
+    if (cancelingRef.current) return;
     const next = event.relatedTarget as Node | null;
     if (next && panelRef.current?.contains(next)) {
       pendingFieldRef.current = which;
@@ -586,6 +630,7 @@ export default function DateRangeField({
     if (!openRef.current) return;
     const which = pendingFieldRef.current || activeFieldRef.current;
     pendingFieldRef.current = null;
+    if (cancelingRef.current) return;
     commitField(which, true);
     closePanel();
   }
@@ -795,8 +840,10 @@ export default function DateRangeField({
     );
   }, [startDraft, endDraft, open]);
 
+  const anchored = typeof calendarAnchor === 'function';
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || anchored) return;
     const closeOnViewport = () => {
       closePanel();
     };
@@ -806,25 +853,23 @@ export default function DateRangeField({
       window.removeEventListener('resize', closeOnViewport);
       window.removeEventListener('scroll', closeOnViewport, true);
     };
-  }, [open]);
+  }, [open, anchored]);
 
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     const input = (openFieldRef.current === 'start' ? startRef : endRef).current;
-    if (
-      !panel ||
-      typeof panel.getBoundingClientRect !== 'function' ||
-      !input ||
-      typeof input.getBoundingClientRect !== 'function'
-    ) {
-      return;
-    }
-    const rect = input.getBoundingClientRect();
+    if (!panel || typeof panel.getBoundingClientRect !== 'function') return;
+    const rect =
+      calendarAnchor?.() ??
+      (input && typeof input.getBoundingClientRect === 'function'
+        ? input.getBoundingClientRect()
+        : null);
+    if (!rect) return;
     const { height } = panel.getBoundingClientRect();
     if (!height) return;
     setPos(rangePanelPosition(rect, window.innerWidth, window.innerHeight, height));
-  }, [open, view]);
+  }, [open, view, calendarAnchorKey]);
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;

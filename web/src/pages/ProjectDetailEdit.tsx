@@ -14,6 +14,7 @@ import { OWNER_ROLES, stageLabel, statusLabel } from '../api/types';
 import DateBox, { parseLoose } from '../components/DateBox';
 import DateRangeField from '../components/DateRangeField';
 import { parseDateText } from '../components/DateField';
+import InlineDateRange from '../components/InlineDateRange';
 import OwnerCombo, { ownerPickRole } from '../components/OwnerCombo';
 import Select from '../components/Select';
 import { dateFormatError, readableValidationMessages } from '../components/formValidation';
@@ -249,13 +250,6 @@ function projectDateValue(project: ProjectRow, field: ProjectEditFieldKey): stri
   return '';
 }
 
-function projectDatePairDates(project: ProjectRow) {
-  return {
-    planStart: project.plan_start_date ?? '',
-    planEnd: project.plan_finish_date ?? '',
-  };
-}
-
 function accountIdFor(
   accounts: Account[],
   name: string,
@@ -303,7 +297,11 @@ export default function ProjectDetailHeader({
   const [localDetail, setLocalDetail] = useState<ProjectDetail | null>(null);
   const current = localDetail?.project ?? project;
   const [inline, setInline] = useState<ProjectEditFieldKey | null>(null);
+  const inlineRef = useRef<ProjectEditFieldKey | null>(null);
+  inlineRef.current = inline;
   const [inlineText, setInlineText] = useState('');
+  const [rangeDraft, setRangeDraft] = useState<{ start: string; end: string } | null>(null);
+  const rangeDraftRef = useRef({ start: '', end: '' });
   const [activeIdx, setActiveIdx] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectEditFieldKey, string>>>({});
   const [saving, setSaving] = useState(false);
@@ -338,11 +336,22 @@ export default function ProjectDetailHeader({
   }, [inline]);
 
   useEffect(() => {
-    if (!inline || inline === 'owner' || inline === 'name' || inline === 'risk') return;
+    if (
+      !inline ||
+      inline === 'owner' ||
+      inline === 'name' ||
+      inline === 'risk' ||
+      inline === 'planStart' ||
+      inline === 'planEnd'
+    ) {
+      return;
+    }
     if (typeof document === 'undefined') return;
     const onDoc = (event: MouseEvent) => {
       const fld = document.querySelector(`.fld[data-field="${inline}"]`);
-      const inPanel = (event.target as Element | null)?.closest?.('.df-panel');
+      const inPanel = (event.target as Element | null)?.closest?.(
+        '.df-panel, .date-range-cal, .inline-range-pop',
+      );
       if (fld && !fld.contains(event.target as Node) && !inPanel) closeInline(true);
     };
     document.addEventListener('mousedown', onDoc, true);
@@ -360,17 +369,50 @@ export default function ProjectDetailHeader({
     if (el && typeof (el as HTMLElement).focus === 'function') (el as HTMLElement).focus();
   }
 
+  function setRangeDraftValues(next: { start: string; end: string }) {
+    rangeDraftRef.current = next;
+    setRangeDraft(next);
+  }
+
+  function updateRangeDraft(which: 'start' | 'end', value: string) {
+    setRangeDraftValues({ ...rangeDraftRef.current, [which]: value });
+    setFieldErr(which === 'start' ? 'planStart' : 'planEnd', '');
+  }
+
   function closeInline(cancel: boolean) {
     const cur = inline;
     if (!cur) return;
     setInline(null);
-    setFieldErr(cur, '');
+    if (cur === 'planStart' || cur === 'planEnd') {
+      setFieldErr('planStart', '');
+      setFieldErr('planEnd', '');
+      setRangeDraftValues({ start: '', end: '' });
+    } else {
+      setFieldErr(cur, '');
+    }
     if (cancel) focusField(cur);
   }
 
   function closeInlineAfterSave(field: ProjectEditFieldKey) {
-    setInline((prev) => (prev === field ? null : prev));
-    setFieldErr(field, '');
+    const cur = inlineRef.current;
+    const pair = field === 'planStart' || field === 'planEnd';
+    if (!cur || (pair ? cur !== 'planStart' && cur !== 'planEnd' : cur !== field)) {
+      return;
+    }
+    if (pair) {
+      setFieldErr('planStart', '');
+      setFieldErr('planEnd', '');
+      setRangeDraftValues({ start: '', end: '' });
+    } else {
+      setFieldErr(field, '');
+    }
+    setInline((prev) => {
+      if (!prev) return prev;
+      const match = pair
+        ? prev === 'planStart' || prev === 'planEnd'
+        : prev === field;
+      return match ? null : prev;
+    });
   }
 
   function toggleInline(field: ProjectEditFieldKey) {
@@ -390,6 +432,12 @@ export default function ProjectDetailHeader({
     } else if (field === 'owner') {
       setOwnerDraft(null);
       setOwnerNonce((n) => n + 1);
+    } else if (field === 'planStart' || field === 'planEnd') {
+      setFieldErrors((prev) => ({ ...prev, planStart: '', planEnd: '' }));
+      setRangeDraftValues({
+        start: current.plan_start_date ?? '',
+        end: current.plan_finish_date ?? '',
+      });
     }
     setInline(field);
   }
@@ -574,37 +622,74 @@ export default function ProjectDetailHeader({
     }
   }
 
-  function handleInlineDateCommit(
-    field: 'planStart' | 'planEnd' | 'follow',
-    value: string,
-  ): string | null {
-    if (savingRef.current) return null;
-    const currentRaw = projectDateValue(current, field);
-    if (field === 'planStart' || field === 'planEnd') {
-      if (!value) {
-        const msg = field === 'planStart' ? '计划开始日不能为空' : '计划完成日不能为空';
-        setFieldErr(field, msg);
-        return msg;
-      }
-      const pairErr = projectDatePairError(field, value, projectDatePairDates(current));
-      if (pairErr) {
-        setFieldErr(field, pairErr);
-        return pairErr;
-      }
+  function commitInlineDatePair(clickedField: DateKey, startValue: string, endValue: string) {
+    if (savingRef.current) return;
+    const startText = startValue.trim();
+    const endText = endValue.trim();
+    const startParsed = parseDateText(startText, false);
+    const endParsed = parseDateText(endText, false);
+    const startErr = !startText
+      ? '计划开始日不能为空'
+      : startParsed.ok
+        ? ''
+        : startParsed.error;
+    const endErr = !endText
+      ? '计划完成日不能为空'
+      : endParsed.ok
+        ? ''
+        : endParsed.error;
+    setFieldErr('planStart', startErr);
+    setFieldErr('planEnd', endErr);
+    if (startErr || endErr) return;
+    const start = startParsed.ok ? startParsed.value : startText;
+    const end = endParsed.ok ? endParsed.value : endText;
+    const pairStartErr = projectDatePairError('planStart', start, {
+      planStart: start,
+      planEnd: end,
+    });
+    const pairEndErr = projectDatePairError('planEnd', end, {
+      planStart: start,
+      planEnd: end,
+    });
+    setFieldErr('planStart', pairStartErr);
+    setFieldErr('planEnd', pairEndErr);
+    if (pairStartErr || pairEndErr) return;
+    if (
+      start === (current.plan_start_date ?? '') &&
+      end === (current.plan_finish_date ?? '')
+    ) {
+      closeInlineAfterSave(clickedField);
+      return;
     }
+    void (async () => {
+      const result = await patchAndApply(
+        { plan_start_date: start, plan_finish_date: end },
+        undefined,
+        clickedField,
+        '已保存',
+        `${start} ~ ${end}`,
+      );
+      if (result.ok) closeInlineAfterSave(clickedField);
+    })();
+  }
+
+  function handleInlineDateCommit(value: string): string | null {
+    if (savingRef.current) return null;
+    const field = 'follow';
+    const currentRaw = projectDateValue(current, field);
     setFieldErr(field, '');
     if (value === currentRaw) {
       closeInlineAfterSave(field);
       return null;
     }
-    const patch: ProjectPatch =
-      field === 'planStart'
-        ? { plan_start_date: value }
-        : field === 'planEnd'
-          ? { plan_finish_date: value }
-          : { next_follow_up: value || null };
     void (async () => {
-      const result = await patchAndApply(patch, undefined, field, '已保存', value || '空');
+      const result = await patchAndApply(
+        { next_follow_up: value || null },
+        undefined,
+        field,
+        '已保存',
+        value || '空',
+      );
       if (result.ok) closeInlineAfterSave(field);
     })();
     return null;
@@ -758,7 +843,40 @@ export default function ProjectDetailHeader({
             ))}
           </div>
         );
-      } else if (DATE_KEYS.includes(field as DateKey) || field === 'follow') {
+      } else if (field === 'planStart' || field === 'planEnd') {
+        inlineNode = rangeDraft ? (
+          <InlineDateRange
+            id={`df-inline-${field}`}
+            anchorId={`f-${field}`}
+            startLabel={EDIT_FIELD_LABELS.planStart}
+            endLabel={EDIT_FIELD_LABELS.planEnd}
+            startId="inline-range-planStart"
+            endId="inline-range-planEnd"
+            start={rangeDraft.start}
+            end={rangeDraft.end}
+            requiredStart
+            requiredEnd
+            errorStart={fieldErrors.planStart}
+            errorEnd={fieldErrors.planEnd}
+            initialFocus={field === 'planStart' ? 'start' : 'end'}
+            onChangeStart={(value) => updateRangeDraft('start', value)}
+            onChangeEnd={(value) => updateRangeDraft('end', value)}
+            onRangeCommit={(startValue, endValue) => {
+              setRangeDraftValues({ start: startValue, end: endValue });
+              commitInlineDatePair(field, startValue, endValue);
+            }}
+            onFieldCommit={(which, value) => {
+              const next =
+                which === 'start'
+                  ? { start: value, end: rangeDraftRef.current.end }
+                  : { start: rangeDraftRef.current.start, end: value };
+              setRangeDraftValues(next);
+              commitInlineDatePair(field, next.start, next.end);
+            }}
+            onClose={() => closeInline(true)}
+          />
+        ) : null;
+      } else if (field === 'follow') {
         inlineNode = (
           <div className="inline-ctl">
             <DateBox
@@ -770,9 +888,7 @@ export default function ProjectDetailHeader({
               error={fieldErrors[field]}
               errorClass="none"
               onErrorChange={(msg) => setFieldErr(field, msg)}
-              onCommit={(value) =>
-                handleInlineDateCommit(field as 'planStart' | 'planEnd' | 'follow', value)
-              }
+              onCommit={(value) => handleInlineDateCommit(value)}
               onCancel={() => closeInline(true)}
             />
           </div>
@@ -823,7 +939,7 @@ export default function ProjectDetailHeader({
           )}
           {inlineNode}
         </div>
-        {field !== 'name' && (
+        {field !== 'name' && field !== 'planStart' && field !== 'planEnd' && (
           <div className="fld-err" role="alert" hidden={!fieldErrors[field]}>
             {fieldErrors[field] ?? ''}
           </div>
