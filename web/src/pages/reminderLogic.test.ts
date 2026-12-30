@@ -94,3 +94,16 @@ describe('ding 提醒展示', () => {
     expect(reminderStageText({ type: 'ding', phase: '', owner_role: '' })).toBe('叮一下');
   });
 });
+
+describe('fill_actual 提醒展示', () => {
+  it('补录实际完成日标签与阶段文案', () => {
+    expect(reminderTagText({ type: 'fill_actual', days: 3 })).toBe('补录实际完成日');
+    expect(reminderTagClass({ type: 'fill_actual' })).toBe('tag-fill');
+    expect(
+      reminderStageText({ type: 'fill_actual', days: 3, phase: '', owner_role: '' }),
+    ).toBe('已完成缺实际完成日 3 个');
+    expect(
+      reminderStageText({ type: 'fill_actual', days: 12, phase: 'EVT', owner_role: '产品经理' }),
+    ).toBe('已完成缺实际完成日 12 个');
+  });
+});

@@ -944,6 +944,88 @@ describe('ProjectNodeTable inline editing', () => {
     );
   });
 
+  it('clearing completed node actual dates shows server auto-filled actual_date and reports it to onSaved', async () => {
+    const completed = node({
+      status: '已完成',
+      node_progress: 100,
+      actual_start_date: '2026-12-02',
+      actual_date: '2026-12-09',
+    });
+    mockedPatchNode.mockResolvedValue({
+      ...completed,
+      actual_start_date: null,
+      actual_date: '2026-12-22',
+    });
+    const h = tableHarness({ groups: makeGroups([completed]) });
+    click(byId(h.tree(), 'nf-p7-n1-actualStart'));
+    h.render();
+    const range = byId(h.tree(), 'ndfp-p7-n1-actual');
+    (range.props.onRangeCommit as (s: string, e: string) => void)('', '');
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      actual_start_date: null,
+      actual_date: null,
+    });
+    expect(h.onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ actual_start_date: null, actual_date: '2026-12-22' }),
+    );
+    const endHtml = renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-actualEnd'));
+    expect(endHtml).toContain('2026-12-22');
+    expect(endHtml).not.toContain('empty-v');
+  });
+
+  it('clearing incomplete node actual dates shows empty when server returns null', async () => {
+    const active = node({
+      status: '进行中',
+      actual_start_date: '2026-12-02',
+      actual_date: '2026-12-09',
+    });
+    mockedPatchNode.mockResolvedValue({
+      ...active,
+      actual_start_date: null,
+      actual_date: null,
+    });
+    const h = tableHarness({ groups: makeGroups([active]) });
+    click(byId(h.tree(), 'nf-p7-n1-actualStart'));
+    h.render();
+    const range = byId(h.tree(), 'ndfp-p7-n1-actual');
+    (range.props.onRangeCommit as (s: string, e: string) => void)('', '');
+    await flush();
+    h.render();
+    expect(h.onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ actual_start_date: null, actual_date: null }),
+    );
+    const endHtml = renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-actualEnd'));
+    expect(endHtml).toContain('empty-v');
+    expect(endHtml).not.toContain('2026-12-09');
+  });
+
+  it('status inline to 已完成 displays server auto-filled actual_date', async () => {
+    mockedPatchNode.mockResolvedValue(
+      node({ status: '已完成', node_progress: 100, actual_date: '2026-12-22' }),
+    );
+    const h = tableHarness();
+    click(byId(h.tree(), 'nf-p7-n1-status'));
+    h.render();
+    const opts = collectElements(byId(h.tree(), 'npop-p7-n1-status')).filter(
+      (el) => el.props.role === 'option',
+    );
+    click(opts[2]);
+    await flush();
+    h.render();
+    expect(mockedPatchNode).toHaveBeenCalledWith(7, 1, {
+      status: '已完成',
+      node_progress: 100,
+    });
+    expect(h.onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ status: '已完成', actual_date: '2026-12-22' }),
+    );
+    expect(renderToStaticMarkup(byId(h.tree(), 'nf-p7-n1-actualEnd'))).toContain(
+      '2026-12-22',
+    );
+  });
+
   it('keeps status input, error and retry after patch failure', async () => {
     mockedPatchNode.mockRejectedValue(new ApiError(409, { detail: 'project_stopped' }));
     const h = tableHarness();

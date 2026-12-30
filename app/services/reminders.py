@@ -7,6 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import ADMIN_USERNAME
+from app.config import DEFAULT_TRACKER_PUBLIC_URL, Settings
 from app.db import utcnow
 from app.models import Admin, Project, ProjectNode, Reminder, ReminderSetting
 from app.nodes import NODE_TEMPLATE
@@ -17,6 +18,9 @@ ADVANCE_DAYS = (1, 3, 7)
 DEFAULT_ADVANCE_DAYS = 3
 PENDING_NODE_STATUSES = ("未开始", "进行中")
 PHASE_BY_NODE_NO = {template.node_no: template.phase for template in NODE_TEMPLATE}
+FILL_ACTUAL_TYPE = "fill_actual"
+ALWAYS_VALID_TYPES = ("node_done", "ding", FILL_ACTUAL_TYPE)
+FILL_ACTUAL_LIST_LIMIT = 10
 
 
 def get_account_settings(db: Session, account_id: int) -> tuple[int, bool]:
@@ -88,7 +92,7 @@ def _node_done_unread_condition():
     return and_(
         Reminder.read_at.is_(None),
         Reminder.invalidated_at.is_(None),
-        Reminder.reminder_type.in_(("node_done", "ding")),
+        Reminder.reminder_type.in_(ALWAYS_VALID_TYPES),
     )
 
 
@@ -97,7 +101,7 @@ def _valid_unread_condition(today: date):
         Reminder.read_at.is_(None),
         Reminder.invalidated_at.is_(None),
         or_(
-            Reminder.reminder_type.in_(("node_done", "ding")),
+            Reminder.reminder_type.in_(ALWAYS_VALID_TYPES),
             and_(
                 Project.status == "进行中",
                 ProjectNode.status.in_(PENDING_NODE_STATUSES),
@@ -281,7 +285,34 @@ def _trigger(
     return None
 
 
-def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
+def _tracker_base_url(settings: Settings | None) -> str:
+    raw = (
+        settings.tracker_public_url
+        if settings is not None
+        else DEFAULT_TRACKER_PUBLIC_URL
+    ).strip()
+    if not raw.lower().startswith(("http://", "https://")):
+        raw = DEFAULT_TRACKER_PUBLIC_URL
+    return raw.rstrip("/")
+
+
+def _fill_actual_text(
+    project: Project, missing: list[ProjectNode], base_url: str
+) -> tuple[str, str]:
+    count = len(missing)
+    lines = ["以下已完成节点缺实际完成日，请到项目详情补充："]
+    for node in missing[:FILL_ACTUAL_LIST_LIMIT]:
+        lines.append(f"节点 #{node.node_no} {node.name}")
+    if count > FILL_ACTUAL_LIST_LIMIT:
+        lines.append(f"…等共 {count} 个")
+    lines.append(f"[打开项目详情]({base_url.rstrip('/')}/?project={project.id})")
+    title = f"【项目跟踪】{project.name} 有 {count} 个已完成节点待补实际完成日"
+    return title, "\n".join(lines)
+
+
+def run_reminders(
+    db: Session, *, today: date | None = None, settings: Settings | None = None
+) -> dict[str, Any]:
     today = today or metrics.today_shanghai()
     now = utcnow()
     accounts = {account.id: account for account in db.scalars(select(Admin)).all()}
@@ -293,7 +324,7 @@ def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
         ),
         None,
     )
-    settings = {
+    account_settings = {
         row.account_id: (row.advance_days, row.in_app_enabled)
         for row in db.scalars(select(ReminderSetting)).all()
     }
@@ -314,7 +345,7 @@ def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
     for reminder in existing.values():
         if reminder.read_at is not None or reminder.invalidated_at is not None:
             continue
-        if reminder.reminder_type in ("node_done", "ding"):
+        if reminder.reminder_type in ALWAYS_VALID_TYPES:
             continue
         if not _valid_for_node(
             reminder,
@@ -344,7 +375,7 @@ def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
             continue
         recipients = _recipients(node, project, accounts, fallback_admin)
         for account_id in recipients:
-            advance_days, enabled = settings.get(
+            advance_days, enabled = account_settings.get(
                 account_id, (DEFAULT_ADVANCE_DAYS, True)
             )
             if not enabled:
@@ -391,14 +422,97 @@ def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
             existing[key] = row
             created += 1
 
+    fill_actual_created = 0
+    fill_actual_ding_sent = 0
+    fill_actual_ding_failed = 0
+    pending_fill_ding: list[tuple[int, str, str]] = []
+    base_url = _tracker_base_url(settings)
+    missing_by_project: dict[int, list[ProjectNode]] = {}
+    for node in nodes.values():
+        project = projects.get(node.project_id)
+        if (
+            project is not None
+            and project.status != "停止"
+            and node.status == "已完成"
+            and node.actual_date is None
+        ):
+            missing_by_project.setdefault(project.id, []).append(node)
+    sent_projects = {
+        row.project_id
+        for row in existing.values()
+        if row.reminder_type == FILL_ACTUAL_TYPE and row.plan_date == today
+    }
+    for project_id in sorted(missing_by_project):
+        if project_id in sent_projects:
+            continue
+        project = projects[project_id]
+        missing = sorted(missing_by_project[project_id], key=lambda node: node.node_no)
+        owner = (
+            accounts.get(project.owner_account_id)
+            if project.owner_account_id is not None
+            else None
+        )
+        used_fallback = owner is None or not owner.is_active
+        if not used_fallback:
+            recipient_id = owner.id
+        elif fallback_admin is not None:
+            recipient_id = fallback_admin.id
+        else:
+            continue
+        title, content = _fill_actual_text(project, missing, base_url)
+        first = missing[0]
+        row = Reminder(
+            account_id=recipient_id,
+            project_id=project.id,
+            node_id=first.id,
+            reminder_type=FILL_ACTUAL_TYPE,
+            plan_date=today,
+            period_key="",
+            days=len(missing),
+            message=content,
+            created_at=now,
+            project_no=project.project_no,
+            project_name=project.name,
+            project_model=project.model,
+            node_no=first.node_no,
+            node_name=first.name,
+            phase=PHASE_BY_NODE_NO.get(first.node_no, ""),
+            owner_role=first.owner_role,
+            owner_name=first.owner_name,
+        )
+        db.add(row)
+        existing[(recipient_id, first.id, FILL_ACTUAL_TYPE, today, "")] = row
+        sent_projects.add(project.id)
+        fill_actual_created += 1
+        if not used_fallback:
+            pending_fill_ding.append((recipient_id, title, content))
+
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
+    if settings is not None and pending_fill_ding:
+        from app.services import ding, node_notifications
+
+        for recipient_id, title, content in pending_fill_ding:
+            try:
+                contact = node_notifications._contact_for(db, recipient_id)
+                target, _skip = node_notifications._dingtalk_skip_or_target(
+                    settings, contact
+                )
+                if not target:
+                    continue
+                ding.send_dingtalk(settings, target, title, content)
+                fill_actual_ding_sent += 1
+            except Exception:
+                fill_actual_ding_failed += 1
     return {
         "date": today.isoformat(),
         "created": created,
         "existing": existing_count,
         "invalidated": invalidated,
+        "fill_actual_created": fill_actual_created,
+        "fill_actual_ding_sent": fill_actual_ding_sent,
+        "fill_actual_ding_failed": fill_actual_ding_failed,
     }

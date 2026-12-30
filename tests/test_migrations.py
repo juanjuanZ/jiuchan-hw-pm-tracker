@@ -1186,3 +1186,141 @@ def test_node_ding_migration_up_down_up_preserves_existing_data(tmp_path):
     assert "message" in _columns(db_path, "reminders")
     assert _count_rows(db_path, "reminders") == 4
     assert old_tables_unchanged()
+
+
+def test_fill_actual_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "fill_actual_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0018_node_ding")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO staff (id, name, department, job_role, status, created_at, updated_at) "
+            "VALUES (1, '张三', '研发部', '产品经理', 'active', "
+            "'2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'FA-001', 'SCC-800', '补录项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '已完成')"
+        )
+        rows = [
+            (1, "due_soon", ""),
+            (2, "today", ""),
+            (3, "overdue", ""),
+            (4, "node_done", "op"),
+            (5, "ding", "g1"),
+        ]
+        for rid, reminder_type, period_key in rows:
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at, "
+                "material_url, operator_name, attachment_count, message) VALUES (?, 1, 1, "
+                "1, ?, '2026-12-20', ?, 0, 'FA-001', '补录项目', 'SCC-800', 1, 'PRD/MRD', "
+                "'立项', '产品经理', '张三', '2026-12-20 00:00:00', NULL, '管理员', 0, "
+                "'原消息')",
+                (rid, reminder_type, period_key),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
+
+    up = _run_alembic(db_path, "upgrade", "0019_reminder_fill_actual")
+    assert up.returncode == 0, up.stderr
+    rem_sql = _table_sql(db_path, "reminders")
+    assert "ck_reminders_type" in rem_sql
+    assert "'ding'" in rem_sql
+    assert "'fill_actual'" in rem_sql
+    assert "uq_reminders_account_node_type_plan_period" in rem_sql
+    assert {"ix_reminders_account_created", "ix_reminders_account_unread"} <= _index_names(
+        db_path, "reminders"
+    )
+    assert "message" in _columns(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 5
+    assert old_tables_unchanged()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at, message) "
+            "VALUES (6, 1, 1, 1, 'fill_actual', '2026-12-20', '', 2, 'FA-001', '补录项目', "
+            "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', '2026-12-20 00:00:00', "
+            "'补录正文')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at) "
+                "VALUES (7, 1, 1, 1, 'bogus', '2026-12-20', 'x', 0, 'FA-001', '补录项目', "
+                "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+                "'2026-12-20 00:00:00')"
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at) "
+                "VALUES (8, 1, 1, 1, 'fill_actual', '2026-12-20', '', 2, 'FA-001', "
+                "'补录项目', 'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+                "'2026-12-20 00:00:00')"
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at) "
+                "VALUES (9, 1, 999, 1, 'fill_actual', '2026-12-21', '', 2, 'FA-001', "
+                "'补录项目', 'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+                "'2026-12-20 00:00:00')"
+            )
+        conn.commit()
+        assert conn.execute(
+            "SELECT message FROM reminders WHERE id = 6"
+        ).fetchone() == ("补录正文",)
+        assert conn.execute(
+            "SELECT message FROM reminders WHERE id = 5"
+        ).fetchone() == ("原消息",)
+    finally:
+        conn.close()
+
+    down = _run_alembic(db_path, "downgrade", "0018_node_ding")
+    assert down.returncode == 0, down.stderr
+    down_sql = _table_sql(db_path, "reminders")
+    assert "'fill_actual'" not in down_sql
+    assert "'ding'" in down_sql
+    assert _count_rows(db_path, "reminders") == 5
+    assert old_tables_unchanged()
+
+    again = _run_alembic(db_path, "upgrade", "0019_reminder_fill_actual")
+    assert again.returncode == 0, again.stderr
+    again_sql = _table_sql(db_path, "reminders")
+    assert "'fill_actual'" in again_sql
+    assert _count_rows(db_path, "reminders") == 5
+    assert old_tables_unchanged()

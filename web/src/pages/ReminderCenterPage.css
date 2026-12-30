@@ -226,6 +226,12 @@
   border-color: var(--brand-line);
 }
 
+.tag-fill {
+  color: var(--primary);
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+}
+
 .rem-message {
   margin-top: 2px;
   color: var(--ink2);

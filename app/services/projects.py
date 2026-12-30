@@ -27,6 +27,15 @@ from app.services.operation_logs import record_operation
 PHASE_BY_NODE_NO = {template.node_no: template.phase for template in NODE_TEMPLATE}
 
 
+def fill_completed_actual_date(
+    status: str, actual_date: date | None, today: date
+) -> date | None:
+    """节点已完成为空实际完成日时补当天（上海自然日）；已有值不覆盖。"""
+    if status == "已完成" and actual_date is None:
+        return today
+    return actual_date
+
+
 @dataclass(frozen=True)
 class ProjectFilters:
     filter: str | None = None
@@ -375,6 +384,13 @@ def update_node(
                 final["actual_date"] = today
         elif final["status"] in ("未开始", "不适用"):
             final["actual_start_date"] = None
+    elif (
+        final["status"] == "已完成"
+        and node.actual_date is not None
+        and "actual_date" in changes
+        and changes["actual_date"] is None
+    ):
+        final["actual_date"] = today
     if (
         final["actual_start_date"] is not None
         and final["actual_date"] is not None

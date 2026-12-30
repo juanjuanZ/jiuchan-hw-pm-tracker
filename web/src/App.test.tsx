@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { changePassword, login } from './api/client';
@@ -27,10 +27,12 @@ import App, {
   homePathname,
   importsPathname,
   manualPathname,
+  projectDeepLink,
   staffPathname,
   readSidebarCollapsed,
   writeSidebarCollapsed,
 } from './App';
+import { collectElements, createHookHarness } from './test-utils/hookHarness';
 import type { AuthUser } from './api/types';
 import OnboardingTour, {
   TOUR_STEPS,
@@ -232,7 +234,7 @@ describe('App shell views', () => {
     expect(html).not.toContain('<span>导入</span>');
     expect(html).toContain('demo-admin');
     expect(html).toContain(`v${APP_VERSION}`);
-    expect(APP_VERSION).toBe('0.24.1');
+    expect(APP_VERSION).toBe('0.25.0');
     expect(html).toContain('退出');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('class="topbar-title">项目总表</h1>');
@@ -1199,7 +1201,7 @@ describe('built-in manual entry and view', () => {
     expect(html).toContain('class="topbar-title">使用说明书</h1>');
     expect(html).toContain('class="view manual-page"');
     expect(html).toContain('class="manual-article"');
-    expect(html).toContain('v0.24.1');
+    expect(html).toContain('v0.25.0');
     expect(html.match(/class="sb-item is-active"/g)?.length).toBe(1);
     expect(html).toMatch(
       /class="sb-item is-active" aria-current="page"[^>]*>[\s\S]*?<span>使用说明书<\/span>/,
@@ -1216,5 +1218,169 @@ describe('built-in manual entry and view', () => {
     );
     expect(html).not.toContain('使用说明书');
     expect(html).not.toContain('manual-sb-entry');
+  });
+});
+
+describe('项目详情深链 ?project=<id> (v0.25.0)', () => {
+  const seenMember: AuthUser = {
+    id: 2,
+    username: 'alice',
+    display_name: '爱丽丝',
+    job_role: '产品经理',
+    role: 'member',
+    must_change_password: false,
+    onboarding_completed: true,
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function shellViewOf(h: { tree: () => ReactNode }) {
+    const shell = collectElements(h.tree()).find((el) => el.type === ShellView);
+    return shell?.props.view as { name: string; projectId?: number } | undefined;
+  }
+
+  function stubWindow(search: string, pathname = '/tracker/') {
+    const location = { pathname, search, hash: '' };
+    const replaceState = vi.fn((_state: unknown, _title: string, next?: string) => {
+      if (typeof next !== 'string') return;
+      const hashIndex = next.indexOf('#');
+      location.hash = hashIndex >= 0 ? next.slice(hashIndex) : '';
+      const beforeHash = hashIndex >= 0 ? next.slice(0, hashIndex) : next;
+      const queryIndex = beforeHash.indexOf('?');
+      location.search = queryIndex >= 0 ? beforeHash.slice(queryIndex) : '';
+      location.pathname = queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash;
+    });
+    vi.stubGlobal('window', {
+      location,
+      history: { replaceState },
+      localStorage: { getItem: () => null, setItem: vi.fn() },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setInterval: vi.fn(() => 1),
+      clearInterval: vi.fn(),
+      setTimeout: vi.fn(() => 1),
+      clearTimeout: vi.fn(),
+      scrollTo: vi.fn(),
+    });
+    return { location, replaceState };
+  }
+
+  function stubAppFetch(options: { loginRequired?: boolean } = {}) {
+    let meCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      const target = String(url);
+      if (target.includes('/api/auth/me')) {
+        meCalls += 1;
+        if (options.loginRequired && meCalls === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 401,
+            text: async () => JSON.stringify({ detail: 'not_authenticated' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(seenMember),
+        });
+      }
+      if (target.includes('/api/auth/login')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(seenMember),
+        });
+      }
+      if (target.includes('/api/reminders/unread-count')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ unread_count: 0 }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({ items: [], total: 0, has_more: false, unread_count: 0 }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  async function runApp() {
+    const h = createHookHarness(App, undefined as never);
+    for (let i = 0; i < 8; i += 1) {
+      h.runEffects();
+      for (let j = 0; j < 8; j += 1) await Promise.resolve();
+      h.render();
+    }
+    return h;
+  }
+
+  it('projectDeepLink 只接受正整数', () => {
+    expect(projectDeepLink('?project=123')).toBe(123);
+    expect(projectDeepLink('a=1&project=7&b=2')).toBe(7);
+    expect(projectDeepLink('')).toBeNull();
+    expect(projectDeepLink('?project=')).toBeNull();
+    expect(projectDeepLink('?project=0')).toBeNull();
+    expect(projectDeepLink('?project=-1')).toBeNull();
+    expect(projectDeepLink('?project=abc')).toBeNull();
+    expect(projectDeepLink('?project=1.5')).toBeNull();
+    expect(projectDeepLink('?project=012')).toBeNull();
+    expect(projectDeepLink('?project=999999999999999999999')).toBeNull();
+  });
+
+  it('已登录时 ?project=123 直接进入项目详情并清掉 query', async () => {
+    const { location, replaceState } = stubWindow('?project=123');
+    stubAppFetch();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const h = await runApp();
+    expect(shellViewOf(h)).toEqual({ name: 'detail', projectId: 123, from: 'home' });
+    expect(location.search).toBe('');
+    expect(location.pathname).toBe('/tracker/');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/tracker/');
+    expect(collectElements(h.tree()).filter((el) => el.type === LoginView)).toHaveLength(0);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('未登录先登录，登录后补跳详情并清掉 query', async () => {
+    const { location } = stubWindow('?project=456');
+    stubAppFetch({ loginRequired: true });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const h = await runApp();
+    expect(shellViewOf(h)).toBeUndefined();
+    const loginView = collectElements(h.tree()).find((el) => el.type === LoginView);
+    expect(loginView).toBeDefined();
+    expect(location.search).toBe('?project=456');
+    (loginView!.props.onLogin as (username: string, password: string) => void)(
+      'alice',
+      'secret',
+    );
+    for (let i = 0; i < 6; i += 1) {
+      h.runEffects();
+      for (let j = 0; j < 8; j += 1) await Promise.resolve();
+      h.render();
+    }
+    expect(shellViewOf(h)).toEqual({ name: 'detail', projectId: 456, from: 'home' });
+    expect(location.search).toBe('');
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('非法 ?project= 值忽略，停留在默认工作台且不改 query', async () => {
+    const { location, replaceState } = stubWindow('?project=abc');
+    stubAppFetch();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const h = await runApp();
+    expect(shellViewOf(h)?.name).toBe('workbench');
+    expect(location.search).toBe('?project=abc');
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });

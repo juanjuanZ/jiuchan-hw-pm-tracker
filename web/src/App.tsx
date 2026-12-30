@@ -121,7 +121,14 @@ export function manualPathname(pathname: string): string | null {
   return match ? (match[1] ?? '/') : null;
 }
 
-export const APP_VERSION = '0.24.1';
+export function projectDeepLink(search: string): number | null {
+  const raw = new URLSearchParams(search).get('project');
+  if (raw === null || !/^[1-9]\d*$/.test(raw)) return null;
+  const projectId = Number(raw);
+  return Number.isSafeInteger(projectId) ? projectId : null;
+}
+
+export const APP_VERSION = '0.25.0';
 export const PASSWORD_SAVED_TOAST = '已保存，下次登录请使用新密码';
 
 export function normalizeAuthUser(user: AuthUser): AuthUser {
@@ -1342,8 +1349,23 @@ export default function App() {
   const tourSnapshot = useRef<TourSnapshot | null>(null);
   const pendingStaffRoute = useRef(false);
   const pendingManualRoute = useRef(false);
+  const pendingProjectId = useRef<number | null>(null);
 
   function takePendingStaffView(u: AuthUser): View {
+    const projectId = pendingProjectId.current;
+    if (projectId !== null) {
+      if (resolveAuthScreen(u) !== 'change-password') {
+        pendingProjectId.current = null;
+        pendingStaffRoute.current = false;
+        pendingManualRoute.current = false;
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.hash}`,
+        );
+      }
+      return detailView(projectId, 'home');
+    }
     if (pendingManualRoute.current) {
       // 首次强制改密时先保留 pending，改密完成后仍进入说明书
       if (resolveAuthScreen(u) !== 'change-password') pendingManualRoute.current = false;
@@ -1428,6 +1450,7 @@ export default function App() {
   }, [screen, user]);
 
   useEffect(() => {
+    pendingProjectId.current = projectDeepLink(window.location.search);
     const pathname = window.location.pathname;
     const manualBase = manualPathname(pathname);
     const importsBase = importsPathname(pathname);

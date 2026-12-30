@@ -336,7 +336,7 @@ class Reminder(Base):
             name="uq_reminders_account_node_type_plan_period",
         ),
         CheckConstraint(
-            "reminder_type IN ('due_soon','today','overdue','node_done','ding')",
+            "reminder_type IN ('due_soon','today','overdue','node_done','ding','fill_actual')",
             name="ck_reminders_type",
         ),
         Index(

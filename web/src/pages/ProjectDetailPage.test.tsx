@@ -80,6 +80,7 @@ import { OWNER_ROLES } from '../api/types';
 import Select, { type SelectOption } from '../components/Select';
 import { collectElements, createHookHarness, type TestElement } from '../test-utils/hookHarness';
 import { nodeDatePairError, nodeProgressCheck } from './ProjectNodeTable';
+import ProjectTimeline from './ProjectTimeline';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
@@ -939,6 +940,35 @@ describe('submitNodeEdit', () => {
       ok: false,
       error: '保存失败：操作失败，请重试（当前输入 空）',
     });
+  });
+
+  it('keeps server auto-filled actual_date returned by refetch after dialog save', async () => {
+    const fresh = detailWith({ status: '已完成', node_progress: 100, actual_date: '2026-12-22' });
+    mockedPatchNode.mockResolvedValue({
+      ...node(4, 'EVT'),
+      status: '已完成',
+      node_progress: 100,
+      actual_date: '2026-12-22',
+    });
+    mockedGetProject.mockResolvedValue(fresh);
+
+    const result = await submitNodeEdit(7, 4, {
+      ...validForm,
+      status: '已完成',
+      node_progress: '100',
+      actual_start_date: '',
+      actual_date: '',
+    });
+
+    expect(mockedPatchNode).toHaveBeenCalledWith(
+      7,
+      4,
+      expect.objectContaining({ status: '已完成', actual_start_date: null, actual_date: null }),
+    );
+    expect(result).toEqual({ ok: true, detail: fresh });
+    if (result.ok) {
+      expect(result.detail.nodes[0].actual_date).toBe('2026-12-22');
+    }
   });
 });
 
@@ -3169,5 +3199,251 @@ describe('ProjectDetailPage lag-only wiring (v0.19.0)', () => {
     expect(String(t.onlyLagLabel.props.className)).toContain('is-disabled');
     expect(groupNodeNos(nodeTables(h.tree())[0])).toEqual([1, 4]);
     expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBeNull();
+  });
+});
+
+describe('ProjectDetailPage 时间线页签 (v0.25.0)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function flush() {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  }
+
+  async function settle(h: { render: () => unknown; runEffects: () => void }) {
+    for (let i = 0; i < 3; i += 1) {
+      h.render();
+      h.runEffects();
+      await flush();
+    }
+    h.render();
+  }
+
+  async function mountDetailPage(props: Partial<Parameters<typeof ProjectDetailPage>[0]> = {}) {
+    const h = createHookHarness(ProjectDetailPage, {
+      projectId: 1,
+      onBack: () => undefined,
+      ...props,
+    });
+    for (let i = 0; i < 5; i += 1) {
+      h.runEffects();
+      await flush();
+      h.render();
+    }
+    return h;
+  }
+
+  function timelineNodes(): ProjectNode[] {
+    return [
+      {
+        ...realNode(1),
+        status: '已完成',
+        actual_date: '2026-12-05',
+        owner_name: '张三',
+        owner_account_id: 2,
+      },
+      {
+        ...realNode(2),
+        status: '已完成',
+        actual_date: '2026-12-01',
+        owner_name: '李四',
+        owner_account_id: 3,
+      },
+      { ...realNode(3), status: '已完成', actual_date: null, owner_name: '' },
+      {
+        ...realNode(4),
+        status: '进行中',
+        plan_date: '2026-12-20',
+        owner_account_id: 2,
+      },
+      {
+        ...realNode(5),
+        status: '未开始',
+        plan_date: '2026-12-30',
+        owner_account_id: 3,
+      },
+    ];
+  }
+
+  function detail(nodes = timelineNodes()): ProjectDetail {
+    return {
+      project: projectRow({ lagging_nodes: 2 }),
+      nodes,
+      status_logs: [],
+    };
+  }
+
+  function stubDom() {
+    const scrollIntoView = vi.fn();
+    const querySelector = vi.fn(() => ({ scrollIntoView }));
+    vi.stubGlobal('document', {
+      querySelector,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal('window', { scrollTo: vi.fn() });
+    return { scrollIntoView, querySelector };
+  }
+
+  function findTab(tree: TestElement, text: string): TestElement {
+    const tab = collectElements(tree).find(
+      (el) => el.type === 'button' && el.props.role === 'tab' && el.props.children === text,
+    );
+    if (!tab) throw new Error(`tab not found: ${text}`);
+    return tab;
+  }
+
+  function toggleLabels(tree: TestElement): TestElement[] {
+    return collectElements(tree).filter(
+      (el) => el.type === 'label' && String(el.props.className ?? '').includes('only-mine-toggle'),
+    );
+  }
+
+  function checkInput(label: TestElement, checked: boolean) {
+    const input = collectElements(label).find((el) => el.type === 'input')!;
+    (input.props.onChange as (event: unknown) => void)({ target: { checked } });
+  }
+
+  function nodeTables(tree: TestElement): TestElement[] {
+    return collectElements(tree).filter((el) => el.type === NodeTable);
+  }
+
+  function timelines(tree: TestElement): TestElement[] {
+    return collectElements(tree).filter((el) => el.type === ProjectTimeline);
+  }
+
+  it('切换节点表与时间线：时间线隐藏节点表与筛选条，切回保留只看滞后/只看我负责状态', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    stubDom();
+    mockedGetProject.mockResolvedValue(detail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ user: { ...memberUser, id: 2 } });
+    expect(nodeTables(h.tree())).toHaveLength(1);
+    expect(findTab(h.tree(), '节点表').props['aria-selected']).toBe(true);
+    expect(findTab(h.tree(), '时间线').props['aria-selected']).toBe(false);
+    expect(toggleLabels(h.tree())).toHaveLength(2);
+    expect(
+      collectElements(h.tree()).filter((el) => el.type === AutoStrip),
+    ).toHaveLength(1);
+    expect(
+      collectElements(h.tree()).some(
+        (el) => el.type === 'div' && el.props.role === 'tablist',
+      ),
+    ).toBe(true);
+
+    checkInput(toggleLabels(h.tree())[1], true);
+    await settle(h);
+    checkInput(toggleLabels(h.tree())[0], true);
+    await settle(h);
+    expect(toggleLabels(h.tree())[0].props.className).toBe('only-mine-toggle');
+    const checkedBefore = collectElements(h.tree())
+      .filter((el) => el.type === 'input' && el.props.type === 'checkbox')
+      .map((el) => el.props.checked);
+    expect(checkedBefore).toContain(true);
+
+    (findTab(h.tree(), '时间线').props.onClick as () => void)();
+    await settle(h);
+    expect(nodeTables(h.tree())).toHaveLength(0);
+    expect(timelines(h.tree())).toHaveLength(1);
+    expect(timelines(h.tree())[0].props.nodes).toHaveLength(5);
+    expect(toggleLabels(h.tree())).toHaveLength(0);
+    expect(
+      collectElements(h.tree()).filter((el) => el.type === AutoStrip),
+    ).toHaveLength(0);
+    expect(findTab(h.tree(), '时间线').props['aria-selected']).toBe(true);
+    const html = renderToStaticMarkup(timelines(h.tree())[0]);
+    expect(html).toContain('2026-12-01');
+    expect(html).toContain('#2 方案论证');
+    expect(html).toContain('#1 PRD/MRD');
+    expect(html).toContain('日期待补');
+    expect(html).not.toContain('#4 节点4');
+
+    (findTab(h.tree(), '节点表').props.onClick as () => void)();
+    await settle(h);
+    expect(nodeTables(h.tree())).toHaveLength(1);
+    expect(timelines(h.tree())).toHaveLength(0);
+    expect(toggleLabels(h.tree())).toHaveLength(2);
+    expect(
+      collectElements(h.tree()).filter((el) => el.type === AutoStrip),
+    ).toHaveLength(1);
+    const checkedAfter = collectElements(h.tree())
+      .filter((el) => el.type === 'input' && el.props.type === 'checkbox')
+      .map((el) => el.props.checked);
+    expect(checkedAfter).toEqual(checkedBefore);
+  });
+
+  it('点击里程碑切回节点表并高亮定位约 2 秒，同时清掉可能筛掉目标的开关', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    const { scrollIntoView, querySelector } = stubDom();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockedGetProject.mockResolvedValue(detail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage({ user: { ...memberUser, id: 2 } });
+    checkInput(toggleLabels(h.tree())[0], true);
+    await settle(h);
+    checkInput(toggleLabels(h.tree())[1], true);
+    await settle(h);
+    (findTab(h.tree(), '时间线').props.onClick as () => void)();
+    await settle(h);
+
+    const target = timelineNodes().find((item) => item.node_no === 1)!;
+    (timelines(h.tree())[0].props.onSelect as (node: ProjectNode) => void)(target);
+    await settle(h);
+    expect(nodeTables(h.tree())).toHaveLength(1);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBe(1);
+    const checked = collectElements(h.tree())
+      .filter((el) => el.type === 'input' && el.props.type === 'checkbox')
+      .map((el) => el.props.checked);
+    expect(checked).toEqual([false, false]);
+    expect(querySelector).toHaveBeenCalledWith('[data-node-no="1"]');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+
+    vi.advanceTimersByTime(FOCUS_HIGHLIGHT_MS);
+    await settle(h);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBeNull();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('目标节点已不存在时走既有提示', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T04:00:00Z'));
+    stubDom();
+    mockedGetProject.mockResolvedValue(detail());
+    mockedGetOperationLogs.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+
+    const h = await mountDetailPage();
+    (findTab(h.tree(), '时间线').props.onClick as () => void)();
+    await settle(h);
+    const ghost = { ...realNode(1), node_no: 99, status: '已完成' as const, actual_date: '2026-12-05' };
+    (timelines(h.tree())[0].props.onSelect as (node: ProjectNode) => void)(ghost);
+    await settle(h);
+    expect(nodeTables(h.tree())).toHaveLength(1);
+    expect(nodeTables(h.tree())[0].props.focusedNodeNo).toBeNull();
+    expect(collectElements(h.tree()).filter((el) => el.type === FocusMissingNotice)).toHaveLength(1);
   });
 });

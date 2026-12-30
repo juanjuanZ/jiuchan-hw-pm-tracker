@@ -222,11 +222,13 @@ def test_cli_generates_three_types_and_is_idempotent(settings, monkeypatch, caps
     assert "生成 6 条，已存在 0 条，失效 0 条" in out
 
     rows = _rows(settings)
-    assert len(rows) == 6
+    assert len(rows) == 7
     alice_rows = {row["type"]: row for row in rows if row["account_id"] == alice}
     bob_rows = {row["type"]: row for row in rows if row["account_id"] == bob}
     assert set(alice_rows) == {"due_soon", "today", "overdue"}
-    assert set(bob_rows) == {"due_soon", "today", "overdue"}
+    assert set(bob_rows) == {"due_soon", "today", "overdue", "fill_actual"}
+    assert bob_rows["fill_actual"]["days"] == 1
+    assert bob_rows["fill_actual"]["node_no"] == 4
 
     due = alice_rows["due_soon"]
     assert due["days"] == 3
@@ -253,7 +255,8 @@ def test_cli_generates_three_types_and_is_idempotent(settings, monkeypatch, caps
     assert cli.main(["run-reminders"]) == 0
     out = capsys.readouterr().out
     assert "生成 0 条，已存在 6 条，失效 0 条" in out
-    assert len(_rows(settings)) == 6
+    assert "补录实际完成日提醒：生成 0 条" in out
+    assert len(_rows(settings)) == 7
 
 
 def test_account_settings_advance_days_and_disabled_switch(settings):
