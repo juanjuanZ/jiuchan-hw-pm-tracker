@@ -9,8 +9,8 @@
 ## v0.24.0 — 2026-12-30
 
 - 日期：2026-12-30
-- Commit：`（发布后回填）`
-- PR：（发布后回填）
+- Commit：`b0068768cd77a861b9cd5d4a1c1aaf7cdee6e0c8`
+- PR：#100
 - 上线地址：<https://juanai.com.cn/tracker/>
 
 ### 节点叮一下催办
