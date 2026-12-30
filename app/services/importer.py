@@ -17,6 +17,7 @@ from app.services import node_notifications
 from app.services.change_logs import record_node_changes, snapshot_node
 from app.services.metrics import today_shanghai
 from app.services.operation_logs import record_operation
+from app.services.projects import fill_completed_actual_date
 
 SHEET_NAME = "Sheet1"
 HEADER_ROW = 9
@@ -530,7 +531,11 @@ def _project_unchanged(
         if (
             row.status != node.status
             or row.plan_date != node.plan_date
-            or row.actual_date != node.actual_date
+            or row.actual_date != (
+                row.actual_date
+                if node.status == "已完成" and node.actual_date is None
+                else node.actual_date
+            )
             or row.owner_role not in NODE_ROLES
         ):
             return False
@@ -550,6 +555,7 @@ def apply_import(
     pending_notifications: list | None = None,
 ) -> ImportResult:
     now = now or utcnow()
+    today = today_shanghai()
     operator_label = f"导入（{actor}）"
     result = ImportResult()
     try:
@@ -580,6 +586,9 @@ def apply_import(
                 db.flush()
                 for node in parsed.nodes:
                     template = NODE_TEMPLATE[node.node_no - 1]
+                    actual_date = fill_completed_actual_date(
+                        node.status, node.actual_date, today
+                    )
                     row = ProjectNode(
                         project_id=project.id,
                         node_no=node.node_no,
@@ -589,7 +598,7 @@ def apply_import(
                         owner_account_id=None,
                         status=node.status,
                         plan_date=node.plan_date,
-                        actual_date=node.actual_date,
+                        actual_date=actual_date,
                     )
                     db.add(row)
                     db.flush()
@@ -604,7 +613,7 @@ def apply_import(
                             "owner_role": template.role,
                             "owner_name": node.owner_name,
                             "plan_date": node.plan_date,
-                            "actual_date": node.actual_date,
+                            "actual_date": actual_date,
                         },
                         operator=operator_label,
                         operator_account_id=operator_account_id,
@@ -689,6 +698,7 @@ def apply_import(
                         owner_role=template.role,
                         owner_name=node.owner_name,
                         owner_account_id=None,
+                        status=node.status,
                     )
                     db.add(row)
                     db.flush()
@@ -700,7 +710,20 @@ def apply_import(
                 row.owner_account_id = None
                 row.status = node.status
                 row.plan_date = node.plan_date
-                row.actual_date = node.actual_date
+                # 导入表未给日期时保留已有实际完成日，不覆盖
+                keep_actual = (
+                    node.actual_date is None
+                    and node.status == "已完成"
+                    and row.actual_date is not None
+                )
+                if not keep_actual:
+                    row.actual_date = node.actual_date
+                if (
+                    before.get("status") != "已完成"
+                    and row.status == "已完成"
+                    and row.actual_date is None
+                ):
+                    row.actual_date = today
                 record_node_changes(
                     db,
                     project,

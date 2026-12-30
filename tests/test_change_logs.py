@@ -420,11 +420,12 @@ def test_import_logs_new_update_skip_and_operator(
             )
             .order_by(OperationLog.id)
         ).all()
-        assert len(logs) == first_count + 2
+        assert len(logs) == first_count + 3
         added = logs[first_count:]
         assert [(r.node_no, r.field, r.old_value, r.new_value) for r in added] == [
             (1, "计划完成日", "2026-12-01", "2026-12-02"),
             (2, "状态", "未开始", "已完成"),
+            (2, "实际完成日", None, "2026-12-18"),
         ]
         assert all(r.source == "导入" and r.operator_name == "导入（admin）" for r in added)
     finally:

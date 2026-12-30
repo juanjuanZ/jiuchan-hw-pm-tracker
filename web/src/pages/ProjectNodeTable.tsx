@@ -542,10 +542,10 @@ export default function ProjectNodeTable({
     clearNodeErr(nodeId, errorCellField);
     try {
       const result = await patchNode(pid, node.node_no, patch);
-      const merged: ProjectNode = {
+      const merged = {
         ...node,
-        ...(result && typeof result === 'object' ? result : {}),
         ...patch,
+        ...(result && typeof result === 'object' ? result : {}),
       } as ProjectNode;
       setOverrides((prev) => ({ ...prev, [node.node_no]: merged }));
       onSaved?.(merged);

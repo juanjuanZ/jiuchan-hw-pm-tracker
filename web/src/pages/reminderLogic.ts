@@ -28,6 +28,7 @@ export function pollUnreadCount(
 export function reminderTagText(item: Pick<ReminderItem, 'type' | 'days'>): string {
   if (item.type === 'node_done') return '节点完成通知';
   if (item.type === 'ding') return '叮一下';
+  if (item.type === 'fill_actual') return '补录实际完成日';
   if (item.type === 'overdue') return `已逾期 ${item.days} 天`;
   if (item.type === 'today') return '今天到期';
   return `即将到期（还有 ${item.days} 天）`;
@@ -36,6 +37,7 @@ export function reminderTagText(item: Pick<ReminderItem, 'type' | 'days'>): stri
 export function reminderTagClass(item: Pick<ReminderItem, 'type'>): string {
   if (item.type === 'node_done') return 'tag-done';
   if (item.type === 'ding') return 'tag-ding';
+  if (item.type === 'fill_actual') return 'tag-fill';
   if (item.type === 'overdue') return 'tag-overdue';
   if (item.type === 'today') return 'tag-today';
   return 'tag-soon';
@@ -53,7 +55,7 @@ export function reminderNodeText(item: Pick<ReminderItem, 'node_no' | 'node_name
 
 export function reminderStageText(
   item: Pick<ReminderItem, 'phase' | 'owner_role'> &
-    Partial<Pick<ReminderItem, 'type' | 'operator_name'>>,
+    Partial<Pick<ReminderItem, 'type' | 'operator_name' | 'days'>>,
 ): string {
   if (item.type === 'node_done') {
     const operator = (item.operator_name ?? '').trim();
@@ -62,6 +64,9 @@ export function reminderStageText(
   if (item.type === 'ding') {
     const operator = (item.operator_name ?? '').trim();
     return operator ? `发送人 ${operator}` : '叮一下';
+  }
+  if (item.type === 'fill_actual') {
+    return `已完成缺实际完成日 ${item.days} 个`;
   }
   return `${item.phase} · ${item.owner_role}`;
 }

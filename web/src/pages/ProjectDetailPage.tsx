@@ -56,6 +56,7 @@ import {
 import OwnerPicker from '../components/OwnerPicker';
 import ProjectDetailHeader from './ProjectDetailEdit';
 import ProjectNodeTable from './ProjectNodeTable';
+import ProjectTimeline from './ProjectTimeline';
 import { formatOwnerDisplay } from '../ownerDisplay';
 import type { OwnerFields } from '../components/OwnerPicker';
 import {
@@ -2167,6 +2168,7 @@ export default function ProjectDetailPage({
   const closedPhases = activeClosedPhases(closedPhasesState, projectId);
   const [onlyMine, setOnlyMine] = useState(false);
   const [onlyLag, setOnlyLag] = useState(Boolean(lagOnly));
+  const [nodeView, setNodeView] = useState<'table' | 'timeline'>('table');
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2238,6 +2240,7 @@ export default function ProjectDetailPage({
     setNodeSaving(false);
     setClosedPhasesState(null);
     setOnlyMine(false);
+    setNodeView('table');
     getProject(projectId)
       .then((data) => {
         if (cancelled) return;
@@ -2330,6 +2333,15 @@ export default function ProjectDetailPage({
     focusHandledRef.current = undefined;
     setFocusedNodeNo(null);
     setFocusRequest((prev) => ({ nodeNo: first.node_no, tick: (prev?.tick ?? 0) + 1 }));
+  }
+
+  function openTimelineNode(node: ProjectNode) {
+    setNodeView('table');
+    setOnlyMine(false);
+    setOnlyLag(false);
+    focusHandledRef.current = undefined;
+    setFocusedNodeNo(null);
+    setFocusRequest((prev) => ({ nodeNo: node.node_no, tick: (prev?.tick ?? 0) + 1 }));
   }
 
   useEffect(() => {
@@ -2736,15 +2748,17 @@ export default function ProjectDetailPage({
       </div>
 
       <div data-tour="detail-nodes">
-      <AutoStrip
-        project={project}
-        nodes={nodes}
-        phaseFilter={phaseFilter}
-        onOpenLagging={openLagging}
-        onTogglePhase={(phase) =>
-          setPhaseFilterState((prev) => togglePhaseFilter(prev, projectId, phase))
-        }
-      />
+      {nodeView === 'table' && (
+        <AutoStrip
+          project={project}
+          nodes={nodes}
+          phaseFilter={phaseFilter}
+          onOpenLagging={openLagging}
+          onTogglePhase={(phase) =>
+            setPhaseFilterState((prev) => togglePhaseFilter(prev, projectId, phase))
+          }
+        />
+      )}
 
       <div className="log-strip">
         <span className="log-k">状态变更记录</span>
@@ -2767,71 +2781,113 @@ export default function ProjectDetailPage({
 
       <div className="nodes-head">
         <h2 className="sec-title">28 节点明细</h2>
-        <div className="nodes-toggles">
-          <label className="only-mine-toggle">
-            <input
-              type="checkbox"
-              checked={onlyMine}
-              onChange={(event) => setOnlyMine(event.target.checked)}
-            />
-            只看我负责的
-          </label>
-          <label
-            className={`only-mine-toggle only-lag-toggle${laggingCount === 0 ? ' is-disabled' : ''}`}
+        <div className="detail-tabs" role="tablist" aria-label="节点视图">
+          <button
+            type="button"
+            role="tab"
+            id="detail-tab-table"
+            aria-selected={nodeView === 'table'}
+            aria-controls="detail-panel-table"
+            className="detail-tab"
+            onClick={() => setNodeView('table')}
           >
-            <input
-              type="checkbox"
-              checked={showLagOnly}
-              disabled={laggingCount === 0}
-              onChange={(event) => setOnlyLag(event.target.checked)}
-            />
-            只看滞后
-          </label>
+            节点表
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="detail-tab-timeline"
+            aria-selected={nodeView === 'timeline'}
+            aria-controls="detail-panel-timeline"
+            className="detail-tab"
+            onClick={() => setNodeView('timeline')}
+          >
+            时间线
+          </button>
         </div>
+        {nodeView === 'table' && (
+          <div className="nodes-toggles">
+            <label className="only-mine-toggle">
+              <input
+                type="checkbox"
+                checked={onlyMine}
+                onChange={(event) => setOnlyMine(event.target.checked)}
+              />
+              只看我负责的
+            </label>
+            <label
+              className={`only-mine-toggle only-lag-toggle${laggingCount === 0 ? ' is-disabled' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={showLagOnly}
+                disabled={laggingCount === 0}
+                onChange={(event) => setOnlyLag(event.target.checked)}
+              />
+              只看滞后
+            </label>
+          </div>
+        )}
       </div>
 
-      {groups.length === 0 ? (
-        <div className="state-box">
-          <p className="state-title">
-            {onlyMine && !showLagOnly ? '暂无我负责的节点' : '暂无节点'}
-          </p>
+      {nodeView === 'timeline' ? (
+        <div
+          role="tabpanel"
+          id="detail-panel-timeline"
+          aria-labelledby="detail-tab-timeline"
+        >
+          <ProjectTimeline nodes={nodes} onSelect={openTimelineNode} />
         </div>
       ) : (
-        <NodeTable
-          groups={groups}
-          phaseProgress={project.phase_progress}
-          stopped={stopped}
-          projectStatus={project.status}
-          projectOwnerAccountId={project.owner_account_id ?? null}
-          today={today}
-          onEdit={openNodeEdit}
-          canEditNode={member ? (node) => node.owner_account_id === user?.id : undefined}
-          closedPhases={closedPhases}
-          onTogglePhase={(phase) =>
-            setClosedPhasesState((prev) => toggleClosedPhase(prev, projectId, phase))
-          }
-          focusedNodeNo={focusedNodeNo}
-          projectId={project.id}
-          accounts={accounts}
-          staffOptions={staffOptions}
-          member={member}
-          user={user}
-          onSaved={(node) => {
-            setDetail((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    nodes: prev.nodes.map((item) =>
-                      item.node_no === node.node_no ? { ...item, ...node } : item,
-                    ),
-                  }
-                : prev,
-            );
-            setOpLogsTick(nextOperationLogsTick);
-            onChanged?.();
-          }}
-          showToast={showToast}
-        />
+        <div
+          role="tabpanel"
+          id="detail-panel-table"
+          aria-labelledby="detail-tab-table"
+        >
+          {groups.length === 0 ? (
+            <div className="state-box">
+              <p className="state-title">
+                {onlyMine && !showLagOnly ? '暂无我负责的节点' : '暂无节点'}
+              </p>
+            </div>
+          ) : (
+            <NodeTable
+              groups={groups}
+              phaseProgress={project.phase_progress}
+              stopped={stopped}
+              projectStatus={project.status}
+              projectOwnerAccountId={project.owner_account_id ?? null}
+              today={today}
+              onEdit={openNodeEdit}
+              canEditNode={member ? (node) => node.owner_account_id === user?.id : undefined}
+              closedPhases={closedPhases}
+              onTogglePhase={(phase) =>
+                setClosedPhasesState((prev) => toggleClosedPhase(prev, projectId, phase))
+              }
+              focusedNodeNo={focusedNodeNo}
+              projectId={project.id}
+              accounts={accounts}
+              staffOptions={staffOptions}
+              member={member}
+              user={user}
+              onSaved={(node) => {
+                setDetail((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        nodes: prev.nodes.map((item) =>
+                          item.node_no === node.node_no ? { ...item, ...node } : item,
+                        ),
+                      }
+                    : prev,
+                );
+                setOpLogsTick(nextOperationLogsTick);
+                onChanged?.();
+              }}
+              showToast={showToast}
+            />
+          )}
+        </div>
       )}
       </div>
 

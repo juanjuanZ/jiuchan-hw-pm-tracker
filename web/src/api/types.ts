@@ -482,7 +482,7 @@ export type HeatmapDay = {
   backfilled_items: HeatmapDayBackfillItem[];
 };
 
-export type ReminderType = 'due_soon' | 'today' | 'overdue' | 'node_done' | 'ding';
+export type ReminderType = 'due_soon' | 'today' | 'overdue' | 'node_done' | 'ding' | 'fill_actual';
 export type ReminderFilter = 'unread' | 'all';
 export type AdvanceDays = 1 | 3 | 7;
 

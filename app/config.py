@@ -3,6 +3,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_TRACKER_PUBLIC_URL = "https://juanai.com.cn/tracker/"
+
 
 class Settings(BaseSettings):
     """应用配置；环境变量名与部署口径一致（SESSION_SECRET 等）。"""
@@ -15,6 +17,7 @@ class Settings(BaseSettings):
     tracker_cookie_secure: bool = True
     tracker_cookie_path: str = "/tracker"
     tracker_session_ttl_hours: int = 720
+    tracker_public_url: str = DEFAULT_TRACKER_PUBLIC_URL
     # 节点完成通知外发：空/未配＝对应通道跳过并记录（凭据只读环境配置，不进代码/日志）
     smtp_host: str = ""
     smtp_port: int = 587

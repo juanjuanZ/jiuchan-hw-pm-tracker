@@ -1333,6 +1333,9 @@ def test_workbench_operations_are_side_effect_isolated(settings, ready_client):
         "created": 1,
         "existing": 0,
         "invalidated": 0,
+        "fill_actual_created": 0,
+        "fill_actual_ding_sent": 0,
+        "fill_actual_ding_failed": 0,
     }
 
     reminders_before = _model_rows(settings, Reminder)
@@ -1393,6 +1396,9 @@ def test_workbench_operations_are_side_effect_isolated(settings, ready_client):
         "created": 0,
         "existing": 1,
         "invalidated": 0,
+        "fill_actual_created": 0,
+        "fill_actual_ding_sent": 0,
+        "fill_actual_ding_failed": 0,
     }
     assert _model_rows(settings, Reminder) == reminders_before
     assert _model_rows(settings, ReminderSetting) == reminder_settings_before

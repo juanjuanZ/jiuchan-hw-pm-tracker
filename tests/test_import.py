@@ -178,7 +178,7 @@ def test_import_inserts_project_and_28_nodes(settings, ready_client):
     by_no = {node["node_no"]: node for node in first["nodes"]}
 
     expected = {
-        1: ("已完成", None, None),
+        1: ("已完成", None, date(2026, 12, 17)),
         2: ("已完成", None, date(2026, 12, 1)),
         3: ("进行中", date(2027, 1, 5), None),
         4: ("不适用", None, None),

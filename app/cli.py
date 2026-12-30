@@ -87,11 +87,16 @@ def _cmd_backfill_overdue(db: Session) -> int:
     return 0
 
 
-def _cmd_run_reminders(db: Session) -> int:
-    result = reminder_service.run_reminders(db)
+def _cmd_run_reminders(db: Session, settings: Settings) -> int:
+    result = reminder_service.run_reminders(db, settings=settings)
     print(
         f"生成 {result['created']} 条，已存在 {result['existing']} 条，"
         f"失效 {result['invalidated']} 条"
+    )
+    print(
+        f"补录实际完成日提醒：生成 {result['fill_actual_created']} 条，"
+        f"钉钉成功 {result['fill_actual_ding_sent']} 条，"
+        f"钉钉失败 {result['fill_actual_ding_failed']} 条"
     )
     return 0
 
@@ -126,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "snapshot-overdue":
             return _cmd_snapshot_overdue(db, args.date)
         if args.command == "run-reminders":
-            return _cmd_run_reminders(db)
+            return _cmd_run_reminders(db, settings)
         return _cmd_backfill_overdue(db)
     except OperationalError:
         print(UNINITIALIZED_MSG, file=sys.stderr)
