@@ -11,14 +11,6 @@ import type {
   HomeCalendarDay,
   NodeStatus,
 } from '../../api/types';
-import liq128T0 from '../../assets/heatmap/cell-liq-t0-128.png';
-import liq128T1 from '../../assets/heatmap/cell-liq-t1-128.png';
-import liq128T2 from '../../assets/heatmap/cell-liq-t2-128.png';
-import liq128T3 from '../../assets/heatmap/cell-liq-t3-128.png';
-import ice128T0 from '../../assets/heatmap/cell-ice-t0-128.png';
-import ice128T1 from '../../assets/heatmap/cell-ice-t1-128.png';
-import ice128T2 from '../../assets/heatmap/cell-ice-t2-128.png';
-import ice128T3 from '../../assets/heatmap/cell-ice-t3-128.png';
 import './Heatmap.css';
 
 export type HeatmapViewKind = 'year' | 'quarter' | 'month';
@@ -63,9 +55,6 @@ const NODE_CLASS: Record<string, string> = {
   未开始: 'nd-idle',
   不适用: 'nd-na',
 };
-
-const LIQ128 = [liq128T0, liq128T1, liq128T2, liq128T3];
-const ICE128 = [ice128T0, ice128T1, ice128T2, ice128T3];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -285,10 +274,6 @@ export function reduceHeatmapUi(
   return { ...state, dayReloadKey: state.dayReloadKey + 1 };
 }
 
-function tile128(v: CellState): string {
-  return (v.i ? ICE128 : LIQ128)[v.t];
-}
-
 function cellClass(v: CellState): string {
   return `cell ${v.i ? `i${v.t}` : `t${v.t}`}`;
 }
@@ -316,7 +301,6 @@ function YearCell({
       aria-current={v.d ? 'date' : undefined}
       onClick={() => onSelectDay(iso)}
     >
-      <i className="ly tile" />
       {v.s && <i className="ly ov-dot" />}
       {v.d && <i className="ly ov-today" />}
     </button>
@@ -344,7 +328,6 @@ function BigCell({
       aria-current={v.d ? 'date' : undefined}
       onClick={() => onSelectDay(iso)}
     >
-      <i className="ly tile" />
       <span className="dn">{Number(iso.slice(8))}</span>
       {kind === 'mc' && v.c > 0 && (
         <span className="cnt" aria-hidden="true">
@@ -967,10 +950,6 @@ export function HeatmapView({
                   aria-label={bigTileLabel(selectedDay, dayState)}
                   title={bigTileLabel(selectedDay, dayState)}
                 >
-                  <i
-                    className="ly tile"
-                    style={{ backgroundImage: `url("${tile128(dayState)}")` }}
-                  />
                   {dayState.s && <i className="ly ov-dot" />}
                   {dayState.d && <i className="ly ov-today" />}
                 </span>
@@ -1003,44 +982,32 @@ export function HeatmapView({
         <div className="legend">
           <span className="lg">
             <span className="sws">
-              <span className="sw t0">
-                <i className="ly tile" />
-              </span>
-              <span className="sw t1">
-                <i className="ly tile" />
-              </span>
-              <span className="sw t2">
-                <i className="ly tile" />
-              </span>
-              <span className="sw t3">
-                <i className="ly tile" />
-              </span>
+              <span className="sw t0" />
+              <span className="sw t1" />
+              <span className="sw t2" />
+              <span className="sw t3" />
             </span>
             蓝阶深浅＝工作量
           </span>
           <span className="lg">
-            <span className="sw i1">
-              <i className="ly tile" />
-            </span>
+            <span className="sw i1" />
             冰冻＝已延期（历史保留）
           </span>
           <span className="lg">
             <span className="sw t1">
-              <i className="ly tile" />
               <i className="ly ov-dot" />
             </span>
             红点＝即将延期（7天内到期）
           </span>
           <span className="lg">
             <span className="sw t0">
-              <i className="ly tile" />
               <i className="ly ov-today" />
             </span>
             外框＝今天
           </span>
         </div>
         <div className="lgsub">
-          蓝阶 4 档（按当天到期节点数）：浅灰＝当天无到期 · 浅蓝＝1–2 个 · 中蓝＝3–5 个 · 深蓝＝6 个及以上；已延期格用冰冻底图，档位仍按当天到期节点数取。红点只叠在液态格（今天起 7 天内含今天、有未开始 / 进行中节点且未逾期）；冰冻＝已延期或曾逾期（历史保留，今天之前的格子；当前仍逾期也是冰冻、不叠红点）；红点与冰冻按日期互斥；今天外框 1px 品牌蓝环，可叠任一档或冰冻格。红点与今天外框都是叠加层，不改格子本体图片、不改 13×13 占位。
+          蓝阶 4 档（按当天到期节点数）：浅灰＝当天无到期 · 浅蓝＝1–2 个 · 中蓝＝3–5 个 · 深蓝＝6 个及以上；已延期格用冰冻斜纹底，档位仍按当天到期节点数取。红点只叠在液态格（今天起 7 天内含今天、有未开始 / 进行中节点且未逾期）；冰冻＝已延期或曾逾期（历史保留，今天之前的格子；当前仍逾期也是冰冻、不叠红点）；红点与冰冻按日期互斥；今天外框 2px 墨线内框＋1px 白外隔，可叠任一档或冰冻格。红点与今天外框都是叠加层，不改格子本体、不改 13×13 占位。
         </div>
       </section>
     </div>

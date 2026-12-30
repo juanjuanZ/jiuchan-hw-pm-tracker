@@ -24,6 +24,7 @@ import {
   dayNum,
   daysInMonth,
   formatNodeProgress,
+  ganttChrome,
   ganttDataMonths,
   ganttEarliestBarLeft,
   ganttDataRange,
@@ -587,6 +588,7 @@ export function GanttRows({
   today,
   V,
   leftHidden = false,
+  hideLeft = false,
   closedGroups = {},
   selection = null,
   onSelectProject,
@@ -603,6 +605,7 @@ export function GanttRows({
   today: string;
   V: GanttView;
   leftHidden?: boolean;
+  hideLeft?: boolean;
   closedGroups?: Record<string, boolean>;
   selection?: GanttSelection | null;
   onSelectProject: (projectId: number) => void;
@@ -617,10 +620,14 @@ export function GanttRows({
   if (visible.length === 0) {
     return (
       <div className="gt-row gt-empty-row">
-        <div className="gt-l">
-          <span className="gt-empty">没有未完成项目</span>
+        {!hideLeft && (
+          <div className="gt-l">
+            <span className="gt-empty">没有未完成项目</span>
+          </div>
+        )}
+        <div className="gt-r">
+          {hideLeft && <span className="gt-empty">没有未完成项目</span>}
         </div>
-        <div className="gt-r" />
       </div>
     );
   }
@@ -647,8 +654,20 @@ export function GanttRows({
         className={`gt-row gt-prow${pAlert}${pSelected ? ' is-sel' : ''}`}
         data-code={p.code}
         aria-selected={pSelected || undefined}
+        tabIndex={hideLeft ? 0 : undefined}
         onClick={() => onSelectProject(p.id)}
+        onKeyDown={
+          hideLeft
+            ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelectProject(p.id);
+                }
+              }
+            : undefined
+        }
       >
+        {!hideLeft && (
         <div className="gt-l">
           <span className="gt-c gt-c-arrow">
             <button
@@ -734,6 +753,7 @@ export function GanttRows({
             </span>
           )}
         </div>
+        )}
         <div className="gt-r">
           {pDoneOut ? (
             <span className="gt-doneout" data-code={p.code}>
@@ -776,6 +796,7 @@ export function GanttRows({
       const stageTip = `${stage.name} · ${rangeText} · 已完成 ${counts.completed}／${counts.applicable}`;
       rows.push(
         <div key={`g-${p.id}-${stage.key}`} className="gt-row gt-grow">
+          {!hideLeft && (
           <div className="gt-l">
             <div className="gt-glabel" onClick={() => onToggleGroup?.(groupKey)}>
               <button
@@ -807,6 +828,7 @@ export function GanttRows({
               {!hasFullRange && <span className="gt-grange">{rangeText}</span>}
             </div>
           </div>
+          )}
           <div className="gt-r">
             {stagePlacement && (
               <button
@@ -857,6 +879,7 @@ export function GanttRows({
               }
             }}
           >
+            {!hideLeft && (
             <div className="gt-l">
               <span className="gt-c gt-c-arrow" />
               <span className="gt-c gt-c-seq">#{n.seq}</span>
@@ -889,6 +912,7 @@ export function GanttRows({
                 </span>
               )}
             </div>
+            )}
             <div className="gt-r">
               {n.status === '已完成' ? (
                 <GanttDoneNode
@@ -995,6 +1019,20 @@ export function bindGanttEscape(
   if (dialogOpen) return () => {};
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !event.defaultPrevented) onClear();
+  };
+  target.addEventListener('keydown', onKeyDown);
+  return () => target.removeEventListener('keydown', onKeyDown);
+}
+
+export function bindGanttFocusEscape(
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
+  active: boolean,
+  dialogOpen: boolean,
+  onExit: () => void,
+): () => void {
+  if (!active || dialogOpen) return () => {};
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) onExit();
   };
   target.addEventListener('keydown', onKeyDown);
   return () => target.removeEventListener('keydown', onKeyDown);
@@ -1215,7 +1253,11 @@ export function GanttBoard({
   useEffect(() => {
     saveGanttUi(ui);
   }, [ui]);
-  const { scale, anchor, open, closedGroups, leftHidden, hideDone, panelOpen, selection } = ui;
+  const [focusMode, setFocusMode] = useState(false);
+  const exitFocusRef = useRef<HTMLButtonElement>(null);
+  const savedScrollRef = useRef<number | null>(null);
+  const { scale, anchor, open, closedGroups, hideDone, selection } = ui;
+  const { leftHidden, panelOpen } = ganttChrome(ui, focusMode);
   const [scrollWidth, setScrollWidth] = useState(0);
   const [focus, setFocus] = useState<GanttFocus | null>(null);
   const pendingScroll = useRef(false);
@@ -1242,6 +1284,25 @@ export function GanttBoard({
       .finally(() => followPendingRef.current.delete(projectId));
   }
   const scrollRef = useRef<HTMLDivElement>(null);
+  const toggleFocus = () => {
+    if (focusMode) {
+      setFocusMode(false);
+      return;
+    }
+    savedScrollRef.current = scrollRef.current ? scrollRef.current.scrollLeft : null;
+    setFocusMode(true);
+  };
+  useEffect(() => {
+    if (!focusMode) return;
+    exitFocusRef.current?.focus();
+  }, [focusMode]);
+  useEffect(() => {
+    if (focusMode || savedScrollRef.current === null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollLeft = savedScrollRef.current;
+    savedScrollRef.current = null;
+  }, [focusMode, scrollWidth]);
   const [headPanning, setHeadPanning] = useState(false);
   const headPanRef = useRef<ReturnType<typeof ganttHeadPanStart> | null>(null);
   const headPanPointer = useRef<number | null>(null);
@@ -1335,8 +1396,12 @@ export function GanttBoard({
   }, [projects, ui, selection]);
 
   useEffect(
-    () => bindGanttEscape(window, editOpen, () => dispatch({ type: 'clearSelection' })),
-    [editOpen],
+    () => bindGanttEscape(window, editOpen || focusMode, () => dispatch({ type: 'clearSelection' })),
+    [editOpen, focusMode],
+  );
+  useEffect(
+    () => bindGanttFocusEscape(window, focusMode, editOpen, () => setFocusMode(false)),
+    [focusMode, editOpen],
   );
 
   const openEditNode = (projectId: number, seq: number) => {
@@ -1371,10 +1436,11 @@ export function GanttBoard({
 
   const dataRange = ganttDataRange(projects, hideDone);
   const baseV = gtView(scale, anchor ?? dataRange.first ?? today, dataRange.last);
-  const V = ganttViewForWidth(baseV, leftHidden, scrollWidth);
+  const hideLeft = focusMode;
+  const leftW = hideLeft ? 0 : leftHidden ? GT_LW_NARROW : GT_LW;
+  const V = ganttViewForWidth(baseV, leftW, scrollWidth);
   const dataMonths = ganttDataMonths(projects);
   const stats = gtStats(projects);
-  const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
   const leftOff = leftW;
 
   useEffect(() => {
@@ -1428,43 +1494,89 @@ export function GanttBoard({
     { key: 'year', label: '年' },
   ];
 
+  const focusToggle = (exit: boolean) => (
+    <button
+      type="button"
+      id="gt-focus-toggle"
+      ref={exit ? exitFocusRef : undefined}
+      className={`btn gt-focus-toggle${exit ? ' btn-primary' : ''}`}
+      aria-pressed={focusMode}
+      onClick={toggleFocus}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {exit ? (
+          <>
+            <path d="M3 8h5V3" />
+            <path d="M21 8h-5V3" />
+            <path d="M16 21v-5h5" />
+            <path d="M8 21v-5H3" />
+          </>
+        ) : (
+          <>
+            <path d="M8 3H3v5" />
+            <path d="M16 3h5v5" />
+            <path d="M21 16v5h-5" />
+            <path d="M3 16v5h5" />
+          </>
+        )}
+      </svg>
+      <span>{exit ? '退出专注（Esc）' : '专注模式'}</span>
+    </button>
+  );
+
   return (
-    <div className="gantt-board" data-tour="gantt-board">
+    <div className={`gantt-board${focusMode ? ' gt-focus-layer' : ''}`} data-tour="gantt-board">
       <div className="gt-toolbar">
         <div className="gt-nav" role="group" aria-label="切换时间范围">
-          <button
-            type="button"
-            id="gt-ltoggle"
-            className={`btn gt-arrow gt-ltoggle${leftHidden ? ' is-off' : ''}`}
-            aria-label={leftHidden ? '展开左表' : '收起左表'}
-            aria-pressed={leftHidden}
-            onClick={() => dispatch({ type: 'left' })}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M9 4v16" />
-              <path className="gt-lt-chev" d="M15 9l-3 3 3 3" />
-            </svg>
-          </button>
-          <label className="gt-hide-done">
-            <input
-              type="checkbox"
-              checked={hideDone}
-              onChange={(event) =>
-                dispatch({ type: 'hideDone', checked: event.target.checked })
-              }
-            />
-            <span>隐藏已完成</span>
-          </label>
+          {focusMode ? (
+            focusToggle(true)
+          ) : (
+            <>
+              <button
+                type="button"
+                id="gt-ltoggle"
+                className={`btn gt-arrow gt-ltoggle${leftHidden ? ' is-off' : ''}`}
+                aria-label={leftHidden ? '展开左表' : '收起左表'}
+                aria-pressed={leftHidden}
+                onClick={() => dispatch({ type: 'left' })}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M9 4v16" />
+                  <path className="gt-lt-chev" d="M15 9l-3 3 3 3" />
+                </svg>
+              </button>
+              <label className="gt-hide-done">
+                <input
+                  type="checkbox"
+                  checked={hideDone}
+                  onChange={(event) =>
+                    dispatch({ type: 'hideDone', checked: event.target.checked })
+                  }
+                />
+                <span>隐藏已完成</span>
+              </label>
+            </>
+          )}
           <button
             type="button"
             id="gt-prev"
@@ -1525,14 +1637,19 @@ export function GanttBoard({
             今天
           </button>
         </div>
-        <div id="gt-stats" className="gt-stats" aria-label="概况统计">
-          <span className="gt-stat">
-            完成率<b id="gs-rate">{stats.rate}</b>
-          </span>
-          <span className={`gt-stat${stats.late > 0 ? ' is-red' : ''}`}>
-            超期率<b id="gs-late">{stats.lateRate}</b>
-          </span>
-        </div>
+        {!focusMode && (
+          <>
+            <div id="gt-stats" className="gt-stats" aria-label="概况统计">
+              <span className="gt-stat">
+                完成率<b id="gs-rate">{stats.rate}</b>
+              </span>
+              <span className={`gt-stat${stats.late > 0 ? ' is-red' : ''}`}>
+                超期率<b id="gs-late">{stats.lateRate}</b>
+              </span>
+            </div>
+            {focusToggle(false)}
+          </>
+        )}
       </div>
       <div className="gt-legend-bar">
         <ul className="gt-legend" aria-label="图例">
@@ -1596,21 +1713,23 @@ export function GanttBoard({
             className={`gt-head${headPanning ? ' is-panning' : ''}`}
             onPointerDown={onHeadPointerDown}
           >
-            <div className="gt-lhead">
-              <span className="gt-c gt-c-arrow" />
-              <span className="gt-c gt-c-seq">序号</span>
-              <span className="gt-c gt-c-name">名称</span>
-              {!leftHidden && (
-                <>
-                  <span className="gt-c gt-c-owner">负责人</span>
-                  <span className="gt-c gt-c-ps">计划开始日</span>
-                  <span className="gt-c gt-c-pe">计划完成日</span>
-                  <span className="gt-c gt-c-ae">实际完成日</span>
-                </>
-              )}
-              <span className="gt-c gt-c-pg">进度%</span>
-              {!leftHidden && <span className="gt-c gt-c-st">状态</span>}
-            </div>
+            {!hideLeft && (
+              <div className="gt-lhead">
+                <span className="gt-c gt-c-arrow" />
+                <span className="gt-c gt-c-seq">序号</span>
+                <span className="gt-c gt-c-name">名称</span>
+                {!leftHidden && (
+                  <>
+                    <span className="gt-c gt-c-owner">负责人</span>
+                    <span className="gt-c gt-c-ps">计划开始日</span>
+                    <span className="gt-c gt-c-pe">计划完成日</span>
+                    <span className="gt-c gt-c-ae">实际完成日</span>
+                  </>
+                )}
+                <span className="gt-c gt-c-pg">进度%</span>
+                {!leftHidden && <span className="gt-c gt-c-st">状态</span>}
+              </div>
+            )}
             <GanttHead V={V} today={today} focus={focus} />
           </div>
           <GanttLines V={V} leftOff={leftOff} />
@@ -1630,6 +1749,7 @@ export function GanttBoard({
               today={today}
               V={V}
               leftHidden={leftHidden}
+              hideLeft={hideLeft}
               closedGroups={closedGroups}
               selection={visibleSelection}
               onSelectProject={selectProject}
@@ -1652,7 +1772,7 @@ export function GanttBoard({
           onToggle={() => dispatch({ type: 'panel' })}
           canEditNode={canEditNode}
         />
-      ) : (
+      ) : focusMode ? null : (
         <button
           type="button"
           className="gt-panel-open"

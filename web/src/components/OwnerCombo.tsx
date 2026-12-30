@@ -48,7 +48,7 @@ function buildOptions(
   rawQuery: string,
   staffOptions: StaffOption[] = [],
   variant: OwnerPickerVariant = 'owner',
-): { options: ComboOption[]; more: number } {
+): ComboOption[] {
   const active = activeOwnerOptions(accounts);
   const reviewer = variant === 'reviewer';
   const uncovered = reviewer ? active : uncoveredOwnerAccounts(accounts, staffOptions);
@@ -86,19 +86,24 @@ function buildOptions(
       key: `a-${account.id}`,
     })),
   ];
-  const shown = all.slice(0, 8);
-  const options: ComboOption[] = [...shown];
+  const options: ComboOption[] = [...all];
   if (trimmed) {
     options.push({
       kind: 'manual',
       name: trimmed,
-      label: all.length > 0
-        ? `仍按手填『${trimmed}』使用`
-        : `使用『${trimmed}』作为${reviewer ? '审核人' : '负责人'}（手填，不关联账号）`,
+      label: reviewer
+        ? all.length > 0
+          ? `仍按手填『${trimmed}』使用`
+          : `使用『${trimmed}』作为审核人（手填，不关联账号）`
+        : all.length > 0
+          ? `找不到？直接手填『${trimmed}』`
+          : `使用『${trimmed}』作为负责人（手填，不关联账号）`,
       key: 'manual',
     });
+  } else if (!reviewer) {
+    options.push({ kind: 'manual', name: '', label: '找不到？直接手填', key: 'manual' });
   }
-  return { options, more: Math.max(0, all.length - shown.length) };
+  return options;
 }
 
 export default function OwnerCombo({
@@ -134,7 +139,7 @@ export default function OwnerCombo({
   const inputRef = useRef<HTMLInputElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const listId = `${inputId}-list`;
-  const { options, more } = buildOptions(accounts, filterText, effectiveStaff, variant);
+  const options = buildOptions(accounts, filterText, effectiveStaff, variant);
   const hasClear = !!selected.name || text.trim().length > 0;
 
   useEffect(() => {
@@ -159,7 +164,7 @@ export default function OwnerCombo({
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [open, options.length, more, mode]);
+  }, [open, options.length, mode]);
 
   useEffect(() => {
     if (!open) return;
@@ -196,7 +201,7 @@ export default function OwnerCombo({
     setText(display);
     setFilterText(next);
     setOpen(true);
-    setActiveIdx(buildOptions(accounts, next, effectiveStaff, variant).options.length > 0 ? 0 : -1);
+    setActiveIdx(buildOptions(accounts, next, effectiveStaff, variant).length > 0 ? 0 : -1);
   }
 
   function close() {
@@ -215,8 +220,12 @@ export default function OwnerCombo({
         option.staff.account_id !== null,
         option.staff.account_id,
       );
-    } else {
+    } else if (option.name) {
       onPick(option.name, null, false);
+    } else {
+      // 固定手填入口：空输入时只聚焦输入框，不清空显示文本、不生成空负责人
+      setOpen(true);
+      inputRef.current?.focus();
     }
   }
 
@@ -324,12 +333,9 @@ export default function OwnerCombo({
                   selected.isAccount !== false;
                 const selectedManual =
                   option.kind === 'manual' &&
+                  option.name !== '' &&
                   option.name === selected.name &&
-                  selected.isAccount !== false
-                    ? false
-                    : option.kind === 'manual' &&
-                      option.name === selected.name &&
-                      selected.isAccount === false;
+                  selected.isAccount === false;
                 const isSelected = option.kind === 'account' ? selectedAccount : selectedManual;
                 return (
                   <div
@@ -358,9 +364,6 @@ export default function OwnerCombo({
                   </div>
                 );
               })}
-              {more > 0 && (
-                <div className="op-hint">还有 {more} 条，请继续输入缩小范围</div>
-              )}
             </>
           )}
         </div>
@@ -382,12 +385,9 @@ export default function OwnerCombo({
                   selected.isAccount !== false;
                 const selectedManual =
                   option.kind === 'manual' &&
+                  option.name !== '' &&
                   option.name === selected.name &&
-                  selected.isAccount !== false
-                    ? false
-                    : option.kind === 'manual' &&
-                      option.name === selected.name &&
-                      selected.isAccount === false;
+                  selected.isAccount === false;
                 const isSelected = option.kind === 'account' ? selectedAccount : selectedManual;
                 return (
                   <div
@@ -416,9 +416,6 @@ export default function OwnerCombo({
                   </div>
                 );
               })}
-              {more > 0 && (
-                <div className="op-hint">还有 {more} 条，请继续输入缩小范围</div>
-              )}
             </>
           )}
         </div>

@@ -13,6 +13,7 @@ import GanttPage, {
   GanttQuickPanel,
   GanttRows,
   bindGanttEscape,
+  bindGanttFocusEscape,
   ganttErrorMessage,
   ganttNodeEditForm,
   ganttNodeToProjectNode,
@@ -25,7 +26,9 @@ import {
   GT_PANEL_W,
   addDays,
   dayNum,
+  defaultLeftHidden,
   defaultPanelOpen,
+  ganttChrome,
   ganttSelectionVisible,
   nextUnfinishedNode,
   nodeIdentity,
@@ -68,6 +71,9 @@ import {
   visibleGanttProjects,
 } from './gantt/logic';
 import type { GanttNode, GanttProject } from './gantt/logic';
+import { collectElements, createHookHarness } from '../test-utils/hookHarness';
+import PeriodJump, { PeriodJumpView } from '../components/PeriodJump';
+import type { PeriodJumpViewProps } from '../components/PeriodJump';
 
 function makeProject(overrides: Partial<GanttProject> = {}): GanttProject {
   return {
@@ -609,7 +615,7 @@ describe('条与菱形规则', () => {
     const baseV = gtView('month', '2026-12-01');
     for (const width of [1440, 880]) {
       for (const leftHidden of [false, true]) {
-        const V = ganttViewForWidth(baseV, leftHidden, width - GT_PANEL_W - 8);
+        const V = ganttViewForWidth(baseV, leftHidden ? GT_LW_NARROW : GT_LW, width - GT_PANEL_W - 8);
         const html = renderToStaticMarkup(
           <GanttRows
             projects={projects()}
@@ -1821,7 +1827,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
       for (const anchor of ['2026-12-01', '2026-12-02', '2026-12-23', '2026-12-29']) {
         for (const width of [1440, 880]) {
           for (const leftHidden of [false, true]) {
-            const V = ganttViewForWidth(gtView(scale, anchor), leftHidden, width - GT_PANEL_W - 8);
+            const V = ganttViewForWidth(gtView(scale, anchor), leftHidden ? GT_LW_NARROW : GT_LW, width - GT_PANEL_W - 8);
             const html = renderToStaticMarkup(<GanttHead V={V} today={today} focus={null} />);
             const cells = cellsOf(html, cls);
             expect(cells.length).toBeGreaterThan(0);
@@ -1874,7 +1880,7 @@ describe('甘特时间轴按最早数据日期自适应', () => {
         for (const leftHidden of [false, true]) {
           const V = ganttViewForWidth(
             gtView('year', anchor, lastData),
-            leftHidden,
+            leftHidden ? GT_LW_NARROW : GT_LW,
             width - GT_PANEL_W - 8,
           );
           const html = renderToStaticMarkup(<GanttHead V={V} today={today} focus={null} />);
@@ -2235,7 +2241,7 @@ describe('左表收起窄左表', () => {
       for (const panelOpen of [false, true]) {
         const scrollW = 1440 - (panelOpen ? GT_PANEL_W + 8 : 0);
         const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
-        const V = ganttViewForWidth(baseV, leftHidden, scrollW);
+        const V = ganttViewForWidth(baseV, leftHidden ? GT_LW_NARROW : GT_LW, scrollW);
         const avail = scrollW - leftW;
         expect(V.gw).toBeGreaterThanOrEqual(baseV.gw);
         expect(leftW + V.gw).toBeGreaterThanOrEqual(scrollW);
@@ -2253,12 +2259,15 @@ describe('左表收起窄左表', () => {
       for (const panelOpen of [false, true]) {
         const scrollW = 880 - (panelOpen ? GT_PANEL_W + 8 : 0);
         const leftW = leftHidden ? GT_LW_NARROW : GT_LW;
-        const V = ganttViewForWidth(baseV, leftHidden, scrollW);
+        const V = ganttViewForWidth(baseV, leftHidden ? GT_LW_NARROW : GT_LW, scrollW);
         expect(V).toEqual(baseV);
         expect(V.px).toBe(30);
         expect(leftW + V.gw).toBeGreaterThan(scrollW);
       }
     }
+    const fullV = ganttViewForWidth(baseV, 0, 1416);
+    expect(fullV.gw).toBe(1416);
+    expect(fullV.px).toBeCloseTo(1416 / baseV.span);
   });
 
   it('窄态表头、项目行、节点行列序一致：箭头→序号→名称', () => {
@@ -2484,7 +2493,7 @@ describe('甘特分组标题收起/展开（G13）', () => {
     expect(restored).toEqual({
       ...legacy,
       closedGroups: {},
-      panelOpen: true,
+      panelOpen: false,
       selection: null,
     });
     saveGanttUi(restored);
@@ -3354,22 +3363,49 @@ describe('速览选中状态、面板按钮与 Esc', () => {
     expect(ganttUiReducer(same, { type: 'clearSelection' })).toBe(same);
   });
 
-  it('defaultPanelOpen 与窗口宽度默认：<1200 默认收起，≥1200 默认展开', () => {
-    expect(defaultPanelOpen(1199)).toBe(false);
-    expect(defaultPanelOpen(1200)).toBe(true);
-    vi.stubGlobal('window', { innerWidth: 1000 });
+  it('defaultPanelOpen 任意宽度默认收起；手动展开仍可持久化恢复与 toggle', () => {
+    for (const width of [880, 938, 1199, 1200, 1440, 1920]) {
+      expect(defaultPanelOpen(width)).toBe(false);
+    }
+    vi.stubGlobal('window', { innerWidth: 1440 });
     expect(initGanttUi('2026-12-18').panelOpen).toBe(false);
     expect(initialGanttUi('2026-12-18', { scale: 'month', anchor: null, open: {}, leftHidden: false, hideDone: false })).toMatchObject({
       panelOpen: false,
       selection: null,
       closedGroups: {},
     });
-    vi.stubGlobal('window', { innerWidth: 1440 });
-    expect(initGanttUi('2026-12-18').panelOpen).toBe(true);
-    expect(initialGanttUi('2026-12-18', { scale: 'month', anchor: null, open: {}, leftHidden: false, hideDone: false })).toMatchObject({
+    expect(initialGanttUi('2026-12-18', { scale: 'month', anchor: null, open: {}, leftHidden: false, hideDone: false, panelOpen: true })).toMatchObject({
       panelOpen: true,
-      selection: null,
     });
+    const opened = ganttUiReducer(initGanttUi('2026-12-18'), { type: 'panel' });
+    expect(opened.panelOpen).toBe(true);
+    expect(ganttUiReducer(opened, { type: 'panel' }).panelOpen).toBe(false);
+  });
+
+  it('窄窗（<1100）首次进入默认收起左表，手动展开后由快照保持；≥1100 默认展开', () => {
+    for (const width of [880, 938, 1099]) expect(defaultLeftHidden(width)).toBe(true);
+    for (const width of [1100, 1440, 1920]) expect(defaultLeftHidden(width)).toBe(false);
+    vi.stubGlobal('window', { innerWidth: 938 });
+    expect(initGanttUi('2026-12-18').leftHidden).toBe(true);
+    expect(initialGanttUi('2026-12-18', null).leftHidden).toBe(true);
+    const collapsed = renderToStaticMarkup(
+      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(collapsed).toContain('is-lhide');
+    expect(collapsed).not.toContain('gt-c-owner');
+    const expandedState = ganttUiReducer(initGanttUi('2026-12-18'), { type: 'left' });
+    expect(expandedState.leftHidden).toBe(false);
+    saveGanttUi(expandedState);
+    expect(initialGanttUi('2026-12-18', loadGanttUi()).leftHidden).toBe(false);
+    const expanded = renderToStaticMarkup(
+      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+    );
+    expect(expanded).not.toContain('is-lhide');
+    vi.stubGlobal('window', { innerWidth: 1100 });
+    expect(initGanttUi('2026-12-18').leftHidden).toBe(false);
+    vi.stubGlobal('window', { innerWidth: 1440 });
+    expect(initGanttUi('2026-12-18').leftHidden).toBe(false);
+    expect(initialGanttUi('2026-12-18', null).leftHidden).toBe(false);
   });
 
   it('快照恢复节点选中与面板展开，且读取副本不改原对象', () => {
@@ -3510,24 +3546,20 @@ describe('速览选中状态、面板按钮与 Esc', () => {
     expect(ganttSelectionVisible(projects, { ...base, open: { 1: true } }, { kind: 'node', projectId: 1, seq: 99 })).toBe(false);
   });
 
-  it('GanttBoard 窗口 <1200 默认收起展示右缘速览按钮；≥1200 默认展开', () => {
-    vi.stubGlobal('window', { innerWidth: 1000 });
-    const narrow = renderToStaticMarkup(
-      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
-    );
-    expect(narrow).not.toContain('class="gt-panel"');
-    expect(narrow).toContain('aria-label="展开速览"');
-    expect(narrow).toContain('gt-panel-open');
-    expect(narrow).toContain('>速览</button>');
-
-    vi.stubGlobal('window', { innerWidth: 1200 });
-    const wide = renderToStaticMarkup(
-      <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
-    );
-    expect(wide).toContain('class="gt-panel"');
-    expect(wide).toContain('aria-label="收起速览"');
-    expect(wide).toContain('gt-panel-hint');
-    expect(wide).not.toContain('aria-label="展开速览"');
+  it('GanttBoard 任意窗口宽度默认收起速览并展示右缘速览按钮与专注按钮', () => {
+    for (const width of [938, 1440]) {
+      vi.stubGlobal('window', { innerWidth: width });
+      const html = renderToStaticMarkup(
+        <GanttBoard projects={panelFixture()} today="2026-12-18" onOpenProject={() => undefined} />,
+      );
+      expect(html).not.toContain('class="gt-panel"');
+      expect(html).toContain('aria-label="展开速览"');
+      expect(html).toContain('gt-panel-open');
+      expect(html).toContain('>速览</button>');
+      expect(html).toContain('id="gt-focus-toggle"');
+      expect(html).toContain('专注模式');
+      expect(html).toContain('aria-pressed="false"');
+    }
   });
 
   it('GanttBoard 恢复面板展开与项目选中；选中行/条带选中态，面板展示项目速览', () => {
@@ -4457,5 +4489,338 @@ describe('甘特表头按住拖拽横向平移', () => {
     expect(pan.scrollLeft).toBe(600);
     expect(loadGanttUi()?.anchor).toBe('2026-09-01');
     expect(loadGanttUi()?.selection).toEqual({ kind: 'project', id: 1 });
+  });
+});
+
+describe('专注模式：默认关速览、固定全屏层、Esc/退出恢复与聚焦', () => {
+  afterEach(() => {
+    clearGanttUi();
+    vi.unstubAllGlobals();
+  });
+
+  function stubWindow() {
+    const listeners = new Map<string, ((event: KeyboardEvent) => void)[]>();
+    const docListeners = new Map<string, ((event: KeyboardEvent) => void)[]>();
+    const win = {
+      innerWidth: 1440,
+      innerHeight: 800,
+      addEventListener: (type: string, fn: (event: KeyboardEvent) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: (event: KeyboardEvent) => void) => {
+        listeners.set(type, (listeners.get(type) ?? []).filter((item) => item !== fn));
+      },
+    };
+    const doc = {
+      addEventListener: (type: string, fn: (event: KeyboardEvent) => void) => {
+        const list = docListeners.get(type) ?? [];
+        list.push(fn);
+        docListeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: (event: KeyboardEvent) => void) => {
+        docListeners.set(type, (docListeners.get(type) ?? []).filter((item) => item !== fn));
+      },
+    };
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    return {
+      listeners,
+      docListeners,
+      fireEscape: () => {
+        let prevented = false;
+        const event = {
+          key: 'Escape',
+          get defaultPrevented() {
+            return prevented;
+          },
+          preventDefault() {
+            prevented = true;
+          },
+        } as unknown as KeyboardEvent;
+        (docListeners.get('keydown') ?? []).slice().forEach((fn) => fn(event));
+        (listeners.get('keydown') ?? []).slice().forEach((fn) => fn(event));
+        return event;
+      },
+    };
+  }
+
+  function applyRef(el: TestElementLike | undefined, value: unknown) {
+    if (!el) throw new Error('ref target not found');
+    const ref =
+      (el as unknown as { ref?: unknown }).ref ??
+      (el.props as unknown as { ref?: unknown }).ref;
+    if (ref && typeof ref === 'object') (ref as { current: unknown }).current = value;
+  }
+
+  type TestElementLike = ReturnType<typeof collectElements>[number];
+
+  it('ganttChrome：专注只叠加显示层，进入前 leftHidden/panelOpen 不被改写，退出恢复原值', () => {
+    expect(ganttChrome({ leftHidden: false, panelOpen: true }, true)).toEqual({
+      leftHidden: true,
+      panelOpen: false,
+    });
+    expect(ganttChrome({ leftHidden: false, panelOpen: true }, false)).toEqual({
+      leftHidden: false,
+      panelOpen: true,
+    });
+    expect(ganttChrome({ leftHidden: true, panelOpen: false }, true)).toEqual({
+      leftHidden: true,
+      panelOpen: false,
+    });
+  });
+
+  it('bindGanttFocusEscape：仅专注激活且无弹窗时响应 Esc，preventDefault 后不抢', () => {
+    const add = vi.fn();
+    const remove = vi.fn();
+    const target = { addEventListener: add, removeEventListener: remove } as unknown as Pick<
+      Window,
+      'addEventListener' | 'removeEventListener'
+    >;
+    const onExit = vi.fn();
+    const cleanup = bindGanttFocusEscape(target, true, false, onExit);
+    expect(add).toHaveBeenCalledWith('keydown', expect.any(Function));
+    const handler = add.mock.calls[0][1] as (event: KeyboardEvent) => void;
+    handler({ key: 'Escape', defaultPrevented: false } as KeyboardEvent);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    handler({ key: 'Escape', defaultPrevented: true } as KeyboardEvent);
+    handler({ key: 'Enter', defaultPrevented: false } as KeyboardEvent);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    cleanup();
+    expect(remove).toHaveBeenCalledWith('keydown', handler);
+
+    const add2 = vi.fn();
+    bindGanttFocusEscape(
+      { addEventListener: add2, removeEventListener: vi.fn() } as unknown as Pick<
+        Window,
+        'addEventListener' | 'removeEventListener'
+      >,
+      true,
+      true,
+      onExit,
+    );
+    const add3 = vi.fn();
+    bindGanttFocusEscape(
+      { addEventListener: add3, removeEventListener: vi.fn() } as unknown as Pick<
+        Window,
+        'addEventListener' | 'removeEventListener'
+      >,
+      false,
+      false,
+      onExit,
+    );
+    expect(add2).not.toHaveBeenCalled();
+    expect(add3).not.toHaveBeenCalled();
+  });
+
+  it('GanttBoard 专注模式：进入隐藏左表/面板、时间轴满宽、退出与 Esc 恢复原状态、焦点落退出按钮、滚动恢复', () => {
+    const win = stubWindow();
+    const today = '2026-12-18';
+    saveGanttUi({ ...initGanttUi(today, true), leftHidden: false, panelOpen: true });
+    const h = createHookHarness(GanttBoard, {
+      projects: panelFixture(),
+      today,
+      onOpenProject: () => undefined,
+    });
+    h.runEffects();
+    const root = () => h.tree();
+    const bySelector = (pred: (el: TestElementLike) => boolean) =>
+      collectElements(root()).find(pred);
+    const allByClass = (cls: string) =>
+      collectElements(root()).filter(
+        (el) =>
+          typeof el.props.className === 'string' &&
+          el.props.className.split(/\s+/).includes(cls),
+      );
+    const styleOf = (el: TestElementLike) => el.props.style as Record<string, string>;
+    expect(root().props.className).toBe('gantt-board');
+    expect(bySelector((el) => el.type === GanttQuickPanel)).toBeTruthy();
+    expect(allByClass('gt-lhead')).toHaveLength(1);
+    expect(bySelector((el) => el.type === GanttRows)!.props.hideLeft).toBe(false);
+    const normalGrid = bySelector((el) => el.props.id === 'gt-grid')!;
+    expect(styleOf(normalGrid)['--lw']).toBe(`${GT_LW}px`);
+    expect(bySelector((el) => el.type === GanttFocusOverlay)?.props.leftOff).toBe(GT_LW);
+
+    const scroll = { scrollLeft: 180, clientWidth: 1200, scrollWidth: 1500 };
+    applyRef(bySelector((el) => el.props.id === 'gt-scroll'), scroll);
+    const enter = () => bySelector((el) => el.props.id === 'gt-focus-toggle')!;
+    expect(enter().props['aria-pressed']).toBe(false);
+    (enter().props.onClick as () => void)();
+    h.render();
+    const exit = bySelector((el) => el.props.id === 'gt-focus-toggle')!;
+    expect(root().props.className).toBe('gantt-board gt-focus-layer');
+    expect(bySelector((el) => el.type === GanttQuickPanel)).toBeFalsy();
+    expect(
+      collectElements(root()).some((el) => el.props.className === 'gt-panel-open'),
+    ).toBe(false);
+    expect(exit.props['aria-pressed']).toBe(true);
+    expect(collectElements(exit).some((el) => el.props.children === '退出专注（Esc）')).toBe(true);
+    expect(bySelector((el) => el.props.id === 'gt-ltoggle')).toBeFalsy();
+    expect(allByClass('gt-lhead')).toHaveLength(0);
+    expect(bySelector((el) => el.type === GanttRows)!.props.hideLeft).toBe(true);
+    const grid = bySelector((el) => el.props.id === 'gt-grid')!;
+    expect(String(grid.props.className)).toContain('is-lhide');
+    expect(styleOf(grid)['--lw']).toBe('0px');
+    expect(styleOf(grid).width).toBe(styleOf(grid)['--gw']);
+    expect(bySelector((el) => el.type === GanttFocusOverlay)?.props.leftOff).toBe(0);
+    const focusSpy = vi.fn();
+    applyRef(exit, { focus: focusSpy });
+    h.runEffects();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(scroll.scrollLeft).toBe(180);
+
+    scroll.scrollLeft = 0;
+    win.fireEscape();
+    h.render();
+    h.runEffects();
+    expect(root().props.className).toBe('gantt-board');
+    expect(bySelector((el) => el.type === GanttQuickPanel)).toBeTruthy();
+    expect(bySelector((el) => el.props.id === 'gt-ltoggle')).toBeTruthy();
+    expect(allByClass('gt-lhead')).toHaveLength(1);
+    expect(bySelector((el) => el.type === GanttRows)!.props.hideLeft).toBe(false);
+    expect(
+      String(bySelector((el) => el.props.id === 'gt-grid')!.props.className),
+    ).not.toContain('is-lhide');
+    const restoredGrid = bySelector((el) => el.props.id === 'gt-grid')!;
+    expect(styleOf(restoredGrid)['--lw']).toBe(`${GT_LW}px`);
+    expect(bySelector((el) => el.type === GanttFocusOverlay)?.props.leftOff).toBe(GT_LW);
+    expect(bySelector((el) => el.props.id === 'gt-focus-toggle')!.props['aria-pressed']).toBe(
+      false,
+    );
+    expect(scroll.scrollLeft).toBe(180);
+
+    // 再次进入后点按钮退出，同样恢复面板与左表
+    (bySelector((el) => el.props.id === 'gt-focus-toggle')!.props.onClick as () => void)();
+    h.render();
+    h.runEffects();
+    expect(root().props.className).toBe('gantt-board gt-focus-layer');
+    expect(allByClass('gt-lhead')).toHaveLength(0);
+    expect(bySelector((el) => el.type === GanttRows)!.props.hideLeft).toBe(true);
+    (bySelector((el) => el.props.id === 'gt-focus-toggle')!.props.onClick as () => void)();
+    h.render();
+    h.runEffects();
+    expect(root().props.className).toBe('gantt-board');
+    expect(bySelector((el) => el.type === GanttQuickPanel)).toBeTruthy();
+    expect(allByClass('gt-lhead')).toHaveLength(1);
+    expect(bySelector((el) => el.type === GanttRows)!.props.hideLeft).toBe(false);
+  });
+
+  it('GanttRows hideLeft：不渲染左表，保留行选择/点击/键盘与空态提示', () => {
+    const onSelectProject = vi.fn();
+    const onSelectNode = vi.fn();
+    const V = ganttViewForWidth(gtView('month', '2026-12-01'), 0, 1416);
+    const h = createHookHarness(GanttRows, {
+      projects: panelFixture(),
+      open: { 1: true },
+      hideDone: false,
+      today: '2026-12-18',
+      V,
+      hideLeft: true,
+      onSelectProject,
+      onSelectNode,
+      onToggleProject: () => undefined,
+    });
+    const els = collectElements(h.tree());
+    const hasClass = (el: TestElementLike, cls: string) =>
+      typeof el.props.className === 'string' &&
+      el.props.className.split(/\s+/).includes(cls);
+    expect(els.some((el) => hasClass(el, 'gt-l'))).toBe(false);
+    expect(els.some((el) => hasClass(el, 'gt-r'))).toBe(true);
+    const projectRow = els.find((el) => hasClass(el, 'gt-prow'))!;
+    expect(projectRow.props.tabIndex).toBe(0);
+    (projectRow.props.onClick as () => void)();
+    expect(onSelectProject).toHaveBeenCalledWith(1);
+    const prevent = vi.fn();
+    (projectRow.props.onKeyDown as (e: { key: string; preventDefault: () => void }) => void)({
+      key: 'Enter',
+      preventDefault: prevent,
+    });
+    expect(prevent).toHaveBeenCalledTimes(1);
+    expect(onSelectProject).toHaveBeenCalledTimes(2);
+    const nodeRow = els.find((el) => hasClass(el, 'gt-nrow'))!;
+    expect(nodeRow.props.tabIndex).toBe(0);
+    (nodeRow.props.onClick as () => void)();
+    expect(onSelectNode).toHaveBeenCalledWith(1, nodeRow.props['data-seq']);
+    const nodePrevent = vi.fn();
+    (nodeRow.props.onKeyDown as (e: { key: string; preventDefault: () => void }) => void)({
+      key: ' ',
+      preventDefault: nodePrevent,
+    });
+    expect(nodePrevent).toHaveBeenCalledTimes(1);
+    expect(onSelectNode).toHaveBeenCalledTimes(2);
+
+    const emptyHtml = renderToStaticMarkup(
+      <GanttRows
+        projects={[]}
+        open={{}}
+        hideDone={false}
+        today="2026-12-18"
+        V={V}
+        hideLeft
+        onSelectProject={() => undefined}
+        onSelectNode={() => undefined}
+        onToggleProject={() => undefined}
+      />,
+    );
+    expect(emptyHtml).not.toContain('class="gt-l"');
+    expect(emptyHtml).toContain(
+      '<div class="gt-r"><span class="gt-empty">没有未完成项目</span></div>',
+    );
+  });
+
+  it('专注模式内打开时间范围面板：首次 Esc 只关面板，再次 Esc 才退出专注', () => {
+    const win = stubWindow();
+    const today = '2026-12-18';
+    saveGanttUi({ ...initGanttUi(today, true), leftHidden: false, panelOpen: false });
+    const h = createHookHarness(GanttBoard, {
+      projects: panelFixture(),
+      today,
+      onOpenProject: () => undefined,
+    });
+    h.runEffects();
+    const boardEls = () => collectElements(h.tree());
+    const byId = (id: string) => boardEls().find((el) => el.props.id === id)!;
+    (byId('gt-focus-toggle').props.onClick as () => void)();
+    h.render();
+    h.runEffects();
+    expect(h.tree().props.className).toBe('gantt-board gt-focus-layer');
+    expect(byId('gt-focus-toggle').props['aria-pressed']).toBe(true);
+
+    const jump = createHookHarness(PeriodJump, {
+      scale: 'month',
+      start: '2026-12-01',
+      label: '2026 年 12 月',
+      dataMonths: ['2026-12'],
+      onJump: () => undefined,
+    });
+    jump.runEffects();
+    const jumpEls = () =>
+      collectElements(
+        PeriodJumpView(jump.tree().props as unknown as PeriodJumpViewProps),
+      );
+    const jumpById = (id: string) => jumpEls().find((el) => el.props.id === id)!;
+    (jumpById('gt-month').props.onClick as () => void)();
+    jump.render();
+    jump.runEffects();
+    expect(jumpById('gt-month').props['aria-expanded']).toBe(true);
+    expect(jumpById('gt-panel').props.hidden).toBe(false);
+    expect(win.docListeners.get('keydown') ?? []).toHaveLength(1);
+
+    win.fireEscape();
+    jump.render();
+    jump.runEffects();
+    expect(jumpById('gt-month').props['aria-expanded']).toBe(false);
+    expect(jumpById('gt-panel').props.hidden).toBe(true);
+    expect(win.docListeners.get('keydown') ?? []).toHaveLength(0);
+    h.render();
+    expect(h.tree().props.className).toBe('gantt-board gt-focus-layer');
+    expect(byId('gt-focus-toggle').props['aria-pressed']).toBe(true);
+
+    win.fireEscape();
+    h.render();
+    h.runEffects();
+    expect(h.tree().props.className).toBe('gantt-board');
+    expect(byId('gt-focus-toggle').props['aria-pressed']).toBe(false);
   });
 });

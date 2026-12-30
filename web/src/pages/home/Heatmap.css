@@ -10,6 +10,14 @@
   --brand-soft: #eaf2f7;
   --brand-line: #b9d3e3;
   --danger: #c9302c;
+  --heat-l0: #b4bdc6;
+  --heat-l1: #59a5d8;
+  --heat-l2: #2d85bf;
+  --heat-l3: #2a6f97;
+  --heat-i0: #87a1b2;
+  --heat-i1: #4c88b1;
+  --heat-i2: #3c6b8b;
+  --heat-i3: #305670;
   --gap: 2px;
   min-width: 0;
   font-variant-numeric: tabular-nums;
@@ -442,21 +450,6 @@
   pointer-events: none;
 }
 
-.hm .ly.tile {
-  background-size: 118.1818% 118.1818%;
-  clip-path: inset(0);
-}
-
-@media (min-resolution: 3dppx) {
-  .hm .ly.tile {
-    background-size: 111.4286% 111.4286%;
-  }
-}
-
-.hm .dbig .ly.tile {
-  background-size: 112.2807% 112.2807%;
-}
-
 .hm .cell .ly {
   transition: transform 0.1s ease;
 }
@@ -470,87 +463,97 @@
   outline-offset: 1px;
 }
 
-.hm .t0 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-liq-t0-13.png') 1x,
-    url('../../assets/heatmap/cell-liq-t0-26.png') 2x,
-    url('../../assets/heatmap/cell-liq-t0-39.png') 3x
-  );
+.hm .cell.t0,
+.hm .sw.t0,
+.hm .dbig.t0 {
+  background-color: var(--heat-l0);
 }
 
-.hm .t1 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-liq-t1-13.png') 1x,
-    url('../../assets/heatmap/cell-liq-t1-26.png') 2x,
-    url('../../assets/heatmap/cell-liq-t1-39.png') 3x
-  );
+.hm .cell.t1,
+.hm .sw.t1,
+.hm .dbig.t1 {
+  background-color: var(--heat-l1);
 }
 
-.hm .t2 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-liq-t2-13.png') 1x,
-    url('../../assets/heatmap/cell-liq-t2-26.png') 2x,
-    url('../../assets/heatmap/cell-liq-t2-39.png') 3x
-  );
+.hm .cell.t2,
+.hm .sw.t2,
+.hm .dbig.t2 {
+  background-color: var(--heat-l2);
 }
 
-.hm .t3 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-liq-t3-13.png') 1x,
-    url('../../assets/heatmap/cell-liq-t3-26.png') 2x,
-    url('../../assets/heatmap/cell-liq-t3-39.png') 3x
-  );
+.hm .cell.t3,
+.hm .sw.t3,
+.hm .dbig.t3 {
+  background-color: var(--heat-l3);
 }
 
-.hm .i0 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-ice-t0-13.png') 1x,
-    url('../../assets/heatmap/cell-ice-t0-26.png') 2x,
-    url('../../assets/heatmap/cell-ice-t0-39.png') 3x
-  );
+.hm .cell.i0,
+.hm .sw.i0,
+.hm .dbig.i0 {
+  background-color: var(--heat-i0);
 }
 
-.hm .i1 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-ice-t1-13.png') 1x,
-    url('../../assets/heatmap/cell-ice-t1-26.png') 2x,
-    url('../../assets/heatmap/cell-ice-t1-39.png') 3x
-  );
+.hm .cell.i1,
+.hm .sw.i1,
+.hm .dbig.i1 {
+  background-color: var(--heat-i1);
 }
 
-.hm .i2 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-ice-t2-13.png') 1x,
-    url('../../assets/heatmap/cell-ice-t2-26.png') 2x,
-    url('../../assets/heatmap/cell-ice-t2-39.png') 3x
-  );
+.hm .cell.i2,
+.hm .sw.i2,
+.hm .dbig.i2 {
+  background-color: var(--heat-i2);
 }
 
-.hm .i3 .ly.tile {
-  background-image: image-set(
-    url('../../assets/heatmap/cell-ice-t3-13.png') 1x,
-    url('../../assets/heatmap/cell-ice-t3-26.png') 2x,
-    url('../../assets/heatmap/cell-ice-t3-39.png') 3x
+.hm .cell.i3,
+.hm .sw.i3,
+.hm .dbig.i3 {
+  background-color: var(--heat-i3);
+}
+
+.hm .cell,
+.hm .sw,
+.hm .dbig {
+  box-shadow: inset 0 0 0 1px rgba(31, 35, 41, 0.12);
+}
+
+.hm .cell.i0,
+.hm .cell.i1,
+.hm .cell.i2,
+.hm .cell.i3,
+.hm .sw.i0,
+.hm .sw.i1,
+.hm .sw.i2,
+.hm .sw.i3,
+.hm .dbig.i0,
+.hm .dbig.i1,
+.hm .dbig.i2,
+.hm .dbig.i3 {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(12, 36, 60, 0.35) 0 1.5px,
+    transparent 1.5px 5px
   );
+  box-shadow: inset 0 0 0 1px rgba(12, 36, 60, 0.35);
 }
 
 .hm .ly.ov-dot {
   inset: auto;
   left: 69%;
   top: 31%;
-  width: 54%;
-  height: 54%;
-  margin-left: -27%;
-  margin-top: -27%;
+  width: 62%;
+  height: 62%;
+  margin-left: -31%;
+  margin-top: -31%;
   border-radius: 50%;
-  background: #c9302c;
-  border: 1px solid #fff;
+  background: var(--danger);
+  border: 1.5px solid #fff;
 }
 
 .hm .ly.ov-today {
   inset: 0;
-  border-radius: 1px;
-  box-shadow: inset 0 0 0 1px #2a6f97;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 2px var(--ink);
 }
 
 .hm .dbig .ly.ov-dot {
@@ -559,7 +562,7 @@
 
 .hm .dbig .ly.ov-today {
   border-radius: 5px;
-  box-shadow: inset 0 0 0 5.5px #2a6f97;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 5.5px var(--ink);
 }
 
 .hm .cell.qc {
@@ -631,51 +634,6 @@
   box-shadow: 0 1px 1px rgba(31, 35, 41, 0.12);
 }
 
-.hm .cell.qc .ly.tile,
-.hm .cell.mc .ly.tile {
-  background-size: 112.2807% 112.2807%;
-}
-
-.hm .cell.qc.t0 .ly.tile,
-.hm .cell.mc.t0 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-liq-t0-128.png');
-}
-
-.hm .cell.qc.t1 .ly.tile,
-.hm .cell.mc.t1 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-liq-t1-128.png');
-}
-
-.hm .cell.qc.t2 .ly.tile,
-.hm .cell.mc.t2 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-liq-t2-128.png');
-}
-
-.hm .cell.qc.t3 .ly.tile,
-.hm .cell.mc.t3 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-liq-t3-128.png');
-}
-
-.hm .cell.qc.i0 .ly.tile,
-.hm .cell.mc.i0 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-ice-t0-128.png');
-}
-
-.hm .cell.qc.i1 .ly.tile,
-.hm .cell.mc.i1 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-ice-t1-128.png');
-}
-
-.hm .cell.qc.i2 .ly.tile,
-.hm .cell.mc.i2 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-ice-t2-128.png');
-}
-
-.hm .cell.qc.i3 .ly.tile,
-.hm .cell.mc.i3 .ly.tile {
-  background-image: url('../../assets/heatmap/cell-ice-t3-128.png');
-}
-
 .hm .cell.qc .ly.ov-dot,
 .hm .cell.mc .ly.ov-dot {
   border-width: 2px;
@@ -713,6 +671,7 @@
   width: 64px;
   height: 64px;
   flex: 0 0 auto;
+  border-radius: 2px;
 }
 
 .hm .chips {
@@ -951,6 +910,7 @@
   width: 13px;
   height: 13px;
   flex: 0 0 13px;
+  border-radius: 2px;
 }
 
 .hm .lgsub {

@@ -344,24 +344,31 @@ export type GanttUiAction =
   | { type: 'selectNode'; projectId: number; seq: number }
   | { type: 'clearSelection' };
 
-export function defaultPanelOpen(windowWidth: number): boolean {
-  return windowWidth >= 1200;
+// v0.24.1：宽屏也默认收起速览面板，把宽度留给时间轴；用户手动展开照旧记住
+export function defaultPanelOpen(_windowWidth = 0): boolean {
+  return false;
 }
 
 function windowWidth(): number {
-  return typeof window === 'undefined' ? 1200 : window.innerWidth;
+  return typeof window === 'undefined' ? 1440 : window.innerWidth;
+}
+
+// v0.24.1：窄窗首次进入默认收起左表（保留 220 窄表），把宽度让给时间轴；用户手动展开由快照记住
+export function defaultLeftHidden(width: number): boolean {
+  return width < 1100;
 }
 
 export function initGanttUi(
   today: string,
-  panelOpen: boolean = defaultPanelOpen(windowWidth()),
+  panelOpen: boolean = defaultPanelOpen(),
+  leftHidden: boolean = defaultLeftHidden(windowWidth()),
 ): GanttUiState {
   return {
     scale: 'month',
     anchor: `${today.slice(0, 7)}-01`,
     open: {},
     closedGroups: {},
-    leftHidden: false,
+    leftHidden,
     hideDone: false,
     panelOpen,
     selection: null,
@@ -434,7 +441,7 @@ export function initialGanttUi(today: string, saved: unknown): GanttUiState {
   const s = saved as Record<string, unknown>;
   const { scale, anchor, open, closedGroups, leftHidden, hideDone } = s;
   const groups = closedGroups === undefined ? {} : closedGroups;
-  const panelOpen = s.panelOpen === undefined ? defaultPanelOpen(windowWidth()) : s.panelOpen;
+  const panelOpen = s.panelOpen === undefined ? defaultPanelOpen() : s.panelOpen;
   const selection = s.selection === undefined ? null : s.selection;
   if (
     !isGanttScale(scale) ||
@@ -593,12 +600,20 @@ export function gtView(scale: GanttScale, startIso: string, lastData?: string | 
   };
 }
 
+// 专注模式只覆盖显示层：不改 reducer 里的 leftHidden / panelOpen，退出即恢复进入前状态
+export function ganttChrome(
+  ui: Pick<GanttUiState, 'leftHidden' | 'panelOpen'>,
+  focus: boolean,
+): Pick<GanttUiState, 'leftHidden' | 'panelOpen'> {
+  return { leftHidden: focus || ui.leftHidden, panelOpen: !focus && ui.panelOpen };
+}
+
 export function ganttViewForWidth(
   baseV: GanttView,
-  leftHidden: boolean,
+  leftW: number,
   scrollWidth: number,
 ): GanttView {
-  const avail = scrollWidth - (leftHidden ? GT_LW_NARROW : GT_LW);
+  const avail = scrollWidth - leftW;
   return scrollWidth > 0 && avail > baseV.gw
     ? { ...baseV, px: avail / baseV.span, gw: avail }
     : baseV;

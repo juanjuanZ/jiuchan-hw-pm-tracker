@@ -143,28 +143,35 @@ describe('OwnerPicker pure helpers', () => {
     expect(ownerOptionLabel(duplicated[1], duplicated)).toBe('卡罗尔');
   });
 
-  it('lists only active accounts when the query is empty', () => {
+  it('lists only active accounts when the query is empty, then the fixed manual entry', () => {
     const options = ownerOptionsFor(accounts, '');
-    expect(options.map((o) => (o.kind === 'account' ? o.account.id : o.kind))).toEqual([2, 4]);
-    expect(options.every((o) => o.kind === 'account')).toBe(true);
+    expect(options.map((o) => (o.kind === 'account' ? o.account.id : o.kind))).toEqual([
+      2,
+      4,
+      'manual',
+    ]);
+    expect(options[2]).toEqual({ kind: 'manual', name: '', label: '找不到？直接手填' });
   });
 
   it('filters by display name, username or job role, ignoring case, width and outer spaces', () => {
     expect(normalizeOwnerSearch('  ＡＬＩＣＥ  ')).toBe('alice');
+    const accountIds = (options: ReturnType<typeof ownerOptionsFor>) =>
+      options.filter((o) => o.kind === 'account').map((o) => o.account.id);
     const byName = ownerOptionsFor(accounts, '丽');
-    expect(byName.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([2]);
+    expect(accountIds(byName)).toEqual([2]);
+    expect(byName.at(-1)).toMatchObject({ kind: 'manual', name: '丽' });
     const byUsername = ownerOptionsFor(accounts, ' CAROL ');
-    expect(byUsername.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
+    expect(accountIds(byUsername)).toEqual([4]);
     const byFullWidth = ownerOptionsFor(accounts, 'ＡＬＩＣＥ');
-    expect(byFullWidth.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([2]);
+    expect(accountIds(byFullWidth)).toEqual([2]);
     const byRole = ownerOptionsFor(accounts, '结构工程师');
-    expect(byRole.map((o) => (o.kind === 'account' ? o.account.id : 0))).toEqual([4]);
+    expect(accountIds(byRole)).toEqual([4]);
     const inactive = ownerOptionsFor(accounts, '鲍勃');
     expect(inactive).toHaveLength(1);
     expect(inactive[0]).toMatchObject({ kind: 'manual', name: '鲍勃' });
   });
 
-  it('offers a manual first option only when the query matches no account', () => {
+  it('keeps a fixed manual entry at the end for blank, matched and unmatched queries', () => {
     const none = ownerOptionsFor(accounts, ' 外部人员 ');
     expect(none).toHaveLength(1);
     expect(none[0]).toMatchObject({
@@ -173,11 +180,17 @@ describe('OwnerPicker pure helpers', () => {
       label: '使用『外部人员』作为负责人（手填，不关联账号）',
     });
     const blank = ownerOptionsFor(accounts, '   ');
-    expect(blank.every((o) => o.kind === 'account')).toBe(true);
-    expect(blank).toHaveLength(2);
+    expect(blank).toHaveLength(3);
+    expect(blank.slice(0, 2).every((o) => o.kind === 'account')).toBe(true);
+    expect(blank[2]).toEqual({ kind: 'manual', name: '', label: '找不到？直接手填' });
     const matched = ownerOptionsFor(accounts, '爱丽丝');
-    expect(matched.every((o) => o.kind === 'account')).toBe(true);
-    expect(matched).toHaveLength(1);
+    expect(matched).toHaveLength(2);
+    expect(matched[0]).toMatchObject({ kind: 'account', account: { id: 2 } });
+    expect(matched[1]).toEqual({
+      kind: 'manual',
+      name: '爱丽丝',
+      label: '找不到？直接手填『爱丽丝』',
+    });
   });
 
   it('selecting an account fills owner_account_id, display_name and job_role', () => {
@@ -604,7 +617,7 @@ describe('OwnerPicker staff options', () => {
             ? `a${option.account.id}`
             : 'manual',
       ),
-    ).toEqual(['s11', 's12', 's13', 's14', 's15', 's16', 'a2']);
+    ).toEqual(['s11', 's12', 's13', 's14', 's15', 's16', 'a2', 'manual']);
     expect(options.some((option) => option.kind === 'account' && option.account.id === 4)).toBe(false);
     const linked = options.find((option) => option.kind === 'staff' && option.staff.id === 11);
     expect(linked).toMatchObject({ kind: 'staff', label: '卡罗尔 · 结构工程师' });
@@ -627,12 +640,12 @@ describe('OwnerPicker staff options', () => {
       ownerOptionsFor(accounts, query, staffOptions).map((option) =>
         option.kind === 'staff' ? option.staff.id : option.kind,
       );
-    expect(ids('研发部')).toEqual([11]);
-    expect(ids(' 品质部 ')).toEqual([12]);
-    expect(ids('非系统岗位')).toEqual([13]);
-    expect(ids('品质主管')).toEqual([12, 14]);
-    expect(ids('结构工程师')).toEqual([11, 13, 14, 15]);
-    expect(ids('员工丙')).toEqual([13]);
+    expect(ids('研发部')).toEqual([11, 'manual']);
+    expect(ids(' 品质部 ')).toEqual([12, 'manual']);
+    expect(ids('非系统岗位')).toEqual([13, 'manual']);
+    expect(ids('品质主管')).toEqual([12, 14, 'manual']);
+    expect(ids('结构工程师')).toEqual([11, 13, 14, 15, 'manual']);
+    expect(ids('员工丙')).toEqual([13, 'manual']);
   });
 
   it('only auto-fills roles that are in the 15 owner roles and keeps the current role otherwise', () => {
@@ -678,7 +691,7 @@ describe('OwnerPicker staff options', () => {
       },
     ]);
     const fallback = ownerOptionsFor(accounts, '', []);
-    expect(fallback.map((option) => (option.kind === 'account' ? option.account.id : option.kind))).toEqual([2, 4]);
+    expect(fallback.map((option) => (option.kind === 'account' ? option.account.id : option.kind))).toEqual([2, 4, 'manual']);
   });
 
   it('opens filtered staff options in the picker and emits linked or unlinked selections', () => {
@@ -698,7 +711,10 @@ describe('OwnerPicker staff options', () => {
     (inputOf().props.onChange as (event: unknown) => void)({ target: { value: '研发部' } });
     h.render();
     const options = () => collectElements(h.tree()).filter((el) => el.type === 'li');
-    expect(options().map((el) => el.props.children)).toEqual(['卡罗尔 · 结构工程师']);
+    expect(options().map((el) => el.props.children)).toEqual([
+      '卡罗尔 · 结构工程师',
+      '找不到？直接手填『研发部』',
+    ]);
     (options()[0].props.onClick as () => void)();
     expect(changes).toEqual([
       { owner: '卡罗尔', owner_role: '结构工程师', owner_account_id: 4 },
@@ -720,7 +736,10 @@ describe('OwnerPicker staff options', () => {
     (inputOf2().props.onChange as (event: unknown) => void)({ target: { value: '员工丙' } });
     h2.render();
     const unlinked = collectElements(h2.tree()).filter((el) => el.type === 'li');
-    expect(unlinked.map((el) => el.props.children)).toEqual(['员工丙 · 非系统岗位']);
+    expect(unlinked.map((el) => el.props.children)).toEqual([
+      '员工丙 · 非系统岗位',
+      '找不到？直接手填『员工丙』',
+    ]);
     (unlinked[0].props.onClick as () => void)();
     expect(unlinkedChanges).toEqual([
       { owner: '员工丙', owner_role: '交付经理', owner_account_id: null },
@@ -736,7 +755,208 @@ describe('OwnerPicker staff options', () => {
       collectElements(h.tree())
         .filter((el) => el.type === 'li')
         .map((el) => el.props.children),
-    ).toEqual(['爱丽丝', '卡罗尔']);
+    ).toEqual(['爱丽丝', '卡罗尔', '找不到？直接手填']);
+  });
+});
+
+describe('OwnerCombo full candidates and fixed manual entry', () => {
+  const manyStaff: StaffOption[] = Array.from({ length: 26 }, (_, i) => ({
+    id: 100 + i,
+    name: `员工${String(i + 1).padStart(2, '0')}`,
+    job_role: '结构工程师',
+    system_role: null,
+    department: '研发部',
+    account_id: null,
+  }));
+
+  function comboProps(overrides: Record<string, unknown> = {}) {
+    return {
+      mode: 'inline' as const,
+      inputId: 'oc-many',
+      ariaLabel: '负责人',
+      accounts: [] as Account[],
+      staffOptions: manyStaff,
+      selected: { name: '', role: '产品经理', isAccount: false },
+      onPick: vi.fn(),
+      onClear: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  it('renders all 26 candidates in the scroll list with a fixed hand-fill entry and no more hint', () => {
+    const html = renderToStaticMarkup(<OwnerCombo {...comboProps()} />);
+    expect((html.match(/data-kind="staff"/g) ?? []).length).toBe(26);
+    expect((html.match(/data-kind="manual"/g) ?? []).length).toBe(1);
+    expect(html).toContain('找不到？直接手填');
+    expect(html).not.toContain('还有');
+    expect(html).not.toContain('请继续输入缩小范围');
+  });
+
+  it('filters across all candidates and keeps the hand-fill entry last; non-empty pick emits unlinked name', () => {
+    const onPick = vi.fn();
+    const h = createHookHarness(OwnerCombo, comboProps({ onPick }));
+    const input = () => collectElements(h.tree()).find((el) => el.props.id === 'oc-many')!;
+    (input().props.onChange as (event: unknown) => void)({ target: { value: '员工2' } });
+    h.render();
+    const options = () => collectElements(h.tree()).filter((el) => el.props.role === 'option');
+    expect(options().map((el) => el.props['data-name'])).toEqual([
+      '员工20',
+      '员工21',
+      '员工22',
+      '员工23',
+      '员工24',
+      '员工25',
+      '员工26',
+      '员工2',
+    ]);
+    const last = options().at(-1)!;
+    expect(last.props['data-kind']).toBe('manual');
+    expect(last.props['data-name']).toBe('员工2');
+    const main = collectElements(last).find((el) => el.props.className === 'op-main');
+    expect(main?.props.children).toBe('找不到？直接手填『员工2』');
+    (last.props.onClick as () => void)();
+    expect(onPick).toHaveBeenCalledWith('员工2', null, false);
+  });
+
+  it('empty owner does not mark the blank hand-fill entry as selected in inline or draft', () => {
+    for (const mode of ['inline', 'draft'] as const) {
+      for (const staffOptions of [manyStaff, [] as StaffOption[]]) {
+        const h = createHookHarness(OwnerCombo, comboProps({ mode, staffOptions }));
+        if (mode === 'draft') {
+          const input = collectElements(h.tree()).find((el) => el.props.id === 'oc-many')!;
+          (input.props.onClick as () => void)();
+          h.render();
+        }
+        const manual = collectElements(h.tree()).find(
+          (el) => el.props.role === 'option' && el.props['data-kind'] === 'manual',
+        )!;
+        expect(manual.props['data-name']).toBe('');
+        expect(manual.props['aria-selected']).toBe(false);
+      }
+    }
+  });
+
+  it('named manual selection still marks the typed hand-fill entry selected', () => {
+    const h = createHookHarness(
+      OwnerCombo,
+      comboProps({
+        selected: { name: '外部王工', role: '产品经理', isAccount: false },
+      }),
+    );
+    const input = () => collectElements(h.tree()).find((el) => el.props.id === 'oc-many')!;
+    (input().props.onChange as (event: unknown) => void)({ target: { value: '外部王工' } });
+    h.render();
+    const manual = collectElements(h.tree()).find(
+      (el) => el.props.role === 'option' && el.props['data-kind'] === 'manual',
+    )!;
+    expect(manual.props['data-name']).toBe('外部王工');
+    expect(manual.props['aria-selected']).toBe(true);
+  });
+
+  it('blank fixed hand-fill entry focuses input without clearing selected text and emits no pick', () => {
+    const onPick = vi.fn();
+    const h = createHookHarness(
+      OwnerCombo,
+      comboProps({
+        selected: { name: '张三', role: '产品经理', isAccount: false },
+        onPick,
+      }),
+    );
+    const input = () => collectElements(h.tree()).find((el) => el.props.id === 'oc-many')!;
+    const focus = vi.fn();
+    const ref = (input() as unknown as { ref?: { current: unknown } }).ref;
+    if (ref) ref.current = { focus };
+    h.render();
+    const manual = collectElements(h.tree()).find(
+      (el) => el.props.role === 'option' && el.props['data-kind'] === 'manual',
+    )!;
+    expect(manual.props['data-name']).toBe('');
+    (manual.props.onClick as () => void)();
+    h.render();
+    expect(onPick).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(input().props['aria-expanded']).toBe(true);
+    expect(input().props.value).toBe('张三');
+  });
+
+  it('reviewer variant keeps account-only candidates and the old manual label behavior', () => {
+    const html = renderToStaticMarkup(
+      <OwnerCombo
+        mode="inline"
+        variant="reviewer"
+        inputId="oc-reviewer"
+        ariaLabel="审核人"
+        accounts={accounts}
+        selected={{ name: '', isAccount: false }}
+        onPick={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+    expect((html.match(/data-kind="account"/g) ?? []).length).toBe(2);
+    expect(html).not.toContain('data-kind="manual"');
+    const matched = ownerOptionsFor(accounts, '爱丽丝', [], 'reviewer');
+    expect(matched).toHaveLength(1);
+    expect(matched[0]).toMatchObject({ kind: 'account', account: { id: 2 } });
+    const h = createHookHarness(
+      OwnerCombo,
+      comboProps({ variant: 'reviewer', accounts, staffOptions: [] }),
+    );
+    (collectElements(h.tree()).find((el) => el.props.id === 'oc-many')!.props
+      .onChange as (event: unknown) => void)({ target: { value: '爱丽丝' } });
+    h.render();
+    const reviewerOptions = () =>
+      collectElements(h.tree()).filter((el) => el.props.role === 'option');
+    expect(reviewerOptions().map((el) => el.props['data-kind'])).toEqual([
+      'account',
+      'manual',
+    ]);
+    expect(
+      collectElements(reviewerOptions().at(-1)!).find(
+        (el) => el.props.className === 'op-main',
+      )?.props.children,
+    ).toBe('仍按手填『爱丽丝』使用');
+    const none = ownerOptionsFor(accounts, '外部王工', [], 'reviewer');
+    expect(none).toEqual([
+      {
+        kind: 'manual',
+        name: '外部王工',
+        label: '使用『外部王工』作为审核人（手填，不关联账号）',
+      },
+    ]);
+  });
+
+  it('OwnerPicker opens with a fixed hand-fill entry; blank entry focuses input, typed entry emits unlinked owner', () => {
+    const changes: OwnerFields[] = [];
+    const h = createHookHarness(
+      OwnerPicker,
+      pickerProps({ onChange: (next) => changes.push(next) }),
+    );
+    const input = () => collectElements(h.tree()).find((el) => el.props.id === 'owner-account')!;
+    (input().props.onFocus as () => void)();
+    h.render();
+    const items = () => collectElements(h.tree()).filter((el) => el.type === 'li');
+    expect(items().map((el) => el.props.children)).toEqual([
+      '爱丽丝',
+      '卡罗尔',
+      '找不到？直接手填',
+    ]);
+    const focus = vi.fn();
+    const ref = (input() as unknown as { ref?: { current: unknown } }).ref;
+    if (ref) ref.current = { focus };
+    (items()[2].props.onClick as () => void)();
+    h.render();
+    expect(changes).toEqual([]);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(input().props.value).toBe('');
+    (input().props.onChange as (event: unknown) => void)({ target: { value: '外部人员' } });
+    h.render();
+    expect(items().map((el) => el.props.children)).toEqual([
+      '使用『外部人员』作为负责人（手填，不关联账号）',
+    ]);
+    (items()[0].props.onClick as () => void)();
+    expect(changes).toEqual([
+      { owner: '外部人员', owner_role: '产品经理', owner_account_id: null },
+    ]);
   });
 });
 

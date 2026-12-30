@@ -131,11 +131,21 @@ export function ownerOptionsFor(
     })),
   ];
   const manualName = query.trim();
-  if (options.length === 0 && manualName) {
+  if (!reviewer) {
+    options.push({
+      kind: 'manual',
+      name: manualName,
+      label: manualName
+        ? options.length > 0
+          ? `找不到？直接手填『${manualName}』`
+          : `使用『${manualName}』作为负责人（手填，不关联账号）`
+        : '找不到？直接手填',
+    });
+  } else if (options.length === 0 && manualName) {
     options.unshift({
       kind: 'manual',
       name: manualName,
-      label: `使用『${manualName}』作为${reviewer ? '审核人' : '负责人'}（手填，不关联账号）`,
+      label: `使用『${manualName}』作为审核人（手填，不关联账号）`,
     });
   }
   return options;
@@ -247,6 +257,7 @@ export default function OwnerPicker({
   const [query, setQuery] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = `${accountId}-listbox`;
   const reviewer = variant === 'reviewer';
   const noun = reviewer ? '审核人' : '负责人';
@@ -288,6 +299,13 @@ export default function OwnerPicker({
   }
 
   function choose(option: OwnerOption) {
+    if (option.kind === 'manual' && !option.name) {
+      // 固定手填入口：空输入时把焦点交回输入框并清空查询，不生成空负责人
+      setQuery('');
+      setOpen(true);
+      inputRef.current?.focus();
+      return;
+    }
     onChange(selectOwnerOption(value, option, defaultRole));
     closeList();
   }
@@ -330,6 +348,7 @@ export default function OwnerPicker({
         <div className="owner-control" ref={rootRef}>
           <div className="owner-input-wrap">
             <input
+              ref={inputRef}
               id={accountId}
               type="text"
               role="combobox"
