@@ -1,0 +1,108 @@
+.ding-dialog {
+  width: 520px;
+}
+
+.ding-dialog .dlg-bd {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ding-meta {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ding-meta-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.ding-count {
+  align-self: flex-end;
+  margin-top: -4px;
+  font-size: 12px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ding-err {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--danger);
+}
+
+.ding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.ding-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card-sm);
+  background: var(--card);
+}
+
+.ding-row.is-cool {
+  background: var(--bg);
+}
+
+.ding-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ding-row-title {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ding-state {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+
+.ding-row-meta {
+  font-size: 12px;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+
+.ding-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ding-summary-line {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.ding-result-line {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}

@@ -206,6 +206,9 @@ export function ReminderCenterView({
                         <td className="c-proj">{reminderProjectText(item)}</td>
                         <td className="c-node">
                           <div>{reminderNodeText(item)}</div>
+                          {item.type === 'ding' && item.message && (
+                            <div className="rem-message">{item.message}</div>
+                          )}
                           {item.type === 'node_done' && item.material_url && (
                             <a
                               className="rem-link"

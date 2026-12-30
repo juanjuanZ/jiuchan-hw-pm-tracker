@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "project_follows",
     "operation_logs",
     "node_attachments",
+    "ding_sends",
 }
 
 
@@ -1057,4 +1058,131 @@ def test_node_attachments_migration_up_down_up_preserves_existing_data(tmp_path)
     assert "node_attachments" in _tables(db_path)
     assert "attachment_count" in _columns(db_path, "reminders")
     assert _count_rows(db_path, "reminders") == 1
+    assert old_tables_unchanged()
+
+
+def test_node_ding_migration_up_down_up_preserves_existing_data(tmp_path):
+    db_path = tmp_path / "node_ding_migration.db"
+    base = _run_alembic(db_path, "upgrade", "0017_node_attachments")
+    assert base.returncode == 0, base.stderr
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO admin (id, username, password_hash, must_change_password, "
+            "onboarding_completed, display_name, job_role, role, is_active, updated_at) "
+            "VALUES (1, 'admin', 'hash', 0, 0, '管理员', '产品经理', 'admin', 1, "
+            "'2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO staff (id, name, department, job_role, status, created_at, updated_at) "
+            "VALUES (1, '张三', '研发部', '产品经理', 'active', "
+            "'2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO projects (id, project_no, model, name, owner, owner_role, status, "
+            "created_at, updated_at) VALUES (1, 'DING-001', 'SCC-800', '叮项目', '张三', "
+            "'产品经理', '进行中', '2026-12-20 00:00:00', '2026-12-20 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO project_nodes (id, project_id, node_no, name, owner_role, "
+            "owner_name, status) VALUES (1, 1, 1, 'PRD/MRD', '产品经理', '张三', '未开始')"
+        )
+        rows = [
+            (1, "due_soon", ""),
+            (2, "today", ""),
+            (3, "overdue", ""),
+            (4, "node_done", "op"),
+        ]
+        for rid, reminder_type, period_key in rows:
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at, "
+                "material_url, operator_name, attachment_count) VALUES (?, 1, 1, 1, ?, "
+                "'2026-12-20', ?, 0, 'DING-001', '叮项目', 'SCC-800', 1, 'PRD/MRD', '立项', "
+                "'产品经理', '张三', '2026-12-20 00:00:00', NULL, '管理员', 0)",
+                (rid, reminder_type, period_key),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    before = _old_tables_snapshot(db_path)
+
+    def old_tables_unchanged():
+        after = _old_tables_snapshot(db_path)
+        for table, (columns, rows) in before.items():
+            acols, arows = after.get(table, ([], []))
+            if not set(columns) <= set(acols):
+                return False
+            idx = [acols.index(c) for c in columns]
+            if [tuple(r[i] for i in idx) for r in arows] != rows:
+                return False
+        return True
+
+    up = _run_alembic(db_path, "upgrade", "0018_node_ding")
+    assert up.returncode == 0, up.stderr
+    assert "ding_sends" in _tables(db_path)
+    assert _columns(db_path, "ding_sends") == {
+        "id",
+        "created_at",
+        "sender_account_id",
+        "recipient_account_id",
+        "project_id",
+        "node_id",
+        "channel",
+    }
+    assert "ix_ding_sends_node_recipient_created" in _index_names(db_path, "ding_sends")
+    assert "ix_ding_sends_sender_created" in _index_names(db_path, "ding_sends")
+    assert "message" in _columns(db_path, "reminders")
+    rem_sql = _table_sql(db_path, "reminders")
+    assert "ck_reminders_type" in rem_sql
+    assert "'ding'" in rem_sql
+    assert "uq_reminders_account_node_type_plan_period" in rem_sql
+    assert {"ix_reminders_account_created", "ix_reminders_account_unread"} <= _index_names(
+        db_path, "reminders"
+    )
+    assert _count_rows(db_path, "reminders") == 4
+    assert old_tables_unchanged()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+            "plan_date, period_key, days, project_no, project_name, project_model, "
+            "node_no, node_name, phase, owner_role, owner_name, created_at, message) "
+            "VALUES (5, 1, 1, 1, 'ding', '2026-12-20', 'g1', 0, 'DING-001', '叮项目', "
+            "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+            "'2026-12-20 00:00:00', '叮一下消息')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO reminders (id, account_id, project_id, node_id, reminder_type, "
+                "plan_date, period_key, days, project_no, project_name, project_model, "
+                "node_no, node_name, phase, owner_role, owner_name, created_at) "
+                "VALUES (6, 1, 1, 1, 'bogus', '2026-12-20', 'x', 0, 'DING-001', '叮项目', "
+                "'SCC-800', 1, 'PRD/MRD', '立项', '产品经理', '张三', "
+                "'2026-12-20 00:00:00')"
+            )
+        conn.commit()
+        assert conn.execute(
+            "SELECT message FROM reminders WHERE id = 5"
+        ).fetchone() == ("叮一下消息",)
+    finally:
+        conn.close()
+
+    down = _run_alembic(db_path, "downgrade", "0017_node_attachments")
+    assert down.returncode == 0, down.stderr
+    assert "ding_sends" not in _tables(db_path)
+    assert "message" not in _columns(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 4
+    down_sql = _table_sql(db_path, "reminders")
+    assert "'node_done'" in down_sql
+    assert "'ding'" not in down_sql
+    assert old_tables_unchanged()
+
+    again = _run_alembic(db_path, "upgrade", "0018_node_ding")
+    assert again.returncode == 0, again.stderr
+    assert "ding_sends" in _tables(db_path)
+    assert "message" in _columns(db_path, "reminders")
+    assert _count_rows(db_path, "reminders") == 4
     assert old_tables_unchanged()

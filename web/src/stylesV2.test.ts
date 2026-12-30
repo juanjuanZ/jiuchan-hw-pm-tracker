@@ -37,7 +37,7 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('lays out the v0.17.3 detail grid, node row and popovers with token values', () => {
     expect(detailCss).toMatch(/\.fld-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:4px 14px/);
-    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px');
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 112px');
     expect(detailCss).toMatch(/\.modal-edit\{width:720px\}/);
     expect(detailCss).toMatch(/\.df-panel\{[^}]*border-radius:var\(--r-pop-sm\)[^}]*box-shadow:var\(--shadow-pop\)/);
     expect(detailCss).toContain('@media (max-width:1180px)');
@@ -46,7 +46,7 @@ describe('token v2.0/v2.1 baseline', () => {
 
   it('scopes narrow node table scrolling and fixed date popup width to real ancestors', () => {
     expect(detailCss).not.toContain('.detail-section');
-    expect(detailCss).toMatch(/@media \(max-width:1220px\)\{\s*\.project-detail \.panel\{overflow-x:auto;overflow-y:hidden\}\s*\.project-detail \.nrow\{min-width:1146px\}/);
+    expect(detailCss).toMatch(/@media \(max-width:1310px\)\{\s*\.project-detail \.panel\{overflow-x:auto;overflow-y:hidden\}\s*\.project-detail \.nrow\{min-width:1206px\}/);
     expect(detailCss).toMatch(/\.df-panel\.is-fixed\{[^}]*width:300px;min-width:0/);
   });
 
@@ -61,7 +61,7 @@ describe('token v2.0/v2.1 baseline', () => {
   });
 
   it('keeps date columns wide enough in detail, ledger and gantt styles', () => {
-    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px');
+    expect(detailCss).toContain('grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 112px');
     expect(listCss).toMatch(/#ledger-table \{\s*min-width: 1200px;\s*\}/);
     expect(listCss).toMatch(/\.c-date \{\s*padding: 0 4px;\s*\}/);
     expect(ganttCss).toContain('.gt-c-ps,.gt-c-pe,.gt-c-ae{width:92px;');
@@ -118,7 +118,7 @@ describe('token v2.0/v2.1 baseline', () => {
     expect(reminderCss).toContain('color: var(--brand);');
     expect(settingsCss).toMatch(/\.set-hint \{[^}]*color: var\(--ink3\);/);
     expect(detailCss).toContain(
-      'grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px',
+      'grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 112px',
     );
     expect(reminderCss).not.toMatch(/--(red|orange|green)/);
     expect(settingsCss).not.toMatch(/--(red|orange|green)/);

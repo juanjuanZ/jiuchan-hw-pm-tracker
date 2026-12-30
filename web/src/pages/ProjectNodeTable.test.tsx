@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, patchNode } from '../api/client';
-import type { Account, AuthUser, Phase, PhaseProgress, ProjectNode, StaffOption } from '../api/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, patchNode, previewDing, sendDing } from '../api/client';
+import type { Account, AuthUser, DingPreviewItem, Phase, PhaseProgress, ProjectNode, StaffOption } from '../api/types';
 import { OWNER_ROLES } from '../api/types';
 import OwnerCombo from '../components/OwnerCombo';
 import DateBox, { parseLoose } from '../components/DateBox';
@@ -17,13 +17,18 @@ import { collectElements, createHookHarness, type TestElement } from '../test-ut
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
-  return { ...actual, patchNode: vi.fn() };
+  return { ...actual, patchNode: vi.fn(), previewDing: vi.fn(), sendDing: vi.fn() };
 });
 
 const mockedPatchNode = vi.mocked(patchNode);
+const mockedPreviewDing = vi.mocked(previewDing);
+const mockedSendDing = vi.mocked(sendDing);
 
 beforeEach(() => {
   mockedPatchNode.mockReset();
+  mockedPreviewDing.mockReset();
+  mockedPreviewDing.mockResolvedValue({ sender_name: '', today: '', items: [] });
+  mockedSendDing.mockReset();
 });
 
 const admin: AuthUser = {
@@ -1657,5 +1662,239 @@ describe('ProjectNodeTable inline date range cancellation', () => {
     } finally {
       dom.restore();
     }
+  });
+});
+
+function previewOf(overrides: Partial<DingPreviewItem> = {}): DingPreviewItem {
+  return {
+    project_id: 7,
+    node_no: 1,
+    project_no: 'P-001',
+    project_name: '示例项目',
+    project_model: 'M-1',
+    node_id: 11,
+    node_name: '需求评审',
+    phase: '立项',
+    node_status: '进行中',
+    plan_date: '2026-12-10',
+    state: 'general',
+    state_label: '一般提醒',
+    days: null,
+    recipient: {
+      account_id: 2,
+      name: '李四',
+      job_role: '品质主管',
+      display: '李四 · 品质主管',
+    },
+    allowed: true,
+    reason: null,
+    blocked_message: null,
+    deliverable: 'both',
+    default_message: '李四，节点「需求评审」计划 2026-12-10 完成，请关注进展。—— 管理员',
+    cooldown_minutes: 0,
+    ...overrides,
+  };
+}
+
+function dingButtons(tree: TestElement): TestElement[] {
+  return allByClass(tree, 'node-ding-btn');
+}
+
+describe('ProjectNodeTable 叮一下', () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    const errorCalls = errorSpy.mock.calls.length;
+    errorSpy.mockRestore();
+    expect(errorCalls).toBe(0);
+  });
+
+  it('项目状态或负责人变化后重新 preview 并更新按钮', async () => {
+    const baseProps = {
+      groups: makeGroups([node({ node_no: 1, name: '需求评审' })]),
+      phaseProgress,
+      stopped: false,
+      projectStatus: '进行中',
+      projectOwnerAccountId: 1,
+      today: '2026-12-22',
+      projectId: 7,
+      accounts,
+      user: admin,
+      member: false,
+      onEdit: vi.fn(),
+      onSaved: vi.fn(),
+      showToast: vi.fn(),
+    };
+    mockedPreviewDing
+      .mockResolvedValueOnce({
+        sender_name: '管理员',
+        today: '2026-12-22',
+        items: [previewOf()],
+      })
+      .mockResolvedValueOnce({
+        sender_name: '管理员',
+        today: '2026-12-22',
+        items: [
+          previewOf({
+            allowed: false,
+            reason: 'project_closed',
+            deliverable: 'blocked',
+          }),
+        ],
+      })
+      .mockResolvedValueOnce({
+        sender_name: '管理员',
+        today: '2026-12-22',
+        items: [
+          previewOf({ allowed: false, reason: 'forbidden', deliverable: 'blocked' }),
+        ],
+      });
+    const h = createHookHarness(ProjectNodeTable, baseProps);
+    h.runEffects();
+    await flush();
+    h.render(baseProps);
+    expect(dingButtons(h.tree())).toHaveLength(1);
+
+    // 项目状态变为不可叮：立即隐藏旧按钮并重新 preview
+    const closedProps = { ...baseProps, projectStatus: '已完成' };
+    h.render(closedProps);
+    h.runEffects();
+    h.render(closedProps);
+    expect(dingButtons(h.tree())).toHaveLength(0);
+    await flush();
+    h.render(closedProps);
+    expect(mockedPreviewDing).toHaveBeenCalledTimes(2);
+    expect(dingButtons(h.tree())).toHaveLength(0);
+
+    // 负责人变更也会重新 preview
+    const ownerProps = {
+      ...closedProps,
+      projectStatus: '进行中',
+      projectOwnerAccountId: 2,
+    };
+    h.render(ownerProps);
+    h.runEffects();
+    await flush();
+    h.render(ownerProps);
+    expect(mockedPreviewDing).toHaveBeenCalledTimes(3);
+    expect(dingButtons(h.tree())).toHaveLength(0);
+  });
+
+  it('按预览结果显示、隐藏与置灰按钮', async () => {
+    const nodes = [
+      node({ node_no: 1, name: '需求评审' }),
+      node({ node_no: 2, name: '立项评审' }),
+      node({ node_no: 3, name: '样机验证' }),
+      node({ node_no: 4, name: '量产准备' }),
+    ];
+    mockedPreviewDing.mockResolvedValue({
+      sender_name: '管理员',
+      today: '2026-12-22',
+      items: [
+        previewOf({ node_no: 1 }),
+        previewOf({ node_no: 2, allowed: false, reason: 'forbidden', deliverable: 'blocked' }),
+        previewOf({
+          node_no: 3,
+          allowed: false,
+          reason: 'no_recipient',
+          deliverable: 'blocked',
+          blocked_message: '该节点负责人未关联可用账号，无法叮一下',
+          recipient: null,
+        }),
+        previewOf({ node_no: 4, allowed: false, reason: 'node_done', deliverable: 'blocked' }),
+      ],
+    });
+    const h = tableHarness({ groups: makeGroups(nodes) });
+    h.runEffects();
+    await flush();
+    h.render();
+    expect(mockedPreviewDing).toHaveBeenCalledWith([
+      { project_id: 7, node_no: 1 },
+      { project_id: 7, node_no: 2 },
+      { project_id: 7, node_no: 3 },
+      { project_id: 7, node_no: 4 },
+    ]);
+    const buttons = dingButtons(h.tree());
+    expect(buttons).toHaveLength(2);
+    expect(buttons.map((el) => el.props['data-node'])).toEqual(['p7-n1', 'p7-n3']);
+    expect(buttons[0].props['aria-disabled']).toBeUndefined();
+    expect(buttons[1].props['aria-disabled']).toBe('true');
+  });
+
+  it('置灰按钮点击提示 blocked_message 且不打开弹窗', async () => {
+    mockedPreviewDing.mockResolvedValue({
+      sender_name: '管理员',
+      today: '2026-12-22',
+      items: [
+        previewOf({
+          allowed: false,
+          reason: 'no_recipient',
+          deliverable: 'blocked',
+          blocked_message: '该节点负责人未关联可用账号，无法叮一下',
+          recipient: null,
+        }),
+      ],
+    });
+    const h = tableHarness();
+    h.runEffects();
+    await flush();
+    h.render();
+    click(dingButtons(h.tree())[0]);
+    h.render();
+    expect(h.showToast).toHaveBeenCalledWith('该节点负责人未关联可用账号，无法叮一下');
+    expect(collectElements(h.tree()).some((el) => el.props.mode === 'single')).toBe(false);
+  });
+
+  it('冷却中点击提示剩余分钟且不打开弹窗', async () => {
+    mockedPreviewDing.mockResolvedValue({
+      sender_name: '管理员',
+      today: '2026-12-22',
+      items: [previewOf({ cooldown_minutes: 12 })],
+    });
+    const h = tableHarness();
+    h.runEffects();
+    await flush();
+    h.render();
+    click(dingButtons(h.tree())[0]);
+    h.render();
+    expect(h.showToast).toHaveBeenCalledWith('该节点刚叮过，约 12 分钟后再试');
+    expect(collectElements(h.tree()).some((el) => el.props.mode === 'single')).toBe(false);
+  });
+
+  it('点击打开单条面板，发送成功提示并刷新预览，关闭可收起面板', async () => {
+    mockedPreviewDing.mockResolvedValue({
+      sender_name: '管理员',
+      today: '2026-12-22',
+      items: [previewOf()],
+    });
+    const h = tableHarness();
+    h.runEffects();
+    await flush();
+    h.render();
+    click(dingButtons(h.tree())[0]);
+    h.render();
+    let dialog = collectElements(h.tree()).find((el) => el.props.mode === 'single');
+    expect(dialog).toBeTruthy();
+    expect(dialog!.props.item).toMatchObject({ project_id: 7, node_no: 1 });
+    expect(typeof dialog!.props.onClose).toBe('function');
+    (dialog!.props.onClose as () => void)();
+    h.render();
+    expect(collectElements(h.tree()).some((el) => el.props.mode === 'single')).toBe(false);
+
+    click(dingButtons(h.tree())[0]);
+    h.render();
+    dialog = collectElements(h.tree()).find((el) => el.props.mode === 'single');
+    (dialog!.props.onSent as (message: string) => void)('已叮 李四');
+    h.render();
+    expect(h.showToast).toHaveBeenCalledWith('已叮 李四');
+    expect(collectElements(h.tree()).some((el) => el.props.mode === 'single')).toBe(false);
+    h.runEffects();
+    await flush();
+    h.render();
+    expect(mockedPreviewDing).toHaveBeenCalledTimes(2);
   });
 });

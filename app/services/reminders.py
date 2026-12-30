@@ -88,7 +88,7 @@ def _node_done_unread_condition():
     return and_(
         Reminder.read_at.is_(None),
         Reminder.invalidated_at.is_(None),
-        Reminder.reminder_type == "node_done",
+        Reminder.reminder_type.in_(("node_done", "ding")),
     )
 
 
@@ -97,7 +97,7 @@ def _valid_unread_condition(today: date):
         Reminder.read_at.is_(None),
         Reminder.invalidated_at.is_(None),
         or_(
-            Reminder.reminder_type == "node_done",
+            Reminder.reminder_type.in_(("node_done", "ding")),
             and_(
                 Project.status == "进行中",
                 ProjectNode.status.in_(PENDING_NODE_STATUSES),
@@ -155,13 +155,14 @@ def item_payload(reminder: Reminder) -> dict[str, Any]:
         "material_url": reminder.material_url,
         "operator_name": reminder.operator_name,
         "attachment_count": reminder.attachment_count,
+        "message": reminder.message,
     }
 
 
 def unread_count(db: Session, account_id: int, *, today: date | None = None) -> int:
     today = today or metrics.today_shanghai()
     _, enabled = get_account_settings(db, account_id)
-    # 站内提醒开关只管到期/逾期；节点完成通知始终计未读
+    # 站内提醒开关只管到期/逾期；节点完成通知与叮一下始终计未读
     condition = _valid_unread_condition(today) if enabled else _node_done_unread_condition()
     count = db.scalar(
         select(func.count(Reminder.id))
@@ -313,7 +314,7 @@ def run_reminders(db: Session, *, today: date | None = None) -> dict[str, Any]:
     for reminder in existing.values():
         if reminder.read_at is not None or reminder.invalidated_at is not None:
             continue
-        if reminder.reminder_type == "node_done":
+        if reminder.reminder_type in ("node_done", "ding"):
             continue
         if not _valid_for_node(
             reminder,

@@ -37,6 +37,7 @@ ITEM_KEYS = {
     "material_url",
     "operator_name",
     "attachment_count",
+    "message",
 }
 
 

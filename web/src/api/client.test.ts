@@ -27,6 +27,8 @@ import {
   uploadNodeAttachment,
   deleteNodeAttachment,
   attachmentDownloadUrl,
+  previewDing,
+  sendDing,
 } from './client';
 import type { ProjectDetail, ProjectNode, ProjectRow, ReportSummary } from './types';
 
@@ -904,5 +906,44 @@ describe('提醒接口', () => {
     const error = await markReminderRead(99).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 404, body: { detail: 'reminder_not_found' } });
+  });
+});
+
+describe('叮一下接口', () => {
+  it('previewDing POST items 并返回预览', async () => {
+    const mock = stubFetch();
+    const body = { sender_name: '张三', today: '2026-12-30', items: [] };
+    mock.mockResolvedValue(jsonResponse(body));
+    const result = await previewDing([{ project_id: 7, node_no: 5 }]);
+    expect(result).toEqual(body);
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/ding\/preview$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+    expect(JSON.parse(String(mock.mock.calls[0][1]?.body))).toEqual({
+      items: [{ project_id: 7, node_no: 5 }],
+    });
+  });
+
+  it('sendDing POST items 并返回结果', async () => {
+    const mock = stubFetch();
+    const body = {
+      results: [
+        {
+          project_id: 7,
+          node_no: 5,
+          outcome: 'sent',
+          message: '已叮 李四',
+          recipient_name: '李四',
+        },
+      ],
+      sender_today_count: 1,
+    };
+    mock.mockResolvedValue(jsonResponse(body));
+    const result = await sendDing([{ project_id: 7, node_no: 5, message: '请尽快推进' }]);
+    expect(result).toEqual(body);
+    expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/ding\/send$/);
+    expect(mock.mock.calls[0][1]?.method).toBe('POST');
+    expect(JSON.parse(String(mock.mock.calls[0][1]?.body))).toEqual({
+      items: [{ project_id: 7, node_no: 5, message: '请尽快推进' }],
+    });
   });
 });

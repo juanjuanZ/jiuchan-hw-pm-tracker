@@ -220,6 +220,21 @@
   border-color: var(--ok-line);
 }
 
+.tag-ding {
+  color: var(--brand2);
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+}
+
+.rem-message {
+  margin-top: 2px;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .rem-link {
   display: inline-block;
   margin-top: 2px;

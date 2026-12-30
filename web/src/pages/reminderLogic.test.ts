@@ -80,3 +80,17 @@ describe('提醒展示纯函数', () => {
     expect(formatReminderTime(null)).toBe('—');
   });
 });
+
+describe('ding 提醒展示', () => {
+  it('叮一下标签与发送人', () => {
+    expect(reminderTagText({ type: 'ding', days: 0 })).toBe('叮一下');
+    expect(reminderTagClass({ type: 'ding' })).toBe('tag-ding');
+    expect(
+      reminderStageText({ type: 'ding', phase: '', owner_role: '', operator_name: '张三' }),
+    ).toBe('发送人 张三');
+    expect(
+      reminderStageText({ type: 'ding', phase: '', owner_role: '', operator_name: ' ' }),
+    ).toBe('叮一下');
+    expect(reminderStageText({ type: 'ding', phase: '', owner_role: '' })).toBe('叮一下');
+  });
+});
