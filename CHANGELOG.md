@@ -9,8 +9,8 @@
 ## v0.24.1 — 2026-12-30
 
 - 日期：2026-12-30
-- Commit：（发布后回填）
-- PR：（发布后回填）
+- Commit：`7865bfcbc83d54ce292cfda2f2cf60c01186b7f1`
+- PR：#102
 - 上线地址：<https://juanai.com.cn/tracker/>
 
 ### 负责人选择器全量候选与固定手填入口
