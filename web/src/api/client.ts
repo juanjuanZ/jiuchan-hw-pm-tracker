@@ -6,6 +6,10 @@ import type {
   AuthUser,
   ChangePasswordRequest,
   DeleteResult,
+  DingItemInput,
+  DingPreviewResponse,
+  DingSendItemInput,
+  DingSendResponse,
   ExportFormat,
   ExportResult,
   Health,
@@ -466,6 +470,14 @@ export function logOperationExport(payload: OperationLogExportPayload): Promise<
 
 export function getOverdueHistory(): Promise<OverdueHistoryResponse> {
   return request<OverdueHistoryResponse>('/api/stats/overdue-history');
+}
+
+export function previewDing(items: DingItemInput[]): Promise<DingPreviewResponse> {
+  return request<DingPreviewResponse>('/api/ding/preview', jsonInit('POST', { items }));
+}
+
+export function sendDing(items: DingSendItemInput[]): Promise<DingSendResponse> {
+  return request<DingSendResponse>('/api/ding/send', jsonInit('POST', { items }));
 }
 
 export function getReminderUnreadCount(): Promise<ReminderUnreadCount> {

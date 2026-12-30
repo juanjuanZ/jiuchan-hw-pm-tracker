@@ -5,12 +5,14 @@ import {
   attachmentErrorMessage,
   deleteNodeAttachment,
   patchNode,
+  previewDing,
   uploadNodeAttachment,
 } from '../api/client';
 import { OWNER_ROLES } from '../api/types';
 import type {
   Account,
   AuthUser,
+  DingPreviewItem,
   NodeAttachment,
   NodePatch,
   NodeStatus,
@@ -19,6 +21,7 @@ import type {
   StaffOption,
 } from '../api/types';
 import Collapse from '../components/Collapse';
+import DingDialog, { cooldownTip } from '../components/DingDialog';
 import { parseDateText } from '../components/DateField';
 import InlineDateRange from '../components/InlineDateRange';
 import OwnerCombo from '../components/OwnerCombo';
@@ -149,6 +152,8 @@ export type ProjectNodeTableProps = {
   groups: { phase: Phase; nodes: ProjectNode[] }[];
   phaseProgress: Record<Phase, { completed: number; applicable: number }>;
   stopped: boolean;
+  projectStatus?: string;
+  projectOwnerAccountId?: number | null;
   today: string;
   onEdit?: (node: ProjectNode) => void;
   canEditNode?: (node: ProjectNode) => boolean;
@@ -177,6 +182,8 @@ export default function ProjectNodeTable({
   groups,
   phaseProgress,
   stopped,
+  projectStatus,
+  projectOwnerAccountId,
   onEdit,
   canEditNode,
   closedPhases = [],
@@ -236,6 +243,41 @@ export default function ProjectNodeTable({
   const pendingRef = useRef<Set<string>>(new Set());
 
   const allNodes = groups.flatMap((group) => group.nodes);
+  const [dingMap, setDingMap] = useState<Record<number, DingPreviewItem>>({});
+  const [dingDialog, setDingDialog] = useState<DingPreviewItem | null>(null);
+  const [dingTick, setDingTick] = useState(0);
+  const projectRunnable =
+    !stopped &&
+    (projectStatus === undefined ||
+      projectStatus === '进行中' ||
+      projectStatus === '暂停中');
+  const dingDep = `${pid}|${user?.id ?? ''}|${projectStatus ?? ''}|${
+    projectOwnerAccountId ?? ''
+  }|${stopped ? 1 : 0}|${allNodes
+    .map((n) => `${n.node_no}:${n.owner_account_id ?? ''}:${n.status}:${n.plan_date ?? ''}`)
+    .join(',')}`;
+  useEffect(() => {
+    if (!pid || !user || allNodes.length === 0) {
+      setDingMap({});
+      return;
+    }
+    let cancelled = false;
+    setDingMap({});
+    previewDing(allNodes.map((n) => ({ project_id: pid, node_no: n.node_no })))
+      .then((res) => {
+        if (cancelled) return;
+        const next: Record<number, DingPreviewItem> = {};
+        for (const item of res.items) next[item.node_no] = item;
+        setDingMap(next);
+      })
+      .catch(() => {
+        if (!cancelled) setDingMap({});
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dingDep, dingTick]);
   const currentOf = (nodeNo: number, fallback?: ProjectNode): ProjectNode => {
     if (overrides[nodeNo]) return { ...(fallback ?? {} as ProjectNode), ...overrides[nodeNo] };
     if (fallback) return fallback;
@@ -1113,6 +1155,16 @@ export default function ProjectNodeTable({
         setAttachConfirm(null);
       };
 
+      const ding = dingMap[node.node_no];
+      const dingVisible = Boolean(
+        projectRunnable &&
+          ding &&
+          (ding.allowed ||
+            ding.reason === 'no_recipient' ||
+            ding.reason === 'recipient_inactive'),
+      );
+      const dingBlocked = Boolean(ding && ding.deliverable === 'blocked');
+
       return (
         <div
           className={`nrow${focusedNodeNo === node.node_no ? ' is-focused' : ''}`}
@@ -1580,6 +1632,28 @@ export default function ProjectNodeTable({
                 编辑
               </button>
             )}
+            {dingVisible && ding && (
+              <button
+                type="button"
+                className="mini-btn node-ding-btn"
+                data-node={nodeId}
+                aria-disabled={dingBlocked ? 'true' : undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (dingBlocked) {
+                    showToast?.(ding.blocked_message ?? '');
+                    return;
+                  }
+                  if (ding.cooldown_minutes > 0) {
+                    showToast?.(cooldownTip(ding.cooldown_minutes));
+                    return;
+                  }
+                  setDingDialog(ding);
+                }}
+              >
+                叮一下
+              </button>
+            )}
           </div>
         </div>
       );
@@ -1628,6 +1702,19 @@ export default function ProjectNodeTable({
           </Collapse>
         );
       })}
+      {dingDialog && (
+        <DingDialog
+          mode="single"
+          key={`${dingDialog.project_id}:${dingDialog.node_no}`}
+          item={dingDialog}
+          onClose={() => setDingDialog(null)}
+          onSent={(message) => {
+            setDingDialog(null);
+            if (message) showToast?.(message);
+            setDingTick((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

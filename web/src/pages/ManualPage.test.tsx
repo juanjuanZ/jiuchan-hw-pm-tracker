@@ -19,15 +19,16 @@ describe('ManualPage 静态渲染', () => {
     expect(html).toContain('aria-label="目录"');
   });
 
-  it('目录包含 17 章与全部子节，正文完整渲染各章与表格', () => {
+  it('目录包含 18 章与全部子节，正文完整渲染各章与表格', () => {
     const chapters = parseManual(manualMd);
     const tocButtons = html.match(/class="manual-toc-link/g) ?? [];
-    expect(tocButtons).toHaveLength(17 + 97);
+    expect(tocButtons).toHaveLength(18 + 101);
     for (const chapter of chapters) {
       expect(html).toContain(chapter.title);
       for (const child of chapter.children) expect(html).toContain(child.title);
     }
-    expect(html).toContain('17. 版本更新说明');
+    expect(html).toContain('17. 叮一下（v0.24.0）');
+    expect(html).toContain('18. 版本更新说明');
     expect(html).toContain('1. 这个工具能做什么');
     expect(html).toContain('class="manual-article"');
     expect(html).toContain('<div class="manual-table-wrap"><table>');

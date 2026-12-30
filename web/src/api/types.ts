@@ -482,7 +482,7 @@ export type HeatmapDay = {
   backfilled_items: HeatmapDayBackfillItem[];
 };
 
-export type ReminderType = 'due_soon' | 'today' | 'overdue' | 'node_done';
+export type ReminderType = 'due_soon' | 'today' | 'overdue' | 'node_done' | 'ding';
 export type ReminderFilter = 'unread' | 'all';
 export type AdvanceDays = 1 | 3 | 7;
 
@@ -507,6 +507,66 @@ export type ReminderItem = {
   material_url?: string | null;
   operator_name?: string | null;
   attachment_count?: number | null;
+  message?: string | null;
+};
+
+export type DingItemInput = {
+  project_id: number;
+  node_no: number;
+};
+
+export type DingRecipient = {
+  account_id: number | null;
+  name: string;
+  job_role: string;
+  display: string;
+};
+
+export type DingPreviewItem = {
+  project_id: number;
+  node_no: number;
+  project_no: string;
+  project_name: string;
+  project_model: string;
+  node_id: number | null;
+  node_name: string;
+  phase: string;
+  node_status: string;
+  plan_date: string | null;
+  state: 'due_soon' | 'today' | 'overdue' | 'general' | '';
+  state_label: string;
+  days: number | null;
+  recipient: DingRecipient | null;
+  allowed: boolean;
+  reason: string | null;
+  blocked_message: string | null;
+  deliverable: 'both' | 'in_app_only' | 'blocked';
+  default_message: string;
+  cooldown_minutes: number;
+};
+
+export type DingPreviewResponse = {
+  sender_name: string;
+  today: string;
+  items: DingPreviewItem[];
+};
+
+export type DingSendItemInput = DingItemInput & {
+  message: string;
+};
+
+export type DingSendResult = {
+  project_id: number;
+  node_no: number;
+  outcome: 'sent' | 'in_app_only' | 'cooldown' | 'limit' | 'blocked' | 'failed';
+  message: string;
+  recipient_name: string | null;
+  remaining_minutes?: number;
+};
+
+export type DingSendResponse = {
+  results: DingSendResult[];
+  sender_today_count: number;
 };
 
 export type ReminderListResponse = {

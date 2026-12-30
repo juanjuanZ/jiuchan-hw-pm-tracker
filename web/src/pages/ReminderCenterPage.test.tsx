@@ -218,3 +218,28 @@ describe('ReminderCenterView 七列表格', () => {
     expect(detailBackView(target)).toEqual({ name: 'reminders' });
   });
 });
+
+describe('ReminderCenterView 叮一下提醒', () => {
+  it('渲染叮一下标签、消息内容与发送人', () => {
+    const html = renderView({
+      unreadCount: 1,
+      total: 1,
+      items: [
+        item({
+          type: 'ding',
+          days: 0,
+          operator_name: '张三',
+          message: '李四，节点「EVT 样机」计划 2026-12-15 完成，请尽快推进',
+          is_read: false,
+          read_at: null,
+        }),
+      ],
+    });
+    expect(html).toContain('tag tag-ding');
+    expect(html).toContain('叮一下');
+    expect(html).toContain('发送人 张三');
+    expect(html).toContain('class="rem-message"');
+    expect(html).toContain('李四，节点「EVT 样机」计划 2026-12-15 完成，请尽快推进');
+    expect(html).toContain('rem-row is-unread');
+  });
+});

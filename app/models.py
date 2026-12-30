@@ -336,7 +336,7 @@ class Reminder(Base):
             name="uq_reminders_account_node_type_plan_period",
         ),
         CheckConstraint(
-            "reminder_type IN ('due_soon','today','overdue','node_done')",
+            "reminder_type IN ('due_soon','today','overdue','node_done','ding')",
             name="ck_reminders_type",
         ),
         Index(
@@ -386,6 +386,7 @@ class Reminder(Base):
     material_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     operator_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     attachment_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -501,3 +502,24 @@ class OperationLog(Base):
     new_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
     detail: Mapped[str | None] = mapped_column(String(512), nullable=True)
     source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class DingSend(Base):
+    __tablename__ = "ding_sends"
+    __table_args__ = (
+        Index(
+            "ix_ding_sends_node_recipient_created",
+            "node_id",
+            "recipient_account_id",
+            "created_at",
+        ),
+        Index("ix_ding_sends_sender_created", "sender_account_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    sender_account_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    recipient_account_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    project_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    node_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)

@@ -13,6 +13,7 @@ from app import __version__
 from app.api.accounts import router as accounts_router
 from app.api.attachments import router as attachments_router
 from app.api.auth import router as auth_router
+from app.api.ding import router as ding_router
 from app.api.heatmap import router as heatmap_router
 from app.api.home import router as home_router
 from app.api.imports import router as imports_router
@@ -59,6 +60,7 @@ def create_app(settings: Settings | None = None, dist_dir: Path | None = None) -
     app.include_router(accounts_router)
     app.include_router(attachments_router)
     app.include_router(auth_router)
+    app.include_router(ding_router)
     app.include_router(heatmap_router)
     app.include_router(home_router)
     app.include_router(imports_router)

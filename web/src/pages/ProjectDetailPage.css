@@ -785,7 +785,7 @@ button.auto-lag-btn:focus-visible {
 .sec-head h2{font-size:14px;font-weight:600;margin:0}
 .sec-sub{font-size:12px;color:var(--ink3)}
 .project-detail .panel{overflow:visible}
-.nrow{display:grid;grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 52px;align-items:center;gap:8px;height:auto;min-height:40px;padding:4px 12px;border-bottom:1px solid var(--line2);font-size:13px}
+.nrow{display:grid;grid-template-columns:28px minmax(0,1fr) 196px 84px 78px 116px 116px 116px 116px 112px;align-items:center;gap:8px;height:auto;min-height:40px;padding:4px 12px;border-bottom:1px solid var(--line2);font-size:13px}
 .nrow:last-child{border-bottom:0;border-radius:0}
 .nrow.nhead{height:auto;min-height:30px;background:#FAFBFC;font-size:12px;color:var(--ink2);border-bottom:1px solid var(--line);border-radius:0}
 .n-idx{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
@@ -812,7 +812,8 @@ button.auto-lag-btn:focus-visible {
 .ncell-owner .empty-v{font-size:12.5px;color:var(--ink3)}
 .n-prog,.n-date{min-width:0;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
 .n-st{display:flex;min-width:0}
-.n-op{display:flex;justify-content:flex-end}
+.n-op{display:flex;justify-content:flex-end;gap:6px}
+.node-ding-btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
 .nv{display:inline-flex;align-items:center;height:auto;min-height:32px;padding:5px 6px;border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;font:inherit;font-size:13px;line-height:1.3;color:var(--ink2);white-space:normal;overflow-wrap:anywhere;max-width:100%;min-width:0;transition:border-color var(--dur) var(--ease),background-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
 .nv .v-txt{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .nv.edit{position:relative;padding-right:18px;cursor:pointer}
@@ -923,9 +924,9 @@ textarea.ctl{height:48px;padding:4px 9px;line-height:19px;resize:none}
 .df-qbtn{flex:1;height:30px;border:1px solid var(--line);border-radius:var(--r-ctl);font-size:13px;background:#fff;color:var(--ink);transition:var(--motion)}
 .df-qbtn:hover,.df-qbtn:focus-visible{background:var(--brand-soft);border-color:var(--line-hover)}
 .df-qbtn:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-@media (max-width:1220px){
+@media (max-width:1310px){
   .project-detail .panel{overflow-x:auto;overflow-y:hidden}
-  .project-detail .nrow{min-width:1146px}
+  .project-detail .nrow{min-width:1206px}
 }
 @media (max-width:1180px){
   .detail-head .fld-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

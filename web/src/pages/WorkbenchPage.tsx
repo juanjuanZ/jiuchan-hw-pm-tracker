@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   apiErrorMessage,
   createTodo,
@@ -6,6 +6,7 @@ import {
   getProject,
   getWorkbench,
   listProjects,
+  previewDing,
   pinFollow,
   unfollowProject,
   updateTodo,
@@ -13,6 +14,7 @@ import {
 import { stageLabel, statusLabel } from '../api/types';
 import type {
   AuthUser,
+  DingPreviewItem,
   FollowedProject,
   ProjectNode,
   ProjectRow,
@@ -32,8 +34,11 @@ import Field from '../components/Field';
 import Select from '../components/Select';
 import DateField, { isValidIsoDate } from '../components/DateField';
 import { dateFormatError, firstErrorKey, requiredError } from '../components/formValidation';
+import DingDialog, { cooldownTip } from '../components/DingDialog';
 import { statusBadgeClass } from './ProjectListPage';
 import './WorkbenchPage.css';
+
+export type DingMap = Record<string, DingPreviewItem>;
 
 export type WorkbenchPageProps = {
   user: AuthUser;
@@ -325,6 +330,9 @@ export type WorkbenchActions = {
   onDeleteConfirm: () => void;
   onDeleteCancel: () => void;
   onModalBackdrop: () => void;
+  onToggleDing: (key: string) => void;
+  onOpenDing: (item: DingPreviewItem) => void;
+  onOpenDingBatch: (keys: string[]) => void;
 };
 
 export type WorkbenchNodeMap = Record<number, ProjectNode[]>;
@@ -383,6 +391,9 @@ const DEFAULT_ACTIONS: WorkbenchActions = {
   onDeleteConfirm: noop,
   onDeleteCancel: noop,
   onModalBackdrop: noop,
+  onToggleDing: noop,
+  onOpenDing: noop,
+  onOpenDingBatch: noop,
 };
 
 function TodayRow({
@@ -392,6 +403,10 @@ function TodayRow({
   onToggleTodo,
   onEditTodo,
   onDeleteTodo,
+  dingMap = {},
+  dingSelected = [],
+  onToggleDing,
+  onOpenDing,
 }: {
   item: WorkbenchTodayItem;
   today: string;
@@ -399,6 +414,10 @@ function TodayRow({
   onToggleTodo: WorkbenchActions['onToggleTodo'];
   onEditTodo: WorkbenchActions['onEditTodo'];
   onDeleteTodo: WorkbenchActions['onDeleteTodo'];
+  dingMap?: DingMap;
+  dingSelected?: string[];
+  onToggleDing?: (key: string) => void;
+  onOpenDing?: (item: DingPreviewItem) => void;
 }) {
   if (item.kind === 'todo') {
     const t: WorkbenchTodayTodoItem = item;
@@ -528,6 +547,16 @@ function TodayRow({
     );
   }
   const n: WorkbenchTodayNodeItem = item;
+  const nodeDingKey = `${n.project_id}:${n.node_no}`;
+  const ding = dingMap[nodeDingKey];
+  const dingVisible = Boolean(
+    ding &&
+      (ding.allowed ||
+        ding.reason === 'no_recipient' ||
+        ding.reason === 'recipient_inactive'),
+  );
+  const dingSelectable = Boolean(ding && ding.allowed && ding.deliverable !== 'blocked');
+  const dingBlocked = Boolean(ding && ding.deliverable === 'blocked');
   return (
     <div
       className="today-row"
@@ -535,8 +564,21 @@ function TodayRow({
       data-id={n.key}
       data-open-nid={n.node_no}
       data-time=""
-      onClick={() => onOpenProject(n.project_id, n.node_no)}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest?.('.t-ding-check, .ding-btn')) return;
+        onOpenProject(n.project_id, n.node_no);
+      }}
     >
+      {dingSelectable && (
+        <input
+          type="checkbox"
+          className="t-ding-check"
+          checked={dingSelected.includes(nodeDingKey)}
+          aria-label={`选择叮一下 ${n.node_name}`}
+          onClick={(e) => e.stopPropagation()}
+          onChange={() => onToggleDing?.(nodeDingKey)}
+        />
+      )}
       <span className="t-time">全天</span>
       <span className="t-rail">
         <span className="t-dot node" />
@@ -566,6 +608,19 @@ function TodayRow({
           {n.project_name}
         </button>
       </span>
+      {dingVisible && ding && (
+        <button
+          type="button"
+          className="mini-btn node-ding-btn ding-btn"
+          aria-disabled={dingBlocked ? 'true' : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenDing?.(ding);
+          }}
+        >
+          叮一下
+        </button>
+      )}
     </div>
   );
 }
@@ -574,10 +629,18 @@ function OverdueRow({
   item,
   onOpenProject,
   onToggleTodo,
+  dingMap = {},
+  dingSelected = [],
+  onToggleDing,
+  onOpenDing,
 }: {
   item: WorkbenchOverdueItem;
   onOpenProject: WorkbenchActions['onOpenProject'];
   onToggleTodo: WorkbenchActions['onToggleTodo'];
+  dingMap?: DingMap;
+  dingSelected?: string[];
+  onToggleDing?: (key: string) => void;
+  onOpenDing?: (item: DingPreviewItem) => void;
 }) {
   const days = <span className="t-days">{`迟 ${item.overdue_days} 天`}</span>;
   if (item.kind === 'todo') {
@@ -685,14 +748,37 @@ function OverdueRow({
     );
   }
   const n: WorkbenchOverdueNodeItem = item;
+  const nodeDingKey = `${n.project_id}:${n.node_no}`;
+  const ding = dingMap[nodeDingKey];
+  const dingVisible = Boolean(
+    ding &&
+      (ding.allowed ||
+        ding.reason === 'no_recipient' ||
+        ding.reason === 'recipient_inactive'),
+  );
+  const dingSelectable = Boolean(ding && ding.allowed && ding.deliverable !== 'blocked');
+  const dingBlocked = Boolean(ding && ding.deliverable === 'blocked');
   return (
     <div
       className="today-row"
       data-kind="node"
       data-id={n.key}
       data-open-nid={n.node_no}
-      onClick={() => onOpenProject(n.project_id, n.node_no)}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest?.('.t-ding-check, .ding-btn')) return;
+        onOpenProject(n.project_id, n.node_no);
+      }}
     >
+      {dingSelectable && (
+        <input
+          type="checkbox"
+          className="t-ding-check"
+          checked={dingSelected.includes(nodeDingKey)}
+          aria-label={`选择叮一下 ${n.node_name}`}
+          onClick={(e) => e.stopPropagation()}
+          onChange={() => onToggleDing?.(nodeDingKey)}
+        />
+      )}
       <span className="t-time">逾期</span>
       <span className="t-rail">
         <span className="t-dot node" />
@@ -722,6 +808,19 @@ function OverdueRow({
           {n.project_name}
         </button>
       </span>
+      {dingVisible && ding && (
+        <button
+          type="button"
+          className="mini-btn node-ding-btn ding-btn"
+          aria-disabled={dingBlocked ? 'true' : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenDing?.(ding);
+          }}
+        >
+          叮一下
+        </button>
+      )}
       {days}
     </div>
   );
@@ -905,6 +1004,9 @@ export type WorkbenchViewProps = {
   nodesByProject?: WorkbenchNodeMap;
   ui?: WorkbenchUiState;
   actions?: WorkbenchActions;
+  dingMap?: DingMap;
+  dingSelected?: string[];
+  dingDialog?: ReactNode;
 };
 
 export function WorkbenchView({
@@ -915,6 +1017,9 @@ export function WorkbenchView({
   nodesByProject = {},
   ui = DEFAULT_UI,
   actions = DEFAULT_ACTIONS,
+  dingMap = {},
+  dingSelected = [],
+  dingDialog = null,
 }: WorkbenchViewProps) {
   const name = user.display_name || user.username;
   const items = overview.today_items;
@@ -923,6 +1028,18 @@ export function WorkbenchView({
   const visibleOverdue = ui.overdueExpanded
     ? overdueItems
     : overdueItems.slice(0, 4);
+  const nodeKeyOf = (item: { project_id: number; node_no: number }): string =>
+    `${item.project_id}:${item.node_no}`;
+  const todayDingKeys = items.flatMap((item) =>
+    item.kind === 'node' && dingSelected.includes(nodeKeyOf(item))
+      ? [nodeKeyOf(item)]
+      : [],
+  );
+  const overdueDingKeys = overdueItems.flatMap((item) =>
+    item.kind === 'node' && dingSelected.includes(nodeKeyOf(item))
+      ? [nodeKeyOf(item)]
+      : [],
+  );
   const groups = groupTodos(overview.todos, overview.today);
   const defs: Array<[Exclude<TodoGroupKey, 'done'>, string]> = [
     ['overdue', '逾期'],
@@ -1073,6 +1190,10 @@ export function WorkbenchView({
                   onToggleTodo={actions.onToggleTodo}
                   onEditTodo={actions.onEditTodo}
                   onDeleteTodo={actions.onDeleteTodo}
+                  dingMap={dingMap}
+                  dingSelected={dingSelected}
+                  onToggleDing={actions.onToggleDing}
+                  onOpenDing={actions.onOpenDing}
                 />
               ))
             )}
@@ -1085,6 +1206,16 @@ export function WorkbenchView({
           >
             {items.length > 4 ? (ui.todayExpanded ? '收起' : `展开全部（${items.length}）`) : ''}
           </button>
+          {todayDingKeys.length > 0 && (
+            <button
+              id="today-ding-batch"
+              className="more-btn ding-batch-btn"
+              type="button"
+              onClick={() => actions.onOpenDingBatch(todayDingKeys)}
+            >
+              批量叮一下（{todayDingKeys.length}）
+            </button>
+          )}
         </section>
 
         <section
@@ -1105,6 +1236,10 @@ export function WorkbenchView({
                   item={item}
                   onOpenProject={actions.onOpenProject}
                   onToggleTodo={actions.onToggleTodo}
+                  dingMap={dingMap}
+                  dingSelected={dingSelected}
+                  onToggleDing={actions.onToggleDing}
+                  onOpenDing={actions.onOpenDing}
                 />
               ))
             )}
@@ -1121,6 +1256,16 @@ export function WorkbenchView({
                 : `展开全部（${overdueItems.length}）`
               : ''}
           </button>
+          {overdueDingKeys.length > 0 && (
+            <button
+              id="overdue-ding-batch"
+              className="more-btn ding-batch-btn"
+              type="button"
+              onClick={() => actions.onOpenDingBatch(overdueDingKeys)}
+            >
+              批量叮一下（{overdueDingKeys.length}）
+            </button>
+          )}
         </section>
 
         <section
@@ -1514,6 +1659,8 @@ export function WorkbenchView({
         </div>
       )}
 
+      {dingDialog}
+
       {ui.toast && (
         <div id="toast" className="toast" role="status" aria-live="polite">
           {ui.toast}
@@ -1535,6 +1682,11 @@ export default function WorkbenchPage({
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [nodesByProject, setNodesByProject] = useState<WorkbenchNodeMap>({});
   const [ui, setUi] = useState<WorkbenchUiState>(() => initialWorkbenchUi());
+  const [dingMap, setDingMap] = useState<DingMap>({});
+  const [dingSelected, setDingSelected] = useState<string[]>([]);
+  const [dingSingle, setDingSingle] = useState<DingPreviewItem | null>(null);
+  const [dingBatch, setDingBatch] = useState<DingPreviewItem[] | null>(null);
+  const [dingTick, setDingTick] = useState(0);
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
   const toastSeq = useRef(0);
   const flashTimer = useRef<number | null>(null);
@@ -1576,6 +1728,43 @@ export default function WorkbenchPage({
   }, [toast]);
 
   useEffect(() => {
+    if (!overview) return;
+    const seen = new Set<string>();
+    const refs: { project_id: number; node_no: number }[] = [];
+    for (const item of [...overview.today_items, ...overview.overdue_items]) {
+      if (item.kind !== 'node') continue;
+      const key = `${item.project_id}:${item.node_no}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      refs.push({ project_id: item.project_id, node_no: item.node_no });
+    }
+    if (refs.length === 0) {
+      setDingMap({});
+      return;
+    }
+    let cancelled = false;
+    const chunks: typeof refs[] = [];
+    for (let i = 0; i < refs.length; i += 100) chunks.push(refs.slice(i, i + 100));
+    // 失败分片跳过（对应入口隐藏），已成功分片结果保留
+    Promise.all(chunks.map((chunk) => previewDing(chunk).catch(() => null))).then(
+      (responses) => {
+        if (cancelled) return;
+        const next: DingMap = {};
+        for (const res of responses) {
+          if (!res) continue;
+          for (const item of res.items) {
+            next[`${item.project_id}:${item.node_no}`] = item;
+          }
+        }
+        setDingMap(next);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [overview, dingTick]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (editBusyRef.current || deleteBusyRef.current) return;
@@ -1590,6 +1779,36 @@ export default function WorkbenchPage({
   function showToast(text: string) {
     toastSeq.current += 1;
     setToast({ text, seq: toastSeq.current });
+  }
+
+  function handleToggleDing(key: string) {
+    setDingSelected((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }
+
+  function handleOpenDing(item: DingPreviewItem) {
+    if (item.deliverable === 'blocked' || !item.allowed) {
+      showToast(item.blocked_message ?? '该节点负责人未关联可用账号，无法叮一下');
+      return;
+    }
+    if (item.cooldown_minutes > 0) {
+      showToast(cooldownTip(item.cooldown_minutes));
+      return;
+    }
+    setDingSingle(item);
+  }
+
+  function handleOpenDingBatch(keys: string[]) {
+    if (keys.length > 20) {
+      showToast('单次最多叮 20 条，请减少勾选后重试');
+      return;
+    }
+    const items = keys
+      .map((key) => dingMap[key])
+      .filter(Boolean) as DingPreviewItem[];
+    if (items.length === 0) return;
+    setDingBatch(items);
   }
 
   async function refresh() {
@@ -1948,6 +2167,9 @@ export default function WorkbenchPage({
     onDeleteConfirm: handleDeleteConfirm,
     onDeleteCancel: closeModals,
     onModalBackdrop: closeModals,
+    onToggleDing: handleToggleDing,
+    onOpenDing: handleOpenDing,
+    onOpenDingBatch: handleOpenDingBatch,
   };
 
   if (loading && !overview) {
@@ -1982,6 +2204,30 @@ export default function WorkbenchPage({
     );
   }
   if (!overview) return null;
+  const dingDialog = dingSingle ? (
+    <DingDialog
+      mode="single"
+      key={`${dingSingle.project_id}:${dingSingle.node_no}`}
+      item={dingSingle}
+      onClose={() => setDingSingle(null)}
+      onSent={(message) => {
+        setDingSingle(null);
+        if (message) showToast(message);
+        setDingTick((n) => n + 1);
+      }}
+    />
+  ) : dingBatch ? (
+    <DingDialog
+      mode="batch"
+      items={dingBatch}
+      onClose={() => {
+        setDingBatch(null);
+        setDingSelected([]);
+        setDingTick((n) => n + 1);
+      }}
+      onDone={() => setDingTick((n) => n + 1)}
+    />
+  ) : null;
   return (
     <WorkbenchView
       user={user}
@@ -1991,6 +2237,9 @@ export default function WorkbenchPage({
       nodesByProject={nodesByProject}
       ui={{ ...ui, toast: toast?.text ?? null }}
       actions={actions}
+      dingMap={dingMap}
+      dingSelected={dingSelected}
+      dingDialog={dingDialog}
     />
   );
 }

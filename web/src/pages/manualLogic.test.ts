@@ -14,12 +14,13 @@ import {
 describe('parseManual 目录树', () => {
   const chapters = parseManual(manualMd);
 
-  it('17 章 / 97 子节，首章与第 17 章标题正确', () => {
-    expect(chapters).toHaveLength(17);
+  it('18 章 / 101 子节，首章与第 18 章标题正确', () => {
+    expect(chapters).toHaveLength(18);
     const childCount = chapters.reduce((sum, chapter) => sum + chapter.children.length, 0);
-    expect(childCount).toBe(97);
+    expect(childCount).toBe(101);
     expect(chapters[0].title).toBe('1. 这个工具能做什么');
-    expect(chapters[16].title).toBe('17. 版本更新说明');
+    expect(chapters[16].title).toBe('17. 叮一下（v0.24.0）');
+    expect(chapters[17].title).toBe('18. 版本更新说明');
     expect(chapters.some((chapter) => chapter.title.includes('目录'))).toBe(false);
   });
 
@@ -33,8 +34,8 @@ describe('parseManual 目录树', () => {
     const headingIds = Array.from(html.matchAll(/<h[2-4] id="([^"]+)">/g), (match) => match[1]);
     expect(new Set(headingIds).size).toBe(headingIds.length);
     for (const id of tocIds) expect(headingIds).toContain(id);
-    expect(headingIds.filter((id) => id.startsWith('manual-s2-'))).toHaveLength(17);
-    expect(headingIds.filter((id) => id.startsWith('manual-s3-'))).toHaveLength(97);
+    expect(headingIds.filter((id) => id.startsWith('manual-s2-'))).toHaveLength(18);
+    expect(headingIds.filter((id) => id.startsWith('manual-s3-'))).toHaveLength(101);
     expect(headingIds.filter((id) => id.startsWith('manual-s4-'))).toHaveLength(4);
   });
 });
@@ -60,7 +61,7 @@ describe('renderManual 渲染', () => {
     expect(html).not.toMatch(/^### /m);
   });
 
-  it('完整包含 17 章标题与 H1', () => {
+  it('完整包含 18 章标题与 H1', () => {
     expect(html).toContain('<h1>使用说明书</h1>');
     for (const chapter of parseManual(manualMd)) {
       expect(html).toContain(chapter.title);
@@ -91,8 +92,8 @@ describe('searchManual 搜索', () => {
   it('章节名命中优先且即使正文不含也算', () => {
     const hits = searchManual(sections, '版本更新说明');
     expect(hits.length).toBeGreaterThan(0);
-    expect(hits[0].chapterTitle).toBe('17. 版本更新说明');
-    expect(hits[0].sectionId).toBe('manual-s2-17');
+    expect(hits[0].chapterTitle).toBe('18. 版本更新说明');
+    expect(hits[0].sectionId).toBe('manual-s2-18');
   });
 
   it('多词 AND、大小写与多空格容错', () => {

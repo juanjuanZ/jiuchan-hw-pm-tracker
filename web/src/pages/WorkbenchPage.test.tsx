@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AuthUser,
+  DingPreviewItem,
   FollowedProject,
   ProjectRow,
   TodoPayload,
@@ -1484,5 +1485,394 @@ describe('WorkbenchPage overdue block', () => {
     expect(html).toContain('id="block-today"');
     expect(html).toContain('id="block-todo"');
     expect(html).toContain('id="block-projects"');
+  });
+});
+
+function dingPreview(overrides: Partial<DingPreviewItem> = {}): DingPreviewItem {
+  return {
+    project_id: 3,
+    node_no: 2,
+    project_no: 'P-3',
+    project_name: '项目丙',
+    project_model: '标准',
+    node_id: 32,
+    node_name: '节点乙',
+    phase: '需求',
+    node_status: '进行中',
+    plan_date: '2026-12-21',
+    state: 'today',
+    state_label: '今天到期',
+    days: 0,
+    recipient: {
+      account_id: 2,
+      name: '李四',
+      job_role: '品质主管',
+      display: '李四 · 品质主管',
+    },
+    allowed: true,
+    reason: null,
+    blocked_message: null,
+    deliverable: 'both',
+    default_message: '李四，节点「节点乙」今天到期，请尽快推进。—— 张三',
+    cooldown_minutes: 0,
+    ...overrides,
+  };
+}
+
+describe('WorkbenchPage view 叮一下', () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    const errorCalls = errorSpy.mock.calls.length;
+    errorSpy.mockRestore();
+    expect(errorCalls).toBe(0);
+  });
+
+  const todayNode: WorkbenchTodayItem = {
+    kind: 'node',
+    key: 'node-3-2',
+    project_id: 3,
+    project_no: 'P-3',
+    project_name: '项目丙',
+    project_model: '标准',
+    node_no: 2,
+    node_name: '节点乙',
+    phase: '需求',
+    status: '进行中',
+  };
+  const todayTodo: WorkbenchTodayItem = {
+    kind: 'todo',
+    key: 'todo-9',
+    todo_id: 9,
+    time: '09:30',
+    title: '待办甲',
+    project_id: null,
+    project_no: null,
+    project_name: null,
+    project_model: null,
+    node_no: null,
+    node_name: null,
+    completed: false,
+  };
+  const overdueNode: WorkbenchOverdueItem = {
+    kind: 'node',
+    key: 'node-4-5',
+    project_id: 4,
+    project_no: 'P-4',
+    project_name: '项目丁',
+    project_model: '标准',
+    node_no: 5,
+    node_name: '节点戊',
+    phase: 'EVT',
+    status: '进行中',
+    plan_date: '2026-12-18',
+    overdue_days: 3,
+  };
+  const overdueFollow: WorkbenchOverdueItem = {
+    kind: 'project_follow',
+    key: 'project-2',
+    project_id: 2,
+    project_no: 'P-2',
+    project_name: '项目甲',
+    project_model: '标准',
+    next_follow_up: '2026-12-20',
+    plan_finish_date: null,
+    overdue_days: 2,
+  };
+
+  it('节点行渲染勾选框与叮一下按钮，待办/项目跟进不参与，置灰与批量按钮按选择显示', () => {
+    const dingMap: Record<string, DingPreviewItem> = {
+      '3:2': dingPreview(),
+      '4:5': dingPreview({
+        project_id: 4,
+        node_no: 5,
+        project_no: 'P-4',
+        project_name: '项目丁',
+        node_name: '节点戊',
+        allowed: false,
+        reason: 'no_recipient',
+        deliverable: 'blocked',
+        blocked_message: '该节点负责人未关联可用账号，无法叮一下',
+        recipient: null,
+      }),
+    };
+    const html = renderToStaticMarkup(
+      <WorkbenchView
+        user={user}
+        overview={overview({
+          today_items: [todayNode, todayTodo],
+          overdue_items: [overdueNode, overdueFollow],
+        })}
+        hour={9}
+        dingMap={dingMap}
+        dingSelected={['3:2']}
+      />,
+    );
+    expect((html.match(/class="t-ding-check"/g) ?? []).length).toBe(1);
+    expect(html).toContain('aria-label="选择叮一下 节点乙"');
+    expect((html.match(/class="mini-btn node-ding-btn ding-btn"/g) ?? []).length).toBe(2);
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('id="today-ding-batch"');
+    expect(html).toContain('批量叮一下（1）');
+    expect(html).not.toContain('id="overdue-ding-batch"');
+    const todoRow = html.match(/<div class="today-row" data-kind="todo"[\s\S]*?<\/div>/)?.[0] ?? '';
+    expect(todoRow).not.toContain('ding-btn');
+  });
+
+  it('勾选今天与逾期节点、批量弹窗、单个冷却/打开与 >20 提示', async () => {
+    const initial = overview({
+      counts: { today: 2, overdue: 1, todos: 0, followed_projects: 0 },
+      today_items: [todayNode, todayTodo],
+      overdue_items: [overdueNode],
+    });
+    const previews = [
+      dingPreview(),
+      dingPreview({
+        project_id: 4,
+        node_no: 5,
+        project_no: 'P-4',
+        project_name: '项目丁',
+        node_name: '节点戊',
+        deliverable: 'in_app_only',
+        cooldown_minutes: 8,
+      }),
+    ];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(initial);
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/ding/preview') && method === 'POST') {
+        return jsonResponse({ sender_name: '张三', today: TODAY, items: previews });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    wb.render();
+    await flushPromises();
+    let viewProps = wb.render()!;
+    expect(viewProps).toBeTruthy();
+
+    const nodeRow = (projectId: number) => {
+      const rowEl = collectEls(viewTree(viewProps)).find(
+        (el) => el.props?.item?.kind === 'node' && el.props.item.project_id === projectId,
+      );
+      expect(rowEl, `missing node row ${projectId}`).toBeTruthy();
+      return collectEls((rowEl!.type as (p: Record<string, unknown>) => unknown)(rowEl!.props!));
+    };
+    const checkboxes = [...nodeRow(3), ...nodeRow(4)].filter(
+      (el) => el.props?.type === 'checkbox' && String(el.props?.className ?? '').includes('t-ding-check'),
+    );
+    expect(checkboxes).toHaveLength(2);
+
+    wb.onOpenProject.mockClear();
+    const todayBox = checkboxes.find((el) => el.props?.['aria-label'] === '选择叮一下 节点乙');
+    const stopBox = vi.fn();
+    todayBox!.props?.onClick?.({ stopPropagation: stopBox });
+    expect(stopBox).toHaveBeenCalled();
+    todayBox!.props?.onChange?.();
+    viewProps = wb.render()!;
+    const todayRowEl = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.item?.kind === 'node' && el.props.item.project_id === 3,
+    );
+    const todayRowRoot = (todayRowEl!.type as (p: Record<string, unknown>) => unknown)(
+      todayRowEl!.props!,
+    ) as El;
+    const closest = vi.fn(() => ({}));
+    todayRowRoot.props?.onClick?.({ target: { closest } });
+    expect(closest).toHaveBeenCalledWith('.t-ding-check, .ding-btn');
+    expect(wb.onOpenProject).not.toHaveBeenCalled();
+    expect(viewProps.dingSelected).toEqual(['3:2']);
+    let todayBatch = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'today-ding-batch',
+    );
+    expect(todayBatch).toBeTruthy();
+    expect(textOfEl(todayBatch!.props?.children).trim()).toBe('批量叮一下（1）');
+
+    const overdueBox = nodeRow(4).find((el) => el.props?.['aria-label'] === '选择叮一下 节点戊');
+    overdueBox!.props?.onChange?.();
+    viewProps = wb.render()!;
+    const overdueBatch = collectEls(viewTree(viewProps)).find(
+      (el) => el.props?.id === 'overdue-ding-batch',
+    );
+    expect(overdueBatch).toBeTruthy();
+    expect(textOfEl(overdueBatch!.props?.children).trim()).toBe('批量叮一下（1）');
+
+    todayBatch = collectEls(viewTree(viewProps)).find((el) => el.props?.id === 'today-ding-batch');
+    todayBatch!.props?.onClick?.();
+    viewProps = wb.render()!;
+    expect(viewProps.dingDialog).toBeTruthy();
+    expect(viewProps.dingDialog.props.mode).toBe('batch');
+    expect(viewProps.dingDialog.props.items).toHaveLength(1);
+    expect(viewProps.dingDialog.props.items[0].node_no).toBe(2);
+    viewProps.dingDialog.props.onClose();
+    wb.render();
+    await flushPromises();
+    viewProps = wb.render()!;
+    expect(viewProps.dingSelected).toEqual([]);
+    expect(
+      collectEls(viewTree(viewProps)).some((el) => el.props?.id === 'today-ding-batch'),
+    ).toBe(false);
+
+    const rowButton = (projectId: number) => {
+      const btn = nodeRow(projectId).find((el) =>
+        String(el.props?.className ?? '').includes('ding-btn'),
+      );
+      const stop = vi.fn();
+      btn!.props?.onClick?.({ stopPropagation: stop });
+      expect(stop).toHaveBeenCalled();
+      viewProps = wb.render()!;
+    };
+
+    rowButton(4);
+    expect(viewProps.ui.toast).toBe('该节点刚叮过，约 8 分钟后再试');
+    expect(viewProps.dingDialog).toBeNull();
+    expect(wb.onOpenProject).not.toHaveBeenCalled();
+
+    rowButton(3);
+    expect(wb.onOpenProject).not.toHaveBeenCalled();
+    expect(viewProps.dingDialog).toBeTruthy();
+    expect(viewProps.dingDialog.props.mode).toBe('single');
+    expect(viewProps.dingDialog.props.item.node_no).toBe(2);
+    viewProps.dingDialog.props.onClose();
+    viewProps = wb.render()!;
+    expect(viewProps.dingDialog).toBeNull();
+
+    viewProps.actions.onOpenDingBatch(Array.from({ length: 21 }, (_, i) => `9:${i + 1}`));
+    viewProps = wb.render()!;
+    expect(viewProps.ui.toast).toBe('单次最多叮 20 条，请减少勾选后重试');
+    expect(viewProps.dingDialog).toBeNull();
+  });
+
+  function manyNodeItems() {
+    const items: WorkbenchTodayItem[] = Array.from({ length: 101 }, (_, i) => ({
+      kind: 'node',
+      key: `node-${i + 1}-1`,
+      project_id: i + 1,
+      project_no: `P-${i + 1}`,
+      project_name: `项目${i + 1}`,
+      project_model: '标准',
+      node_no: 1,
+      node_name: `节点${i + 1}`,
+      phase: '需求',
+      status: '进行中',
+    }));
+    return overview({
+      counts: { today: 101, overdue: 0, todos: 0, followed_projects: 0 },
+      today_items: items,
+    });
+  }
+
+  it('超过 100 条节点条目按 100 分片 preview 并全部有勾选框', async () => {
+    const initial = manyNodeItems();
+    const previewBodies: number[][] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(initial);
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/ding/preview') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          items: { project_id: number; node_no: number }[];
+        };
+        previewBodies.push(body.items.map((it) => it.project_id));
+        return jsonResponse({
+          sender_name: '张三',
+          today: TODAY,
+          items: body.items.map((it) =>
+            dingPreview({
+              project_id: it.project_id,
+              node_no: it.node_no,
+              project_no: `P-${it.project_id}`,
+              project_name: `项目${it.project_id}`,
+              node_name: `节点${it.project_id}`,
+            }),
+          ),
+        });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    wb.render();
+    await flushPromises();
+    let viewProps = wb.render()!;
+    expect(viewProps).toBeTruthy();
+    expect(previewBodies.map((body) => body.length)).toEqual([100, 1]);
+    expect(Object.keys(viewProps.dingMap)).toHaveLength(101);
+
+    viewProps.actions.onToggleTodayExpand();
+    viewProps = wb.render()!;
+    const rows = collectEls(viewTree(viewProps)).filter(
+      (el) => el.props?.item?.kind === 'node',
+    );
+    expect(rows).toHaveLength(101);
+    let checkboxCount = 0;
+    for (const row of rows) {
+      const rowTree = (row.type as (p: Record<string, unknown>) => unknown)(row.props!);
+      checkboxCount += collectEls(rowTree).filter(
+        (el) =>
+          el.props?.type === 'checkbox' &&
+          String(el.props?.className ?? '').includes('t-ding-check'),
+      ).length;
+    }
+    expect(checkboxCount).toBe(101);
+  });
+
+  it('分片 preview 某片失败不清空已成功分片', async () => {
+    const initial = manyNodeItems();
+    let previewCall = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const text = String(url);
+      if (text.endsWith('/api/workbench') && method === 'GET') return jsonResponse(initial);
+      if (text.endsWith('/api/projects') && method === 'GET') return jsonResponse({ items: [] });
+      if (text.endsWith('/api/ding/preview') && method === 'POST') {
+        previewCall += 1;
+        if (previewCall === 2) {
+          return new Response(JSON.stringify({ detail: 'too_many' }), {
+            status: 422,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          items: { project_id: number; node_no: number }[];
+        };
+        return jsonResponse({
+          sender_name: '张三',
+          today: TODAY,
+          items: body.items.map((it) =>
+            dingPreview({
+              project_id: it.project_id,
+              node_no: it.node_no,
+              project_no: `P-${it.project_id}`,
+              project_name: `项目${it.project_id}`,
+              node_name: `节点${it.project_id}`,
+            }),
+          ),
+        });
+      }
+      throw new Error(`unexpected ${method} ${text}`);
+    });
+    const wb = mountWorkbench();
+    vi.stubGlobal('fetch', fetchMock);
+    wb.render();
+    await flushPromises();
+    wb.render();
+    await flushPromises();
+    const viewProps = wb.render()!;
+    expect(previewCall).toBe(2);
+    expect(Object.keys(viewProps.dingMap)).toHaveLength(100);
+    expect(viewProps.dingMap['1:1']).toBeTruthy();
+    expect(viewProps.dingMap['101:1']).toBeUndefined();
   });
 });

@@ -1448,6 +1448,8 @@ export function NodeTable({
   groups,
   phaseProgress,
   stopped,
+  projectStatus,
+  projectOwnerAccountId,
   today,
   onEdit,
   canEditNode,
@@ -1467,6 +1469,8 @@ export function NodeTable({
   groups: { phase: Phase; nodes: ProjectNode[] }[];
   phaseProgress: Record<Phase, { completed: number; applicable: number }>;
   stopped: boolean;
+  projectStatus?: string;
+  projectOwnerAccountId?: number | null;
   today: string;
   onEdit?: (node: ProjectNode) => void;
   canEditNode?: (node: ProjectNode) => boolean;
@@ -1499,6 +1503,8 @@ export function NodeTable({
         groups={groups}
         phaseProgress={phaseProgress}
         stopped={stopped}
+        projectStatus={projectStatus}
+        projectOwnerAccountId={projectOwnerAccountId}
         today={today}
         onEdit={onEdit}
         canEditNode={canEditNode}
@@ -2795,6 +2801,8 @@ export default function ProjectDetailPage({
           groups={groups}
           phaseProgress={project.phase_progress}
           stopped={stopped}
+          projectStatus={project.status}
+          projectOwnerAccountId={project.owner_account_id ?? null}
           today={today}
           onEdit={openNodeEdit}
           canEditNode={member ? (node) => node.owner_account_id === user?.id : undefined}

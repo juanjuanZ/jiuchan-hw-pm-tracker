@@ -988,3 +988,26 @@
 .workbench-page .hidden {
   display: none;
 }
+
+.workbench-page .t-ding-check {
+  width: 16px;
+  height: 16px;
+  margin: 0 2px 0 0;
+  accent-color: var(--brand);
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.workbench-page .ding-btn {
+  flex: 0 0 auto;
+  margin-left: 6px;
+}
+
+.workbench-page .ding-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.workbench-page .ding-batch-btn {
+  margin-top: 6px;
+}
