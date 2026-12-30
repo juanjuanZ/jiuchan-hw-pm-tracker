@@ -114,6 +114,5 @@
 .op-main{flex:1;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .op-sub{flex:0 0 auto;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .op-opt.handfill .op-main{color:var(--brand)}
-.op-hint{padding:6px 9px 4px;margin-top:3px;font-size:12px;color:var(--ink3);border-top:1px solid var(--line2)}
 .op-list[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.op-opt:hover,.op-opt.is-active{transform:none}.op-opt{transition:none!important}}

@@ -50,6 +50,27 @@ function makeHookDispatcher(frame: HookFrame) {
       };
       return [entry.value, set];
     },
+    useReducer<S, A, I>(
+      reducer: (state: S, action: A) => S,
+      initialArg: I,
+      init?: (arg: I) => S,
+    ): [S, (action: A) => void] {
+      const index = frame.slot++;
+      let entry = frame.values[index] as
+        | { state: S; dispatch: (action: A) => void }
+        | undefined;
+      if (!entry) {
+        const created = {
+          state: init ? init(initialArg) : (initialArg as unknown as S),
+          dispatch: (action: A) => {
+            created.state = reducer(created.state, action);
+          },
+        };
+        entry = created;
+        frame.values[index] = entry;
+      }
+      return [entry.state, entry.dispatch];
+    },
     useRef<T>(initial: T): { current: T } {
       const index = frame.slot++;
       let entry = frame.values[index] as { current: T } | undefined;

@@ -1,3 +1,5 @@
+// @ts-expect-error vitest runs in node; project lib is DOM only
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -551,7 +553,7 @@ describe('HeatmapView views and geometry', () => {
     expect(html).toContain('外框＝今天');
     expect(html).toContain('class="lgsub"');
     expect(html).toContain('蓝阶 4 档（按当天到期节点数）：浅灰＝当天无到期 · 浅蓝＝1–2 个 · 中蓝＝3–5 个 · 深蓝＝6 个及以上');
-    expect(html).toContain('红点与今天外框都是叠加层，不改格子本体图片、不改 13×13 占位。');
+    expect(html).toContain('红点与今天外框都是叠加层，不改格子本体、不改 13×13 占位。');
     expect(html).toContain('年视图：53 周 × 7 行，从 Mon 起；左侧标 Mon / Wed / Fri；每格 13px、行列间距 2px。');
     expect(html).toContain('class="hint"');
     expect(html).not.toMatch(forbiddenWeekday);
@@ -996,5 +998,65 @@ describe('Heatmap default wrapper', () => {
     expect(html).toContain('2026 年');
     expect(html).toContain('aria-pressed="true"');
     expect(html).not.toContain('id="sec-day"');
+  });
+});
+
+describe('Heatmap 色板 v1（CSS 色块替代 PNG 贴图）', () => {
+  const css = readFileSync(new URL('./Heatmap.css', import.meta.url), 'utf8');
+  const tsx = readFileSync(new URL('./Heatmap.tsx', import.meta.url), 'utf8');
+
+  it('在 .hm 作用域定义液态/冰态 8 个局部变量并供格子与图例共用', () => {
+    expect(css).toMatch(/--heat-l0:\s*#b4bdc6;/);
+    expect(css).toMatch(/--heat-l1:\s*#59a5d8;/);
+    expect(css).toMatch(/--heat-l2:\s*#2d85bf;/);
+    expect(css).toMatch(/--heat-l3:\s*#2a6f97;/);
+    expect(css).toMatch(/--heat-i0:\s*#87a1b2;/);
+    expect(css).toMatch(/--heat-i1:\s*#4c88b1;/);
+    expect(css).toMatch(/--heat-i2:\s*#3c6b8b;/);
+    expect(css).toMatch(/--heat-i3:\s*#305670;/);
+    for (const [tier, token] of [
+      ['t0', 'l0'],
+      ['t1', 'l1'],
+      ['t2', 'l2'],
+      ['t3', 'l3'],
+      ['i0', 'i0'],
+      ['i1', 'i1'],
+      ['i2', 'i2'],
+      ['i3', 'i3'],
+    ] as const) {
+      expect(css).toMatch(
+        new RegExp(
+          `\\.hm \\.cell\\.${tier},\\s*\\.hm \\.sw\\.${tier},\\s*\\.hm \\.dbig\\.${tier} \\{\\s*background-color: var\\(--heat-${token}\\);`,
+        ),
+      );
+    }
+  });
+
+  it('1px 内描边、冰态斜纹、红点 62%+白环、今日墨框 2px+白外隔齐备', () => {
+    expect(css).toMatch(/box-shadow:\s*inset 0 0 0 1px rgba\(31, 35, 41, 0\.12\)/);
+    expect(css).toMatch(/box-shadow:\s*inset 0 0 0 1px rgba\(12, 36, 60, 0\.35\)/);
+    expect(css).toMatch(
+      /repeating-linear-gradient\(\s*135deg,\s*rgba\(12, 36, 60, 0\.35\) 0 1\.5px,\s*transparent 1\.5px 5px\s*\)/,
+    );
+    expect(css).toMatch(/\.hm \.ly\.ov-dot \{[^}]*width: 62%;[^}]*height: 62%;[^}]*background: var\(--danger\);[^}]*border: 1\.5px solid #fff;/);
+    expect(css).toMatch(/\.hm \.ly\.ov-today \{[^}]*box-shadow: 0 0 0 1px #fff, inset 0 0 0 2px var\(--ink\);/);
+    expect(css).toMatch(/\.hm \.sw \{[^}]*border-radius: 2px;/);
+  });
+
+  it('不再引用旧 heatmap PNG 贴图与 .ly.tile', () => {
+    expect(css).not.toContain('assets/heatmap');
+    expect(css).not.toContain('.ly.tile');
+    expect(css).not.toContain('.png');
+    expect(tsx).not.toContain('assets/heatmap');
+    expect(tsx).not.toContain('ly tile');
+    expect(tsx).not.toContain('tile128');
+    const html = renderToStaticMarkup(createElement(HeatmapView, props()));
+    expect(html).not.toContain('ly tile');
+    expect(html).toContain('class="sw t0"');
+    expect(html).toContain('class="sw t3"');
+    expect(html).toContain('class="sw i1"');
+    expect(html).toContain('class="sw t1"><i class="ly ov-dot"></i></span>');
+    expect(html).toContain('class="sw t0"><i class="ly ov-today"></i></span>');
+    expect(html).toContain('今天外框 2px 墨线内框＋1px 白外隔');
   });
 });

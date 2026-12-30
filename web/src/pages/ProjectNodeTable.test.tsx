@@ -558,7 +558,7 @@ describe('ProjectNodeTable inline editing', () => {
     });
   });
 
-  it('owner combo lists only names, max 8 options with hand-fill and more hint, no .op-sub', () => {
+  it('owner combo lists all options with fixed hand-fill entry and no more hint, no .op-sub', () => {
     const manyAccounts = [...accounts];
     const html = renderToStaticMarkup(
       <OwnerCombo
@@ -575,8 +575,9 @@ describe('ProjectNodeTable inline editing', () => {
     expect(html).not.toContain('op-sub');
     expect(html).toContain('id="node-inline-owner"');
     expect(html).toContain('aria-label="节点负责人"');
-    expect((html.match(/class="op-opt/g) ?? []).length).toBe(8);
-    expect(html).toContain('还有 2 条，请继续输入缩小范围');
+    expect((html.match(/class="op-opt/g) ?? []).length).toBe(manyAccounts.length + 1);
+    expect(html).toContain('找不到？直接手填');
+    expect(html).not.toContain('还有');
   });
 
   it('role inline uses custom popup, skips same value, saves changed and supports keyboard', async () => {

@@ -242,6 +242,7 @@ export default function PeriodJump({
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
       setOpen(false);
       setDayDraft('');
       triggerRef.current?.focus();
